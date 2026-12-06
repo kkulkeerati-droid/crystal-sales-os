@@ -8,9 +8,13 @@ import {
   BellRing,
   Check,
   Download,
+  FileSpreadsheet,
   Flame,
+  Globe,
+  Headphones,
   TrendingUp,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -24,7 +28,7 @@ import {
 import { HelpTip } from '@/components/HelpTip';
 import { MONTHLY_STATS, WEEKLY_STATS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
-import type { LeadTemp } from '@/lib/types';
+import type { Deal, LeadTemp } from '@/lib/types';
 import {
   STAGE_LABELS,
   TEMP_META,
@@ -33,16 +37,79 @@ import {
   formatThb,
 } from '@/lib/formatters';
 
+const LOSS_PILLARS = [
+  {
+    id: 'people',
+    label: 'ที่คน (Sales Skill)',
+    pct: 46,
+    diagnosis: 'รับมือข้อโต้แย้งช้า / ไม่ถามเจาะ Pain',
+    actionLabel: 'ส่งซ้อม Role-Play',
+    actionHref: '/roleplay',
+    barClass: 'bg-blue-600',
+  },
+  {
+    id: 'price',
+    label: 'ที่ราคา (Pricing / Terms)',
+    pct: 34,
+    diagnosis: 'ขอเครดิตเทอม 60 วัน / เทียบคู่แข่ง',
+    actionLabel: 'ชูหักภาษี 200% + ROI',
+    actionHref: '/crm',
+    barClass: 'bg-sky-500',
+  },
+  {
+    id: 'product',
+    label: 'ที่สินค้า (Product Fit)',
+    pct: 20,
+    diagnosis: 'อยากให้เชื่อมระบบเดิม / ขอดูตัวอย่างจริง',
+    actionLabel: 'ส่ง Case Study',
+    actionHref: '/team',
+    barClass: 'bg-slate-400',
+  },
+] as const;
+
+function buildWebsiteIntel(deal: Deal): string {
+  const domain = deal.email.includes('@') ? deal.email.split('@')[1] : 'corporate-site.co.th';
+  if (deal.company.includes('คลินิก') || deal.company.includes('บิวตี้')) {
+    return `${domain} — กลุ่มคลินิกความงาม เน้นโฆษณา Facebook/LINE OA, ต้องการลดเคสหลุดช่วงค่ำ`;
+  }
+  if (deal.company.includes('ฟู้ดส์') || deal.company.includes('แพ็คเกจ') || deal.company.includes('ออโต้')) {
+    return `${domain} — ธุรกิจผลิต/OEM B2B เน้นรอบเครดิตเทอมและการรายงานบอร์ดรายสัปดาห์`;
+  }
+  if (deal.company.includes('โลจิสติกส์') || deal.company.includes('โซลาร์')) {
+    return `${domain} — องค์กร B2B ทีมขายภาคสนาม 15+ คน ต้องการ Real-time Pipeline และ MoM อัตโนมัติ`;
+  }
+  return `${domain} — ธุรกิจ SME กำลังขยายทีมขายและยกระดับการติดตามใบเสนอราคา`;
+}
+
+function escapeCsv(val: string | number): string {
+  const str = String(val ?? '');
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
 export default function DashboardPage() {
   const { deals, exportMktAudienceCsv, setOpenDrawer } = useSalesOS();
   const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
   const [selectedTemp, setSelectedTemp] = useState<LeadTemp | 'all'>('all');
   const [exportedLabel, setExportedLabel] = useState<string | null>(null);
+  const [showBriefModal, setShowBriefModal] = useState(false);
+  const [briefDownloaded, setBriefDownloaded] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!showBriefModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowBriefModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showBriefModal]);
 
   const chartData = period === 'weekly' ? WEEKLY_STATS : MONTHLY_STATS;
 
@@ -113,6 +180,16 @@ export default function DashboardPage() {
       .slice(0, 4);
   }, [deals, selectedTemp]);
 
+  const masterBriefRows = useMemo(
+    () =>
+      deals.map((deal) => ({
+        deal,
+        websiteIntel: buildWebsiteIntel(deal),
+        meetingSummary: `${deal.preMeetingBrief} | ข้อโต้แย้ง: ${deal.objection}`,
+      })),
+    [deals]
+  );
+
   const handleExportMkt = () => {
     const csv = exportMktAudienceCsv(selectedTemp);
     const suffix = selectedTemp === 'all' ? 'all' : selectedTemp;
@@ -129,6 +206,45 @@ export default function DashboardPage() {
     };
     setExportedLabel(`ส่งออก CSV (${labelMap[selectedTemp]}) แล้ว`);
     window.setTimeout(() => setExportedLabel(null), 2200);
+  };
+
+  const handleDownloadMasterBriefCsv = () => {
+    const headers = [
+      'Company',
+      'ContactName',
+      'Role',
+      'LeadTemp',
+      'Stage',
+      'ValueTHB',
+      'Owner',
+      'WebsiteIntel',
+      'PastMeetingsMasterBrief',
+      'KeyObjection',
+      'NextFollowUp',
+    ];
+    const rows = masterBriefRows.map(({ deal, websiteIntel, meetingSummary }) =>
+      [
+        escapeCsv(deal.company),
+        escapeCsv(deal.contactName),
+        escapeCsv(deal.contactRole),
+        escapeCsv(deal.temp.toUpperCase()),
+        escapeCsv(STAGE_LABELS[deal.stage]),
+        escapeCsv(deal.value),
+        escapeCsv(deal.owner),
+        escapeCsv(websiteIntel),
+        escapeCsv(meetingSummary),
+        escapeCsv(deal.objection),
+        escapeCsv(deal.nextFollowUpDate),
+      ].join(',')
+    );
+    const csvContent = `\uFEFF${headers.join(',')}\n${rows.join('\n')}`;
+    downloadTextFile(
+      'master_account_brief_sheet.csv',
+      csvContent,
+      'text/csv;charset=utf-8'
+    );
+    setBriefDownloaded(true);
+    window.setTimeout(() => setBriefDownloaded(false), 2400);
   };
 
   return (
@@ -293,7 +409,7 @@ export default function DashboardPage() {
             </span>
           </div>
 
-          <div className="h-[280px] w-full min-w-0">
+          <div className="h-[270px] w-full min-w-0">
             {mounted ? (
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <BarChart
@@ -484,6 +600,122 @@ export default function DashboardPage() {
         </div>
       </section>
 
+      {/* Stage 6 & Stage 7 Row: 3-Pillar Loss Root-Cause Diagnosis + Master Customer Brief Sheet */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Stage 6: 3-Pillar Loss Root-Cause Diagnosis */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-sm font-semibold text-slate-900">
+                วิเคราะห์สาเหตุปิดไม่ได้: คน vs สินค้า vs ราคา
+              </h2>
+              <HelpTip
+                title="วิเคราะห์สาเหตุปิดดีลไม่ได้ 3 แกน"
+                what="แยกต้นตอของดีลที่หลุดหรือชะงักออกเป็น 3 สาเหตุหลัก: ที่คน, ที่ราคา และที่สินค้า"
+                when="ใช้สรุปในประชุมบริหารเพื่อสั่งแก้ให้ตรงจุดโดยไม่โทษมั่ว"
+                result="เห็นสัดส่วน % และแนวทางแก้ไขพร้อมลิงก์ส่งทีมซ้อมได้ทันที"
+              />
+            </div>
+            <span className="text-xs text-slate-400 tabular-nums">รวม 100%</span>
+          </div>
+
+          <div className="mt-5 divide-y divide-slate-100">
+            {LOSS_PILLARS.map((pillar) => (
+              <div key={pillar.id} className="py-3.5 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-900">
+                      {pillar.label}
+                    </span>
+                    <span className="text-xs font-semibold text-blue-600 tabular-nums">
+                      {pillar.pct}%
+                    </span>
+                  </div>
+                  <Link
+                    href={pillar.actionHref}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    {pillar.id === 'people' ? (
+                      <Headphones className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    ) : null}
+                    {pillar.actionLabel}
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </Link>
+                </div>
+
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full ${pillar.barClass}`}
+                    style={{ width: `${pillar.pct}%` }}
+                  />
+                </div>
+
+                <p className="mt-1.5 text-xs text-slate-500">
+                  {pillar.diagnosis}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Stage 7: Master Account Brief + Website Intel -> Sheet Export */}
+        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-5">
+          <div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Master Customer Brief
+                </h2>
+                <HelpTip
+                  title="สรุป Master Brief + ข้อมูลเว็บลงชีท"
+                  what="รวมสรุปการประชุมที่ผ่านมาทุกครั้ง ผสานข้อมูลเว็บไซต์ลูกค้าและสถานะดีลเป็นไฟล์ชีทเดียว"
+                  when="ใช้ก่อนเข้าพบผู้บริหารหรือส่งมอบบัญชีลูกค้าข้ามทีม"
+                  result="เปิดดูตารางพรีวิวและดาวน์โหลดไฟล์ master_account_brief_sheet.csv พร้อมเปิดใน Google Sheets / Excel"
+                />
+              </div>
+              <Globe className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
+            </div>
+
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">
+              รวมประวัติการประชุม MoM + ข้อมูลธุรกิจจากเว็บไซต์ + สถานะล่าสุดของลูกค้าทั้ง{' '}
+              <span className="font-semibold text-slate-700 tabular-nums">
+                {deals.length} บัญชี
+              </span>{' '}
+              พร้อมส่งลง Google Sheets / Excel ใน 1 คลิก
+            </p>
+
+            <div className="mt-4 divide-y divide-slate-100 border-t border-slate-100">
+              {masterBriefRows.slice(0, 3).map(({ deal, websiteIntel }) => (
+                <div key={deal.id} className="py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs font-semibold text-slate-800">
+                      {deal.company}
+                    </p>
+                    <span className="shrink-0 text-[11px] font-medium text-slate-500 tabular-nums">
+                      {formatCompactThb(deal.value)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                    {websiteIntel}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => setShowBriefModal(true)}
+              className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95"
+            >
+              <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
+              สรุป Master Brief + ข้อมูลเว็บลงชีท
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* Priority Follow-Up Snapshot */}
       <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
@@ -564,6 +796,99 @@ export default function DashboardPage() {
           </table>
         </div>
       </section>
+
+      {/* Stage 7 Master Account Brief Preview & CSV Export Modal */}
+      {showBriefModal ? (
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[1px]"
+            onClick={() => setShowBriefModal(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Master Customer Brief Sheet"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          >
+            <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
+                <div>
+                  <p className="text-[11px] font-medium text-blue-600">
+                    Stage 7 · Master Sheet Export
+                  </p>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    สรุป Master Brief + ข้อมูลเว็บลงชีท ({deals.length} บัญชี)
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBriefModal(false)}
+                  aria-label="ปิดหน้าต่าง Master Brief"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-6 py-4">
+                <div className="divide-y divide-slate-100">
+                  {masterBriefRows.map(({ deal, websiteIntel }) => (
+                    <div key={deal.id} className="py-3.5 first:pt-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-slate-900">
+                          {deal.company}
+                        </p>
+                        <span className="text-xs font-semibold text-slate-700 tabular-nums">
+                          {formatThb(deal.value)} · {STAGE_LABELS[deal.stage]}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-blue-700">
+                        ข้อมูลเว็บ: {websiteIntel}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        สรุปประชุมล่าสุด: {deal.preMeetingBrief}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 px-6 py-4">
+                <span className="text-xs text-slate-500">
+                  ไฟล์: master_account_brief_sheet.csv (UTF-8 BOM พร้อมเปิดใน Google Sheets / Excel)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBriefModal(false)}
+                    className="inline-flex h-9 items-center rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    ปิด
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadMasterBriefCsv}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs hover:opacity-95"
+                  >
+                    {briefDownloaded ? (
+                      <>
+                        <Check className="h-4 w-4" strokeWidth={2} />
+                        ดาวน์โหลด CSV แล้ว
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4" strokeWidth={1.75} />
+                        ดาวน์โหลด Master Brief CSV
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

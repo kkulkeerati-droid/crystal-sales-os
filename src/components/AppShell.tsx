@@ -41,6 +41,7 @@ interface NavItem {
   label: string;
   mobileLabel: string;
   title: string;
+  group: 'core' | 'ontop';
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   help: {
     what: string;
@@ -53,56 +54,59 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   {
     href: '/',
-    label: 'Dashboard',
+    label: 'Dashboard & Report',
     mobileLabel: 'ภาพรวม',
-    title: 'Sales Overview',
+    title: 'Dashboard & Report',
+    group: 'core',
     icon: LayoutDashboard,
     help: {
-      what: 'หน้าสรุปตัวเลข Pipeline รายได้ และกราฟผลงานทีมขายแบบเรียลไทม์',
+      what: 'หน้าสรุปตัวเลข Pipeline, วิเคราะห์สาเหตุปิดไม่ได้ (คน/สินค้า/ราคา) และสรุป Master Brief ลงชีท',
       when: 'เปิดดูช่วงเช้าและก่อนประชุมอัปเดตยอดประจำสัปดาห์',
-      result: 'เห็นมูลค่าดีลพร้อมปิด นัดค้างติดตาม และส่งออกรายชื่อให้ทีม MKT ได้ทันที',
+      result: 'เห็นมูลค่าดีลพร้อมปิด จุดรั่วของทีม และส่งออก CSV ให้ทีม MKT หรือ Master Sheet ได้ใน 1 คลิก',
     },
     guideSteps: [
-      'ตรวจ 4 การ์ด KPI ด้านบนเพื่อดูมูลค่า Pipeline รวมและดีลที่เลยกำหนดติดตาม',
-      'สลับแท็บ รายสัปดาห์ / รายเดือน บนกราฟแท่งเพื่อเทียบ Leads, Won, Follow-Up และ Lost',
-      'คลิกแถว Hot / Warm / Cold เพื่อดูสัดส่วน Funnel และกด Export CSV ส่งให้ทีมการตลาดได้ใน 1 คลิก',
-      'ตั้งค่า Business Persona มุมขวาบนเพื่อให้ข้อความติดตามและ AI Role-Play ตรงกับธุรกิจของคุณ',
+      'ตรวจ 4 การ์ด KPI ด้านบนและกราฟ Pipeline Velocity (รายสัปดาห์ / รายเดือน)',
+      'ดูการ์ดวิเคราะห์สาเหตุปิดไม่ได้ (คน vs สินค้า vs ราคา) เพื่อรู้ทันทีว่าต้องแก้ที่จุดไหน',
+      'กดปุ่ม สรุป Master Brief + ข้อมูลเว็บลงชีท เพื่อส่งออกไฟล์ CSV รวมประวัติลูกค้าทุกดีล',
+      'ใช้ Funnel Breakdown กด Export CSV ส่งรายชื่อ Hot / Warm / Cold ให้ทีม MKT ได้ทันที',
     ],
   },
   {
     href: '/crm',
-    label: 'Pipeline CRM',
+    label: 'หาลีด & Pipeline CRM',
     mobileLabel: 'CRM',
     title: 'Pipeline CRM',
+    group: 'core',
     icon: Briefcase,
     help: {
-      what: 'ตารางจัดการดีลและผู้ติดต่อทั้งหมด แยกตามระดับความร้อนแรง Hot / Warm / Cold',
-      when: 'ใช้คัดกรองลูกค้า อัปเดตสถานะ หรือเตรียมข้อมูลก่อนโทรติดตาม',
-      result: 'คลิกแถวใดก็ได้เพื่อเปิดแถบ Inspector อ่าน Brief, ข้อความ 3 โทน และบทตอบข้อโต้แย้ง',
+      what: 'ตารางจัดการดีล, สร้าง Cold Email 3 ขั้นตอน และดูคำแนะนำสินค้า + Case Study รายดีล',
+      when: 'ใช้คัดกรองลูกค้า เตรียม Cold Email หรืออ่าน Brief ก่อนโทรติดตาม',
+      result: 'คลิกแถวลูกค้าเพื่อเปิดแถบ Inspector อ่าน Product Suggestion, ข้อความ 3 โทน และบทตอบข้อโต้แย้ง',
     },
     guideSteps: [
-      'กรองดีลด้วยแท็บ ทั้งหมด / Hot / Warm / Cold หรือพิมพ์ค้นหาชื่อบริษัทและผู้ดูแล',
-      'คลิกแถวลูกค้าที่ต้องการเพื่อเปิด Slide-Over Inspector ทางขวา',
-      'เลือกโทนข้อความ (ทางการ / เป็นกันเอง / ตรงประเด็น) แล้วคัดลอกส่งลูกค้า หรือกดบันทึกว่าติดต่อแล้ว',
-      'ใช้ปุ่ม นำเข้า CSV เพื่ออัปโหลดรายชื่อ Lead ใหม่ หรือกด ซ้อมแก้มือ เพื่อส่งดีลไปฝึกใน Role-Play',
+      'กดปุ่ม Cold Email เพื่อสร้างชุดอีเมลเปิดการขาย 3 ขั้นตอนที่ปรับตาม Business Persona อัตโนมัติ',
+      'กรองดีลด้วยแท็บ ทั้งหมด / Hot / Warm / Cold หรือนำเข้าไฟล์ CSV รายชื่อ Lead ใหม่',
+      'คลิกแถวลูกค้าเพื่อเปิด Slide-Over Inspector ดู Pre-Meeting Brief และ Product Suggestion & Case Study',
+      'เลือกโทนข้อความ Next Best Action คัดลอกส่งลูกค้า หรือส่งข้อโต้แย้งไปซ้อมใน Role-Play',
     ],
   },
   {
     href: '/record',
-    label: 'Record & MoM',
+    label: 'ประชุม & อัปเดต CRM',
     mobileLabel: 'อัดเสียง',
     title: 'Record & MoM',
+    group: 'core',
     icon: Mic,
     help: {
-      what: 'สตูดิโอบันทึกเสียงหรืออัปโหลดไฟล์เสียงหลังจบสาย เพื่อสรุป MoM และประเมินคะแนนสาย',
-      when: 'ใช้ทันทีหลังคุยกับลูกค้า หรืออัปโหลดไฟล์เสียงจากมือถือและเครื่องบันทึกเสียง',
-      result: 'ได้สรุป MoM ทางการพร้อมอัปเดตลง CRM ใน 1 คลิก และส่งข้อโต้แย้งไปซ้อมแก้มือได้ทันที',
+      what: 'บันทึกเสียงหรืออัปโหลดไฟล์ประชุม แยกโหมด First Meeting และ Proposal Meeting พร้อมสรุป MoM + จุดที่ Sale ต้องปรับ',
+      when: 'ใช้ทันทีหลังจบสายหรือประชุมกับลูกค้า เพื่ออัปเดต CRM อัตโนมัติ',
+      result: 'ได้รายงาน MoM, หัวข้อ Develop สิ่งที่ Sale ต้องปรับ และอัปเดต Stage ลง CRM ใน 1 คลิก',
     },
     guideSteps: [
-      'กด เริ่มอัดเสียงสด, อัปโหลดไฟล์เสียงจากมือถือ/อุปกรณ์ หรือกด ทดลองสายตัวอย่าง 15 วินาที',
-      'ตรวจสอบสรุป MoM, Pain Points, ข้อโต้แย้ง และคะแนนสายที่ระบบถอดความให้โดยอัตโนมัติ',
-      'กด บันทึกเข้า Pipeline CRM เพื่อสร้างหรืออัปเดตดีลในหน้า CRM ทันที',
-      'กด ซ้อมแก้มือใน Role-Play เพื่อฝึกตอบข้อโต้แย้งที่เพิ่งเจอในสายจริงทันที',
+      'เลือกประเภทการประชุม: First Meeting (สำรวจปัญหา) หรือ Proposal Meeting (เสนอราคา & ปิดดีล)',
+      'กด เริ่มอัดเสียงสด, อัปโหลดไฟล์เสียง หรือกด ทดลองสายตัวอย่าง 15 วินาที',
+      'ตรวจสอบสรุป MoM, จุดที่ Sale ต้องปรับ (Develop) และคะแนนสายที่ระบบวิเคราะห์ให้',
+      'กด บันทึกเข้า Pipeline CRM (อัปเดต Stage อัตโนมัติ) หรือกด ซ้อมแก้มือใน Role-Play',
     ],
   },
   {
@@ -110,6 +114,7 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Role-Play Studio',
     mobileLabel: 'ซ้อมขาย',
     title: 'Role-Play Studio',
+    group: 'ontop',
     icon: Headphones,
     help: {
       what: 'ห้องซ้อมการขายและ Cold Call 15 วินาทีกับลูกค้า AI ที่ปรับระดับตำแหน่งได้ 4 ระดับ',
@@ -125,20 +130,21 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/team',
-    label: 'Team Command',
+    label: 'Product Training & 1-1',
     mobileLabel: 'ทีมขาย',
-    title: 'Team Command',
+    title: 'Product Training & 1-1',
+    group: 'ontop',
     icon: Users,
     help: {
-      what: 'ศูนย์บัญชาการหัวหน้าทีมขาย รวมอันดับคะแนนทีม แผนที่ข้อโต้แย้ง และฟีดสาย Cloud PBX',
-      when: 'ใช้ตรวจสุขภาพทีมขาย วางแผนโค้ชรายบุคคล และดูข้อโต้แย้งที่พบบ่อยขององค์กร',
-      result: 'เปิดแถบโค้ช 1-on-1 อ่าน MoM จากสายจริง และสั่งซ้อมแก้มือให้ทีมได้ในคลิกเดียว',
+      what: 'ศูนย์พัฒนาทีมขาย รวม Team Command & 1-on-1 Coaching และ Product Training Quiz รับรองความรู้สินค้า',
+      when: 'ใช้ตรวจสุขภาพทีมขาย โค้ชรายบุคคล และทดสอบความเข้าใจสินค้าก่อนให้เซลส์ลงสนามจริง',
+      result: 'สลับแท็บระหว่าง Team Command & 1-on-1 กับแบบทดสอบ Product Training Quiz ได้ในหน้าเดียว',
     },
     guideSteps: [
-      'ตรวจตารางอันดับทีมขายและสถานะ PASS (>=80) หรือ NEEDS DRILL ของแต่ละคน',
-      'คลิก โค้ช 1-on-1 เพื่อเปิดแถบสรุปจุดแข็ง โจทย์ที่ต้องฝึก และส่งเข้าห้องซ้อมทันที',
-      'ดูกราฟแนวนอน Objection Heatmap เพื่อเห็นว่าข้อโต้แย้งใดเกิดบ่อยที่สุดและอัตราชนะเมื่อรับมือได้',
-      'ตรวจรายการ Live Cloud PBX Call Feed ด้านล่างเพื่อกด ดู MoM หรือ ซ้อมแก้มือ จากสายล่าสุด',
+      'ในแท็บ Team Command & 1-on-1 ตรวจอันดับทีมขาย กราฟ Objection Heatmap และฟีดสาย Cloud PBX',
+      'คลิก โค้ช 1-on-1 เพื่อเปิดแถบวิเคราะห์จุดแข็ง-จุดอ่อนและส่งซ้อม Role-Play รายคน',
+      'สลับไปแท็บ Product Training Quiz เพื่อทบทวนสรุปสินค้า 4 เสาหลักและทำแบบทดสอบ 3 ข้อ',
+      'ตรวจผลคะแนนพร้อมคำตอบมาตรฐานสำหรับตอบลูกค้าได้ทันทีหลังส่งคำตอบ',
     ],
   },
 ];
@@ -351,38 +357,85 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="flex-1 space-y-1 px-3 py-4" aria-label="เมนูหลัก">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13.5px] transition-colors ${
-                  isActive
-                    ? 'bg-blue-50/90 font-semibold text-blue-700'
-                    : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <Icon
-                  className={`h-4 w-4 shrink-0 transition-colors ${
-                    isActive
-                      ? 'text-blue-600'
-                      : 'text-slate-400 group-hover:text-slate-600'
-                  }`}
-                  strokeWidth={1.75}
-                />
-                <span className="truncate">{item.label}</span>
-                {item.href === '/crm' && badgeCount > 0 ? (
-                  <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
-                    {deals.length}
-                  </span>
-                ) : null}
-              </Link>
-            );
-          })}
+        {/* Navigation Links (2-Part Commercial Architecture: Core + On-Top Add-Ons) */}
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="เมนูหลัก">
+          {/* Group 1: Core Acquisition Flow */}
+          <div>
+            <p className="mb-2 px-3 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">
+              FLOW การหาลูกค้าใหม่ (CORE)
+            </p>
+            <div className="space-y-1">
+              {NAV_ITEMS.filter((i) => i.group === 'core').map((item) => {
+                const Icon = item.icon;
+                const isActive = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] transition-colors ${
+                      isActive
+                        ? 'bg-blue-50/90 font-semibold text-blue-700'
+                        : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition-colors ${
+                        isActive
+                          ? 'text-blue-600'
+                          : 'text-slate-400 group-hover:text-slate-600'
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                    <span className="truncate">{item.label}</span>
+                    {item.href === '/crm' && deals.length > 0 ? (
+                      <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                        {deals.length}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Group 2: Team Development On-Top Add-Ons */}
+          <div className="border-t border-slate-100 pt-4">
+            <div className="mb-2 flex items-center justify-between px-3">
+              <p className="text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">
+                การพัฒนาทีม (ON-TOP)
+              </p>
+              <span className="rounded-md border border-blue-200/80 bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-blue-700">
+                ADD-ON
+              </span>
+            </div>
+            <div className="space-y-1">
+              {NAV_ITEMS.filter((i) => i.group === 'ontop').map((item) => {
+                const Icon = item.icon;
+                const isActive = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] transition-colors ${
+                      isActive
+                        ? 'bg-blue-50/90 font-semibold text-blue-700'
+                        : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition-colors ${
+                        isActive
+                          ? 'text-blue-600'
+                          : 'text-slate-400 group-hover:text-slate-600'
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
         </nav>
 
         {/* Bottom Workspace Readiness Strip */}

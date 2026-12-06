@@ -1,14 +1,16 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  BookOpen,
   CalendarPlus,
   Check,
   CheckCircle2,
   Copy,
   Download,
   Headphones,
+  Mail,
   Plus,
   Search,
   Upload,
@@ -16,7 +18,7 @@ import {
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
 import { useSalesOS } from '@/lib/store';
-import type { Deal, LeadTemp } from '@/lib/types';
+import type { BusinessPersona, Deal, LeadTemp } from '@/lib/types';
 import {
   STAGE_LABELS,
   TEMP_META,
@@ -27,10 +29,90 @@ import {
 
 type ToneKey = 'formal' | 'friendly' | 'direct';
 
+interface ProductSuggestion {
+  packageName: string;
+  fitReason: string;
+  caseStudyTitle: string;
+  caseStudyOutcome: string;
+}
+
+function getProductSuggestion(deal: Deal): ProductSuggestion {
+  if (deal.company.includes('คลินิก') || deal.company.includes('บิวตี้')) {
+    return {
+      packageName: 'Clinic Growth Suite + AI Follow-Up',
+      fitReason:
+        'เหมาะกับคลินิกความงามที่ต้องการเก็บเคสตกหล่นช่วงนอกเวลาทำการและแจ้งเตือนนัด Re-visit อัตโนมัติ',
+      caseStudyTitle: 'Case Study: ออราเคิล คลินิก (2 สาขา)',
+      caseStudyOutcome: 'กู้คืนเคสหลุดช่วง 19.00–22.00 น. เพิ่ม 18% และคืนทุนภายใน 45 วัน',
+    };
+  }
+  if (deal.company.includes('ฟู้ดส์') || deal.company.includes('แพ็คเกจ') || deal.company.includes('ออโต้')) {
+    return {
+      packageName: 'B2B OEM Enterprise + Board Pipeline',
+      fitReason:
+        'ตอบโจทย์ทีมขายโรงงาน/ดีลเลอร์ที่ต้องรายงานยอดตามสายผลิตและคุมเงื่อนไขจัดซื้อไม่ให้ดีลหลุด',
+      caseStudyTitle: 'Case Study: กลุ่มโรงงาน OEM ชิ้นส่วนยานยนต์',
+      caseStudyOutcome: 'ลดเวลาทำรายงานบอร์ด 6 ชม./สัปดาห์ และปิด PO เร็วขึ้น 22%',
+    };
+  }
+  if (deal.value >= 350000) {
+    return {
+      packageName: 'Enterprise Sales OS + 14-Day Dedicated Onboarding',
+      fitReason:
+        'ออกแบบสำหรับทีมขาย 15+ คนที่ต้องการย้ายข้อมูลจาก Excel ภายใน 48 ชม. พร้อมสรุป MoM ด้วยเสียง',
+      caseStudyTitle: 'Case Study: ธุรกิจโลจิสติกส์และพลังงาน B2B',
+      caseStudyOutcome: 'ทีมขายใช้งานจริง 100% ภายใน 2 สัปดาห์ และเพิ่ม Win Rate 11%',
+    };
+  }
+  return {
+    packageName: 'SME Smart CRM Starter + Role-Play Add-On',
+    fitReason:
+      'เริ่มต้นไวสำหรับทีม 5–10 คนที่กำลังย้ายจาก LINE กลุ่มมาสู่ Pipeline ที่ติดตามใบเสนอราคาได้ครบ',
+    caseStudyTitle: 'Case Study: ธุรกิจเทรดดิ้งและซัพพลายเชน SME',
+    caseStudyOutcome: 'ลดใบเสนอราคาค้างติดตามกว่า 60% ในเดือนแรก',
+  };
+}
+
+function buildColdEmailSequence(
+  targetCompany: string,
+  targetContact: string,
+  painHint: string,
+  persona: BusinessPersona
+) {
+  const senderBrand = persona.companyName.trim() || 'Crystal Sales OS';
+  const product =
+    persona.productService.trim() ||
+    'แพลตฟอร์ม AI Sales Ops & Smart CRM ที่สรุปการประชุมและติดตามดีลอัตโนมัติ';
+  const uvp =
+    persona.uniqueValue.trim() ||
+    'บันทึก MoM จากเสียงใน 15 วินาที พร้อมทีมช่วยย้ายข้อมูลฟรีใน 48 ชม.';
+  const company = targetCompany.trim() || 'ทีมผู้บริหาร';
+  const contact = targetContact.trim() || 'คุณลูกค้า';
+
+  return [
+    {
+      step: 'Step 1 · Day 1 (Hook & Pain)',
+      subject: `แนวทางลดดีลตกหล่นสำหรับทีมขาย ${company}`,
+      body: `เรียน${contact}\n\nจากที่ติดตามธุรกิจของ ${company} พบว่าองค์กรที่กำลังขยายทีมมักเจอปัญหาเรื่อง "${painHint}"\n\nทาง ${senderBrand} พัฒนา ${product} โดยจุดเด่นคือ ${uvp}\n\nไม่ทราบว่าสัปดาห์นี้สะดวกคุยสั้นๆ 15 นาทีเพื่อดูตัวอย่างการทำงานจริงไหมครับ`,
+    },
+    {
+      step: 'Step 2 · Day 4 (Case Study & ROI)',
+      subject: `ตัวอย่างผลลัพธ์จริง + ROI สำหรับ ${company}`,
+      body: `เรียน${contact}\n\nขออนุญาตแชร์ผลลัพธ์จากลูกค้ากลุ่มใกล้เคียงกับ ${company} ที่นำระบบไปใช้แล้วช่วยเพิ่มอัตราปิดการขายและลดงานคีย์เอกสารของทีมเซลส์ได้กว่า 5 ชั่วโมงต่อสัปดาห์\n\nหากสนใจ ผมสามารถจัดทำตารางคำนวณ ROI เฉพาะของทีม ${company} ส่งให้พิจารณาเพิ่มเติมได้ครับ`,
+    },
+    {
+      step: 'Step 3 · Day 9 (Soft Breakup)',
+      subject: `ปิดรอบติดตามเบื้องต้น — ${company}`,
+      body: `เรียน${contact}\n\nเข้าใจว่าช่วงนี้อาจติดภารกิจสำคัญ ผมขออนุญาตส่งสรุป 1 หน้าเกี่ยวกับ ${product} ไว้เป็นข้อมูลอ้างอิงครับ หากช่วงไตรมาสหน้าต้องการเปิด Sandbox ทดลองใช้งานฟรี 7 วัน สามารถตอบกลับอีเมลนี้ได้ตลอดเวลาครับ`,
+    },
+  ];
+}
+
 export default function PipelineCrmPage() {
   const router = useRouter();
   const {
     deals,
+    persona,
     upsertDeal,
     markDealContacted,
     importCsvDeals,
@@ -53,11 +135,50 @@ export default function PipelineCrmPage() {
   const [newValue, setNewValue] = useState('250000');
   const [newTemp, setNewTemp] = useState<LeadTemp>('warm');
 
+  // Stage 1-2 Cold Email Sequence Modal state
+  const [showColdEmailModal, setShowColdEmailModal] = useState(false);
+  const [emailDealId, setEmailDealId] = useState<string>(deals[0]?.id ?? '');
+  const [copiedEmailIdx, setCopiedEmailIdx] = useState<number | 'all' | null>(null);
+
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!selectedDealId && !showColdEmailModal && !showAddModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowColdEmailModal(false);
+        setShowAddModal(false);
+        setSelectedDealId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedDealId, showColdEmailModal, showAddModal]);
 
   const selectedDeal: Deal | null = useMemo(
     () => deals.find((d) => d.id === selectedDealId) ?? null,
     [deals, selectedDealId]
+  );
+
+  const emailTargetDeal: Deal | null = useMemo(
+    () => deals.find((d) => d.id === emailDealId) ?? deals[0] ?? null,
+    [deals, emailDealId]
+  );
+
+  const coldEmailSequence = useMemo(
+    () =>
+      buildColdEmailSequence(
+        emailTargetDeal?.company ?? 'บริษัทลูกค้าเป้าหมาย',
+        emailTargetDeal?.contactName ?? 'คุณผู้บริหาร',
+        emailTargetDeal?.painPoints[0] ?? 'ข้อมูลการติดตามลูกค้ากระจัดกระจายและปิดดีลช้า',
+        persona
+      ),
+    [emailTargetDeal, persona]
+  );
+
+  const productSuggestion = useMemo(
+    () => (selectedDeal ? getProductSuggestion(selectedDeal) : null),
+    [selectedDeal]
   );
 
   const counts = useMemo(
@@ -89,6 +210,19 @@ export default function PipelineCrmPage() {
     window.setTimeout(() => setStatusMessage(null), 2600);
   };
 
+  const copyTextSafe = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+  };
+
   const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -109,18 +243,21 @@ export default function PipelineCrmPage() {
   };
 
   const handleCopyAction = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
+    await copyTextSafe(text);
     setCopiedAction(true);
     window.setTimeout(() => setCopiedAction(false), 1800);
+  };
+
+  const handleCopyColdEmail = async (idx: number | 'all') => {
+    const text =
+      idx === 'all'
+        ? coldEmailSequence
+            .map((e) => `[${e.step}]\nSubject: ${e.subject}\n\n${e.body}`)
+            .join('\n\n---\n\n')
+        : `Subject: ${coldEmailSequence[idx].subject}\n\n${coldEmailSequence[idx].body}`;
+    await copyTextSafe(text);
+    setCopiedEmailIdx(idx);
+    window.setTimeout(() => setCopiedEmailIdx(null), 1800);
   };
 
   const handleSendToRolePlay = (deal: Deal) => {
@@ -209,7 +346,7 @@ export default function PipelineCrmPage() {
 
         {/* Search + Actions */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:w-64 sm:flex-none">
+          <div className="relative flex-1 sm:w-56 sm:flex-none">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
               strokeWidth={1.75}
@@ -222,6 +359,18 @@ export default function PipelineCrmPage() {
               className="h-9 w-full rounded-xl border border-slate-200/90 bg-white pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!emailDealId && deals[0]) setEmailDealId(deals[0].id);
+              setShowColdEmailModal(true);
+            }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100/70"
+          >
+            <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Cold Email
+          </button>
 
           <input
             ref={csvInputRef}
@@ -260,9 +409,9 @@ export default function PipelineCrmPage() {
 
           <HelpTip
             title="แถบจัดการ Pipeline CRM"
-            what="กรอง ค้นหา นำเข้าไฟล์ CSV และเพิ่มดีลลูกค้าใหม่"
-            when="ใช้เมื่อต้องการอัปเดตรายชื่อลูกค้าหรือคัดกรองกลุ่ม Hot / Warm / Cold"
-            result="ตารางอัปเดตทันทีและคลิกแต่ละแถวเพื่อเปิดแถบ Inspector ทางขวา"
+            what="กรอง ค้นหา สร้าง Cold Email 3 ขั้นตอน นำเข้าไฟล์ CSV และเพิ่มดีลลูกค้าใหม่"
+            when="ใช้เมื่อต้องการเปิดการขายลูกค้าใหม่หรืออัปเดตสถานะ Hot / Warm / Cold"
+            result="กด Cold Email เพื่อร่างอีเมลตาม Persona หรือคลิกแถวเพื่อดู Product Suggestion & Case Study"
           />
         </div>
       </div>
@@ -478,6 +627,32 @@ export default function PipelineCrmPage() {
                 ) : null}
               </section>
 
+              {/* Stage 2: Product Suggestion & Case Study */}
+              {productSuggestion ? (
+                <section className="py-5">
+                  <div className="flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5 text-blue-600" strokeWidth={1.75} />
+                    <h3 className="text-xs font-semibold tracking-wide text-slate-900 uppercase">
+                      Product Suggestion & Case Study
+                    </h3>
+                  </div>
+                  <p className="mt-2.5 text-sm font-semibold text-blue-700">
+                    {productSuggestion.packageName}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    {productSuggestion.fitReason}
+                  </p>
+                  <div className="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5">
+                    <p className="text-xs font-semibold text-slate-800">
+                      {productSuggestion.caseStudyTitle}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {productSuggestion.caseStudyOutcome}
+                    </p>
+                  </div>
+                </section>
+              ) : null}
+
               {/* Next Best Action (3 Tones) */}
               <section className="py-5">
                 <div className="flex items-center justify-between gap-2">
@@ -579,6 +754,119 @@ export default function PipelineCrmPage() {
               </button>
             </div>
           </aside>
+        </>
+      ) : null}
+
+      {/* Stage 1-2: 3-Step Personalized Cold Email Modal */}
+      {showColdEmailModal ? (
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[1px]"
+            onClick={() => setShowColdEmailModal(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="สร้าง Cold Email 3 ขั้นตอน"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          >
+            <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
+                <div>
+                  <p className="text-[11px] font-medium text-blue-600">
+                    Stage 1–2 · Cold Email Generator
+                  </p>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    ชุด Cold Email 3 ขั้นตอนตาม Business Persona
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowColdEmailModal(false)}
+                  aria-label="ปิดหน้าต่าง Cold Email"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              </div>
+
+              <div className="border-b border-slate-100 px-6 py-3.5">
+                <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                  เลือกบริษัทลูกค้าเป้าหมาย
+                </label>
+                <select
+                  value={emailTargetDeal?.id ?? ''}
+                  onChange={(e) => setEmailDealId(e.target.value)}
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                >
+                  {deals.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.company} — {d.contactName} ({d.temp.toUpperCase()})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex-1 divide-y divide-slate-100 overflow-y-auto px-6">
+                {coldEmailSequence.map((item, idx) => (
+                  <div key={item.step} className="py-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-blue-700">
+                        {item.step}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyColdEmail(idx)}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        {copiedEmailIdx === idx ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-600" strokeWidth={2} />
+                            คัดลอกแล้ว
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" strokeWidth={1.75} />
+                            คัดลอก
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="mt-1.5 text-xs font-semibold text-slate-900">
+                      Subject: {item.subject}
+                    </p>
+                    <pre className="mt-2 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-xs leading-relaxed text-slate-700">
+                      {item.body}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between border-t border-slate-200/80 px-6 py-4">
+                <span className="text-xs text-slate-500">
+                  ผู้ส่ง: {persona.companyName.trim() || 'Crystal Sales OS (ค่าเริ่มต้น)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyColdEmail('all')}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs hover:opacity-95"
+                >
+                  {copiedEmailIdx === 'all' ? (
+                    <>
+                      <Check className="h-4 w-4" strokeWidth={2} />
+                      คัดลอกครบทั้ง 3 ฉบับแล้ว
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" strokeWidth={1.75} />
+                      คัดลอกทั้ง 3 ขั้นตอน
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
         </>
       ) : null}
 
