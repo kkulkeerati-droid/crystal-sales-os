@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  ArrowUpRight,
   Bell,
   Briefcase,
   CalendarPlus,
@@ -12,13 +13,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Cpu,
   Eye,
   EyeOff,
+  FileText,
   Headphones,
   HelpCircle,
   KeyRound,
   Layers,
   LayoutDashboard,
+  Lock,
   Mic,
   RotateCcw,
   Settings,
@@ -107,6 +111,44 @@ const NAV_ITEMS: NavItem[] = [
       'กด เริ่มอัดเสียงสด, อัปโหลดไฟล์เสียง หรือกด ทดลองสายตัวอย่าง 15 วินาที',
       'ตรวจสอบสรุป MoM, จุดที่ Sale ต้องปรับ (Develop) และคะแนนสายที่ระบบวิเคราะห์ให้',
       'กด บันทึกเข้า Pipeline CRM (อัปเดต Stage อัตโนมัติ) หรือกด ซ้อมแก้มือใน Role-Play',
+    ],
+  },
+  {
+    href: '/proposals',
+    label: 'AI Proposal',
+    mobileLabel: 'Proposal',
+    title: 'AI Proposal & Deal Room',
+    group: 'core',
+    icon: FileText,
+    help: {
+      what: 'ห้องสร้างข้อเสนอโครงการ (B2B Proposal) และใบเสนอราคา 3 แพ็กเกจพร้อมคำนวณ VAT 7% และจุดคุ้มทุน ROI อัตโนมัติ',
+      when: 'ใช้หลังจบรอบ First Meeting หรือก่อนเข้าประชุมเสนอราคา (Proposal Meeting)',
+      result: 'ดึงข้อมูลจาก CRM + Persona มาสร้างเอกสารพร้อมสั่ง Print/PDF, คัดลอกข้อความ หรือสร้างข้อความส่ง LINE/Email',
+    },
+    guideSteps: [
+      'เลือกดีลลูกค้าจาก Pipeline CRM ด้านบนเพื่อให้ระบบดึง Pain Points และมูลค่าดีลมาเติมให้อัตโนมัติ',
+      'คลิกเทียบแพ็กเกจ Standard / Recommended / Enterprise พร้อมคำนวณ VAT 7% และสิทธิ์หักภาษี 200%',
+      'ตรวจส่วน Objection Pre-Emption ที่ช่วยปิดข้อกังวลล่วงหน้าก่อนลูกค้าถาม',
+      'กด Print / Export PDF หรือสร้างข้อความส่งพร้อมใบเสนอราคาทาง LINE / Email ได้ใน 1 คลิก',
+    ],
+  },
+  {
+    href: '/xray',
+    label: 'Workflow X-Ray',
+    mobileLabel: 'X-Ray',
+    title: 'AI Workflow X-Ray',
+    group: 'core',
+    icon: Cpu,
+    help: {
+      what: 'เครื่องมือสแกนคอขวดองค์กรและออกแบบแผนผัง Multi-Agent Workflow แบบอินเทอร์แอ็กทีฟ พร้อมคำนวณ ROI และชั่วโมงที่ประหยัดได้',
+      when: 'ใช้ตอนวิเคราะห์งานทีม (Discovery / Workshop) เพื่อแยกชัดเจนว่าส่วนไหนใช้ AI Agent, Automation หรือคนตัดสินใจ',
+      result: 'ได้แผนผัง 3 เลนแบบเรียลไทม์, ตัวเลข ROI คืนทุน และส่งออก Blueprint (.md/.json) หรือส่งเข้า CRM ได้ทันที',
+    },
+    guideSteps: [
+      'เลือกกลุ่มธุรกิจ/บทบาท, ปรับขนาดทีม (1–50 คน) และเลือกคอขวดที่กำลังเจออยู่ตอนนี้',
+      'ดูตัวเลข ROI สดด้านบน (ชั่วโมงที่ประหยัด/สัปดาห์, มูลค่าประหยัด/เดือน และจำนวนวันคืนทุน)',
+      'ตรวจสอบแผนผัง Multi-Agent 3 เลน: AI Agent (คิดเองได้) · Automation (เชื่อม API) · Human Decision',
+      'กด Export Markdown / JSON เพื่อส่งให้ลูกค้า หรือกด ส่ง Workflow เข้า CRM & Team เพื่อสร้างดีลติดตามต่อ',
     ],
   },
   {
@@ -237,6 +279,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setKieSettings,
     openDrawer,
     setOpenDrawer,
+    packageTier,
+    setPackageTier,
   } = useSalesOS();
 
   const [personaStep, setPersonaStep] = useState(1);
@@ -249,10 +293,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [healthStatus, setHealthStatus] = useState<string | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(false);
 
+  const normalizedPath = useMemo(() => {
+    if (!pathname || pathname === '/') return '/';
+    return pathname.replace(/\/+$/, '') || '/';
+  }, [pathname]);
+
   const activeNav = useMemo(
-    () => NAV_ITEMS.find((item) => item.href === pathname) ?? NAV_ITEMS[0],
-    [pathname]
+    () => NAV_ITEMS.find((item) => item.href === normalizedPath) ?? NAV_ITEMS[0],
+    [normalizedPath]
   );
+
+  const isOnTopPage = activeNav.group === 'ontop';
 
   // Close drawer/modal on Escape
   useEffect(() => {
@@ -341,7 +392,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen w-full bg-[#F8FAFC] text-slate-900">
       {/* Slim 232px Desktop Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-slate-200/80 bg-white md:flex">
+      <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-slate-200/80 bg-white md:flex print:hidden">
         {/* Brand Header */}
         <div className="flex h-14 items-center gap-2.5 border-b border-slate-200/70 px-5">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white shadow-xs">
@@ -367,12 +418,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="space-y-1">
               {NAV_ITEMS.filter((i) => i.group === 'core').map((item) => {
                 const Icon = item.icon;
-                const isActive = pathname === item.href;
+                const isActive = normalizedPath === item.href;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] transition-colors ${
+                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition-colors ${
                       isActive
                         ? 'bg-blue-50/90 font-semibold text-blue-700'
                         : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -411,12 +462,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="space-y-1">
               {NAV_ITEMS.filter((i) => i.group === 'ontop').map((item) => {
                 const Icon = item.icon;
-                const isActive = pathname === item.href;
+                const isActive = normalizedPath === item.href;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] transition-colors ${
+                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition-colors ${
                       isActive
                         ? 'bg-blue-50/90 font-semibold text-blue-700'
                         : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -431,6 +482,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       strokeWidth={1.75}
                     />
                     <span className="truncate">{item.label}</span>
+                    {packageTier === 'core' ? (
+                      <Lock
+                        className="ml-auto h-3 w-3 shrink-0 text-slate-400"
+                        strokeWidth={1.75}
+                      />
+                    ) : null}
                   </Link>
                 );
               })}
@@ -438,15 +495,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
 
-        {/* Bottom Workspace Readiness Strip */}
-        <div className="border-t border-slate-200/70 p-4">
+        {/* Bottom Workspace Readiness + Package Preview Switcher */}
+        <div className="space-y-2.5 border-t border-slate-200/70 p-3.5">
+          {/* Live Package Tier Preview Switcher */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2">
+            <p className="mb-1.5 px-1 text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
+              Package Preview
+            </p>
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => setPackageTier('core')}
+                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors tabular-nums ${
+                  packageTier === 'core'
+                    ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Core 3,990
+              </button>
+              <button
+                type="button"
+                onClick={() => setPackageTier('full')}
+                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors tabular-nums ${
+                  packageTier === 'full'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Full 4,990
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={() => {
               setPersonaStep(1);
               setOpenDrawer('persona');
             }}
-            className="w-full rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
+            className="w-full rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
           >
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-700">Business Persona</span>
@@ -454,20 +542,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {completenessPct}%
               </span>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-500 transition-all duration-300"
                 style={{ width: `${completenessPct}%` }}
               />
             </div>
-            <p className="mt-2 truncate text-[11px] text-slate-500">
+            <p className="mt-1.5 truncate text-[11px] text-slate-500">
               {persona.companyName.trim()
                 ? persona.companyName
                 : 'คลิกตั้งค่าข้อมูลธุรกิจ'}
             </p>
           </button>
 
-          <div className="mt-3 flex items-center justify-between px-1 text-[11px] text-slate-500">
+          <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
             <span className="inline-flex items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -490,7 +578,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Calm 56px Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3.5 backdrop-blur-md md:gap-3 md:px-7">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3.5 backdrop-blur-md md:gap-3 md:px-7 print:hidden">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white md:hidden">
               <Layers className="h-3.5 w-3.5" strokeWidth={2} />
@@ -507,6 +595,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Compact Topbar Tier Switcher for Live C-Level Demos */}
+            <div
+              role="group"
+              aria-label="สลับพรีวิวแพ็กเกจ"
+              className="hidden items-center rounded-xl border border-slate-200/90 bg-slate-50 p-0.5 lg:inline-flex"
+            >
+              <button
+                type="button"
+                onClick={() => setPackageTier('core')}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                  packageTier === 'core'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Core 3,990
+              </button>
+              <button
+                type="button"
+                onClick={() => setPackageTier('full')}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                  packageTier === 'full'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Full + Training 4,990
+              </button>
+            </div>
+
             {/* Persona Trigger */}
             <button
               type="button"
@@ -562,20 +680,82 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        {/* Mobile Secondary Quick-Links Strip for Proposal & X-Ray */}
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200/70 bg-white px-3.5 py-2 md:hidden print:hidden">
+          {(['/proposals', '/xray'] as const).map((href) => {
+            const item = NAV_ITEMS.find((n) => n.href === href);
+            if (!item) return null;
+            const Icon = item.icon;
+            const active = normalizedPath === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                  active
+                    ? 'border-blue-200 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {item.label}
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() =>
+              setPackageTier((prev) => (prev === 'core' ? 'full' : 'core'))
+            }
+            className="ml-auto shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums"
+          >
+            {packageTier === 'core' ? 'Core 3,990' : 'Full 4,990'}
+          </button>
+        </div>
+
         {/* Page Body */}
-        <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10">
+        <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
+          {/* Non-Blocking On-Top Upgrade Banner when previewing Core 3,990 on On-Top routes */}
+          {packageTier === 'core' && isOnTopPage ? (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/90 bg-blue-50/70 px-5 py-3.5 print:hidden">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                  <Lock className="h-4 w-4" strokeWidth={1.75} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-blue-900">
+                    On-Top Upgrade (+1,000 THB) — พรีวิวแพ็กเกจ Core 3,990
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    ฟีเจอร์ Role-Play Studio, Product Training & 1-on-1 อยู่ในแพ็กเกจ Full + Training 4,990 (เปิดให้ทดลองคลิกพรีวิวได้ทันทีสำหรับเดโมลูกค้า)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPackageTier('full')}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95"
+              >
+                ปลดล็อกพรีวิว Full 4,990
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </div>
+          ) : null}
+
           {children}
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar */}
+      {/* Mobile Bottom Tab Bar (5 Primary Tabs) */}
       <nav
         aria-label="เมนูมือถือ"
-        className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-slate-200/80 bg-white/95 px-2 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-slate-200/80 bg-white/95 px-2 backdrop-blur-md md:hidden print:hidden"
       >
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) =>
+          ['/', '/crm', '/record', '/roleplay', '/team'].includes(item.href)
+        ).map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href;
+          const isActive = normalizedPath === item.href;
           return (
             <Link
               key={item.href}

@@ -15,6 +15,7 @@ import type {
   DrawerType,
   KieSettings,
   LeadTemp,
+  PackageTier,
   RolePlayRematch,
 } from './types';
 
@@ -40,6 +41,7 @@ const STORAGE_KEYS = {
   persona: 'crystal_sales_os_persona_v1',
   deals: 'crystal_sales_os_deals_v1',
   kie: 'crystal_sales_os_kie_v1',
+  tier: 'crystal_sales_os_package_tier_v1',
 } as const;
 
 function todayIsoDate(offsetDays = 0): string {
@@ -108,6 +110,9 @@ export interface SalesOSContextValue {
 
   openDrawer: DrawerType;
   setOpenDrawer: React.Dispatch<React.SetStateAction<DrawerType>>;
+
+  packageTier: PackageTier;
+  setPackageTier: React.Dispatch<React.SetStateAction<PackageTier>>;
 }
 
 const SalesOSContext = createContext<SalesOSContextValue | null>(null);
@@ -122,6 +127,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   const [kieSettings, setKieSettings] =
     useState<KieSettings>(DEFAULT_KIE_SETTINGS);
   const [openDrawer, setOpenDrawer] = useState<DrawerType>('none');
+  const [packageTier, setPackageTier] = useState<PackageTier>('full');
 
   // Safe client-only hydration from localStorage
   useEffect(() => {
@@ -144,6 +150,11 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       if (savedKie) {
         const parsedKie = JSON.parse(savedKie) as Partial<KieSettings>;
         setKieSettings({ ...DEFAULT_KIE_SETTINGS, ...parsedKie });
+      }
+
+      const savedTier = window.localStorage.getItem(STORAGE_KEYS.tier);
+      if (savedTier === 'core' || savedTier === 'full') {
+        setPackageTier(savedTier);
       }
     } catch {
       // Ignore corrupted localStorage entries and keep clean defaults
@@ -178,6 +189,15 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       // Ignore storage quota errors
     }
   }, [hydrated, kieSettings]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.tier, packageTier);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [hydrated, packageTier]);
 
   const updatePersonaField = useCallback(
     (field: keyof BusinessPersona, value: string) => {
@@ -406,6 +426,8 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setKieSettings,
       openDrawer,
       setOpenDrawer,
+      packageTier,
+      setPackageTier,
     }),
     [
       hydrated,
@@ -422,6 +444,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       rematchContext,
       kieSettings,
       openDrawer,
+      packageTier,
     ]
   );
 

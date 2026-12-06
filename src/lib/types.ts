@@ -12,6 +12,8 @@ export type BuyerSeniorityId = 'c_level' | 'manager' | 'procurement' | 'staff';
 
 export type DrawerType = 'none' | 'persona' | 'notices' | 'settings' | 'guide';
 
+export type PackageTier = 'core' | 'full';
+
 export interface BusinessPersona {
   companyName: string;
   industry: string;
