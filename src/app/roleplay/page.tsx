@@ -2,11 +2,15 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Clock,
+  Film,
   Mic,
   MicOff,
+  Play,
   RotateCcw,
   Send,
+  Upload,
   Volume2,
   VolumeX,
   X,
@@ -15,6 +19,8 @@ import { HelpTip } from '@/components/HelpTip';
 import { BUYER_PERSONAS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
 import type { BuyerSeniorityId } from '@/lib/types';
+
+type RolePlayMode = 'discovery' | 'cold15' | 'leader_benchmark';
 
 interface ChatTurn {
   id: string;
@@ -44,13 +50,56 @@ interface SpeechRecInstance {
   stop: () => void;
 }
 
+interface LeaderCheckpoint {
+  id: string;
+  time: string;
+  label: string;
+  scriptHint: string;
+  keywords: string[];
+}
+
+const LEADER_CHECKPOINTS: LeaderCheckpoint[] = [
+  {
+    id: 'cp-hook',
+    time: '00:00',
+    label: 'เปิดประเด็น Pain หน้างาน',
+    scriptHint: 'ทักถึงปัญหาทีมขายจดใน Excel/LINE ทำให้ผู้บริหารไม่เห็น Pipeline Real-time',
+    keywords: ['excel', 'line', 'ไลน์', 'pipeline', 'ตกหล่น', 'ปัญหา', 'ทีมขาย', 'เข้าใจ'],
+  },
+  {
+    id: 'cp-voice',
+    time: '00:25',
+    label: 'ชูจุดขาย Voice-to-MoM 15 วิ',
+    scriptHint: 'เล่าว่าอัดเสียงสรุปหลังสาย 15 วินาที ระบบสร้าง MoM และอัปเดต CRM อัตโนมัติ',
+    keywords: ['15 วิ', 'อัดเสียง', 'เสียง', 'mom', 'อัตโนมัติ', 'crm', 'สรุป'],
+  },
+  {
+    id: 'cp-roi',
+    time: '00:55',
+    label: 'ย้ำ ROI + โอนข้อมูลฟรี 48 ชม.',
+    scriptHint: 'เทียบความคุ้มค่า ปิดเพิ่ม 1 เคสคืนทุน พร้อมทีม CS โอนข้อมูลฟรีใน 48 ชม. / 14 วัน',
+    keywords: ['roi', 'คืนทุน', 'คุ้ม', '48', '14 วัน', 'ฟรี', 'โอนข้อมูล', 'onboarding'],
+  },
+  {
+    id: 'cp-close',
+    time: '01:25',
+    label: 'ปิดนัด Demo / Pilot 7 วัน',
+    scriptHint: 'ชวนยืนยันวันเวลานัด Demo 15 นาที หรือเปิด Sandbox ทดลองใช้ 7 วัน',
+    keywords: ['นัด', 'demo', 'sandbox', 'ทดลอง', '15 นาที', 'วัน', '7 วัน', 'ไหม'],
+  },
+];
+
 function evaluateRepTurn(
   text: string,
   prev: AxisScores,
-  mode: 'discovery' | 'cold15'
+  mode: RolePlayMode
 ): { scores: AxisScores; coaching: [string, string] } {
   const lower = text.toLowerCase();
-  const hasQuestion = text.includes('?') || text.includes('ไหม') || text.includes('อย่างไร') || text.includes('ยังไง');
+  const hasQuestion =
+    text.includes('?') ||
+    text.includes('ไหม') ||
+    text.includes('อย่างไร') ||
+    text.includes('ยังไง');
   const hasRoi =
     lower.includes('roi') ||
     text.includes('คุ้ม') ||
@@ -68,19 +117,38 @@ function evaluateRepTurn(
     text.includes('นัด') ||
     text.includes('วัน') ||
     text.includes('15 นาที') ||
-    text.includes('demo') ||
+    lower.includes('demo') ||
     text.includes('ทดลอง') ||
     text.includes('ส่ง');
 
   const scores: AxisScores = {
-    opening: Math.min(100, prev.opening + (text.length >= 25 ? 8 : 3) + (mode === 'cold15' && text.length <= 160 ? 6 : 0)),
+    opening: Math.min(
+      100,
+      prev.opening +
+        (text.length >= 25 ? 8 : 3) +
+        (mode === 'cold15' && text.length <= 160 ? 6 : 0) +
+        (mode === 'leader_benchmark' && text.length >= 45 ? 6 : 0)
+    ),
     discovery: Math.min(100, prev.discovery + (hasQuestion ? 14 : 4)),
-    objection: Math.min(100, prev.objection + (hasRoi ? 14 : 4) + (hasEmpathy ? 6 : 0)),
+    objection: Math.min(
+      100,
+      prev.objection + (hasRoi ? 14 : 4) + (hasEmpathy ? 6 : 0)
+    ),
     closing: Math.min(100, prev.closing + (hasNextStep ? 16 : 3)),
   };
 
   let line1 = 'คุมโทนการสื่อสารได้ชัดเจนและตรงประเด็นลูกค้ามากขึ้น';
   let line2 = 'รอบถัดไปลองปิดท้ายด้วยคำถามยืนยันวัน-เวลานัด 15 นาทีให้ชัดเจน';
+
+  if (mode === 'leader_benchmark') {
+    line1 = hasRoi
+      ? 'การพรีเซนต์เกาะโครงสร้างต้นแบบหัวหน้าได้ดี ชูความคุ้มค่าและแผน Onboarding ชัดเจน'
+      : 'ยังขาดจุดเน้นเรื่อง ROI และทีมช่วยโอนข้อมูลฟรี 48 ชม. ตามคลิปต้นแบบหัวหน้า';
+    line2 = hasNextStep
+      ? 'ปิดท้ายด้วยการชวนนัด Demo/Pilot ได้ตรงจังหวะ พร้อมรับคำถาม Q&A จากลูกค้าต่อ'
+      : 'เติมประโยคปิดนัด Demo 15 นาทีหรือทดลอง Sandbox 7 วัน เพื่อดันคะแนน Similarity เกิน 80%';
+    return { scores, coaching: [line1, line2] };
+  }
 
   if (!hasRoi) {
     line1 = 'ยังขาดตัวเลขความคุ้มค่า (ROI) หรือระยะเวลาเห็นผลที่จับต้องได้';
@@ -97,10 +165,33 @@ function evaluateRepTurn(
   return { scores, coaching: [line1, line2] };
 }
 
+function scoreLeaderSimilarity(allRepTexts: string[]): {
+  similarity: number;
+  hitIds: string[];
+} {
+  if (allRepTexts.length === 0) return { similarity: 0, hitIds: [] };
+  const combined = allRepTexts.join(' ').toLowerCase();
+  const hitIds: string[] = [];
+
+  LEADER_CHECKPOINTS.forEach((cp) => {
+    const matched = cp.keywords.some((kw) => combined.includes(kw.toLowerCase()));
+    if (matched) hitIds.push(cp.id);
+  });
+
+  const checkpointScore = (hitIds.length / LEADER_CHECKPOINTS.length) * 80;
+  const fluencyBonus = Math.min(20, Math.round(combined.length / 8));
+  return {
+    similarity: Math.min(100, Math.round(checkpointScore + fluencyBonus)),
+    hitIds,
+  };
+}
+
 function buildSmartDemoBuyerReply(
   repText: string,
   buyerLevel: BuyerSeniorityId,
-  objectionHint?: string
+  mode: RolePlayMode,
+  objectionHint?: string,
+  missedCheckpointLabel?: string
 ): string {
   const hasNextStep =
     repText.includes('นัด') ||
@@ -113,6 +204,13 @@ function buildSmartDemoBuyerReply(
     repText.includes('14 วัน') ||
     repText.includes('48') ||
     repText.includes('ฟรี');
+
+  if (mode === 'leader_benchmark') {
+    if (missedCheckpointLabel) {
+      return `ขอบคุณสำหรับการพรีเซนต์ครับ ภาพรวมฟังเข้าใจง่าย แต่ผมยังมีคำถาม Q&A เพิ่มเติมเรื่อง "${missedCheckpointLabel}" ช่วยอธิบายรายละเอียดให้ทีมผมมั่นใจหน่อยครับ`;
+    }
+    return 'พรีเซนต์ได้ครบประเด็นมากครับ ขอถาม Q&A ข้อสุดท้าย: หากทีมผมเริ่ม Sandbox สัปดาห์หน้า ต้องเตรียมไฟล์หรือทีม IT เข้าร่วมมากน้อยแค่ไหนครับ';
+  }
 
   if (hasNextStep && hasRoi) {
     return 'ถ้ามีทีมช่วยโอนข้อมูลให้ฟรีและเห็นผลลัพธ์จริงก่อนตัดสินใจ ก็น่าสนใจครับ ส่งนัด 15 นาทีช่วงบ่ายวันพฤหัสมาให้ทีมผมดูได้เลย';
@@ -138,10 +236,13 @@ const QUICK_REPLIES = [
   'ขออนุญาตเปิด Sandbox ทดลองฟรี 7 วันให้ทีมหน้างานลองอัดเสียง 15 วินาทีหลังจบสาย เพื่อนำตัวเลขจริงไปเสนอบอร์ดดีไหมครับ?',
 ];
 
+const LEADER_QUICK_PITCH =
+  'สวัสดีครับ จากปัญหาที่ทีมขายยังจดใน Excel และ LINE ทำให้ผู้บริหารไม่เห็น Pipeline Real-time ระบบของเราช่วยให้อัดเสียงสรุป 15 วินาทีหลังจบสายแล้วสร้าง MoM อัปเดต CRM อัตโนมัติ พร้อมทีม CS โอนข้อมูลเดิมฟรีใน 48 ชม. และ Onboarding 14 วัน ปิดเพิ่มเพียง 1 เคสต่อเดือนก็คืนทุน ROI แล้วครับ ขอนัด Demo 15 นาทีหรือเปิด Sandbox ทดลองใช้ 7 วันดีไหมครับ?';
+
 export default function RolePlayStudioPage() {
   const { rematchContext, setRematchContext, persona, kieSettings } = useSalesOS();
 
-  const [mode, setMode] = useState<'discovery' | 'cold15'>('discovery');
+  const [mode, setMode] = useState<RolePlayMode>('discovery');
   const [buyerId, setBuyerId] = useState<BuyerSeniorityId>(
     rematchContext?.buyerLevel ?? 'c_level'
   );
@@ -153,12 +254,21 @@ export default function RolePlayStudioPage() {
   const [coldTimer, setColdTimer] = useState(15);
   const [coldTimerActive, setColdTimerActive] = useState(false);
 
+  // Leader Benchmark Video state
+  const [leaderVideoUrl, setLeaderVideoUrl] = useState<string | null>(null);
+  const [leaderVideoName, setLeaderVideoName] = useState<string | null>(null);
+  const [demoLeaderLoaded, setDemoLeaderLoaded] = useState(false);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+
   const activeBuyer = useMemo(
     () => BUYER_PERSONAS.find((b) => b.id === buyerId) ?? BUYER_PERSONAS[0],
     [buyerId]
   );
 
   const initialOpening = useMemo(() => {
+    if (mode === 'leader_benchmark') {
+      return 'พร้อมฟังการพรีเซนต์ของคุณแล้วครับ เริ่มนำเสนอตามโครงสร้างต้นแบบหัวหน้าได้เลย จากนั้นผมจะยิงคำถาม Q&A แบบลูกค้าจริงต่อครับ';
+    }
     if (rematchContext) {
       return `สวัสดีครับ จากเรื่องของ ${rematchContext.company} ผมยังติดกังวลเรื่อง "${rematchContext.objectionToPractice}" อยู่เลย คุณช่วยอธิบายให้มั่นใจหน่อยครับ`;
     }
@@ -185,14 +295,18 @@ export default function RolePlayStudioPage() {
   const recognitionRef = useRef<SpeechRecInstance | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Sync buyer level when arriving from rematchContext
+  useEffect(() => {
+    return () => {
+      if (leaderVideoUrl) URL.revokeObjectURL(leaderVideoUrl);
+    };
+  }, [leaderVideoUrl]);
+
   useEffect(() => {
     if (rematchContext) {
       setBuyerId(rematchContext.buyerLevel);
     }
   }, [rematchContext]);
 
-  // Reset thread when switching mode or buyer seniority
   useEffect(() => {
     setMessages([{ id: `init-${Date.now()}`, role: 'buyer', text: initialOpening }]);
     setScores({ opening: 68, discovery: 64, objection: 62, closing: 60 });
@@ -200,7 +314,6 @@ export default function RolePlayStudioPage() {
     setColdTimerActive(mode === 'cold15');
   }, [initialOpening, mode]);
 
-  // Cold Call 15s countdown
   useEffect(() => {
     if (!coldTimerActive || mode !== 'cold15') return;
     if (coldTimer <= 0) {
@@ -216,6 +329,27 @@ export default function RolePlayStudioPage() {
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  const repTurns = useMemo(
+    () => messages.filter((m) => m.role === 'rep').map((m) => m.text),
+    [messages]
+  );
+
+  const leaderMatch = useMemo(
+    () => scoreLeaderSimilarity(repTurns),
+    [repTurns]
+  );
+
+  const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (leaderVideoUrl) URL.revokeObjectURL(leaderVideoUrl);
+    const url = URL.createObjectURL(file);
+    setLeaderVideoUrl(url);
+    setLeaderVideoName(file.name);
+    setDemoLeaderLoaded(true);
+    e.target.value = '';
+  };
 
   const speakThai = (text: string) => {
     if (!ttsEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -273,22 +407,33 @@ export default function RolePlayStudioPage() {
     setSending(true);
     if (mode === 'cold15') setColdTimerActive(false);
 
-    // Evaluate live 4-axis score immediately
     const evaluation = evaluateRepTurn(content, scores, mode);
     setScores(evaluation.scores);
     setCoaching(evaluation.coaching);
 
+    const nextRepTexts = [...repTurns, content];
+    const nextSimilarity = scoreLeaderSimilarity(nextRepTexts);
+    const firstMissed = LEADER_CHECKPOINTS.find(
+      (cp) => !nextSimilarity.hitIds.includes(cp.id)
+    );
+
     let buyerReply = '';
     let usedLive = false;
 
-    // Try Kie.ai Live API when configured
     if (kieSettings.apiKey.trim() && kieSettings.tier !== 'demo') {
       try {
         const systemPrompt = [
           `คุณคือลูกค้าสมมติระดับ ${activeBuyer.label} (${activeBuyer.title})`,
           `บุคลิก: ${activeBuyer.traits}`,
-          persona.companyName ? `บริบทธุรกิจผู้ขาย: ${persona.companyName} (${persona.productService})` : '',
-          rematchContext ? `โจทย์ข้อโต้แย้งหลัก: ${rematchContext.objectionToPractice}` : '',
+          mode === 'leader_benchmark'
+            ? 'พนักงานเพิ่งพรีเซนต์ตามคลิปต้นแบบหัวหน้า ให้ตั้งคำถาม Q&A เชิงลึก 1 ข้อแบบลูกค้าจริง'
+            : '',
+          persona.companyName
+            ? `บริบทธุรกิจผู้ขาย: ${persona.companyName} (${persona.productService})`
+            : '',
+          rematchContext
+            ? `โจทย์ข้อโต้แย้งหลัก: ${rematchContext.objectionToPractice}`
+            : '',
           'ตอบสั้นกระชับเป็นธรรมชาติภาษาไทย 2–3 ประโยค เหมือนลูกค้าคุยโทรศัพท์จริง',
         ]
           .filter(Boolean)
@@ -331,7 +476,9 @@ export default function RolePlayStudioPage() {
       buyerReply = buildSmartDemoBuyerReply(
         content,
         buyerId,
-        rematchContext?.objectionToPractice
+        mode,
+        rematchContext?.objectionToPractice,
+        firstMissed?.label
       );
     }
 
@@ -351,9 +498,15 @@ export default function RolePlayStudioPage() {
     setColdTimerActive(mode === 'cold15');
   };
 
-  const overallScore = Math.round(
-    (scores.opening + scores.discovery + scores.objection + scores.closing) / 4
-  );
+  const overallScore =
+    mode === 'leader_benchmark' && repTurns.length > 0
+      ? Math.round(
+          (leaderMatch.similarity * 0.5 +
+            ((scores.opening + scores.discovery + scores.objection + scores.closing) / 4) * 0.5)
+        )
+      : Math.round(
+          (scores.opening + scores.discovery + scores.objection + scores.closing) / 4
+        );
   const isPass = overallScore >= 80;
 
   return (
@@ -387,11 +540,12 @@ export default function RolePlayStudioPage() {
           {/* Controls Header */}
           <div className="space-y-3 border-b border-slate-100 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
                 {(
                   [
-                    { id: 'discovery', label: 'Discovery Call' },
-                    { id: 'cold15', label: 'Cold Call 15s' },
+                    { id: 'discovery', label: 'Discovery' },
+                    { id: 'cold15', label: 'Cold Call 15 วิ' },
+                    { id: 'leader_benchmark', label: 'พรีเซนต์ตามต้นแบบหัวหน้า' },
                   ] as const
                 ).map((m) => (
                   <button
@@ -400,8 +554,8 @@ export default function RolePlayStudioPage() {
                     onClick={() => setMode(m.id)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                       mode === m.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-700'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
                     {m.label}
@@ -452,9 +606,9 @@ export default function RolePlayStudioPage() {
 
                 <HelpTip
                   title="ตั้งค่าห้องซ้อม Role-Play"
-                  what="สลับโหมด Discovery หรือ Cold Call 15 วินาที และเลือกระดับตำแหน่งลูกค้า"
-                  when="เลือกก่อนเริ่มโต้ตอบเพื่อจำลองสถานการณ์ให้เหมือนสายจริงที่สุด"
-                  result="ลูกค้า AI จะปรับระดับความเข้มข้นของคำถามและข้อโต้แย้งตามตำแหน่งที่เลือก"
+                  what="สลับโหมด Discovery, Cold Call 15 วิ หรือ พรีเซนต์ตามต้นแบบหัวหน้า (Leader Benchmark)"
+                  when="ใช้ซ้อมพูดพรีเซนต์เทียบคลิปหัวหน้าหรือฝึกโต้ตอบข้อโต้แย้งก่อนออกพบลูกค้า"
+                  result="วัดคะแนน Pitch Similarity เทียบหัวหน้า พร้อม AI ยิงคำถาม Q&A แบบลูกค้าจริง"
                 />
               </div>
             </div>
@@ -481,8 +635,111 @@ export default function RolePlayStudioPage() {
             </div>
           </div>
 
+          {/* Leader Benchmark Reference Video & Talking-Point Checkpoints */}
+          {mode === 'leader_benchmark' ? (
+            <div className="border-b border-slate-100 bg-slate-50/60 px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Film className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+                  <h2 className="text-xs font-semibold text-slate-900">
+                    คลิปต้นแบบจากหัวหน้า (Leader Reference Video)
+                  </h2>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/mp4,video/webm,video/*"
+                    onChange={handleVideoUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => videoInputRef.current?.click()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-slate-500" strokeWidth={1.75} />
+                    อัปโหลดคลิป (.mp4/.webm)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDemoLeaderLoaded(true)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    <Play className="h-3 w-3" strokeWidth={2} />
+                    โหลดต้นแบบพรีเซนต์หัวหน้า (Demo)
+                  </button>
+                </div>
+              </div>
+
+              {leaderVideoUrl ? (
+                <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
+                  <video
+                    src={leaderVideoUrl}
+                    controls
+                    className="max-h-52 w-full object-contain"
+                  />
+                  <p className="bg-white px-3 py-1.5 text-[11px] text-slate-500">
+                    ไฟล์ต้นแบบ: {leaderVideoName}
+                  </p>
+                </div>
+              ) : null}
+
+              {demoLeaderLoaded ? (
+                <div className="mt-3">
+                  <div className="mb-2 flex items-center justify-between text-[11px] text-slate-500">
+                    <span>
+                      ต้นแบบ: นัท (Top AE · Win Rate 34%) — 4 จุดสำคัญที่ต้องพูดให้ครบ
+                    </span>
+                    <span className="font-semibold text-blue-700 tabular-nums">
+                      ครอบคลุม {leaderMatch.hitIds.length}/{LEADER_CHECKPOINTS.length} จุด
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {LEADER_CHECKPOINTS.map((cp) => {
+                      const hit = leaderMatch.hitIds.includes(cp.id);
+                      return (
+                        <div
+                          key={cp.id}
+                          className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs transition-colors ${
+                            hit
+                              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                              : 'border-slate-200/80 bg-white text-slate-700'
+                          }`}
+                        >
+                          <CheckCircle2
+                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                              hit ? 'text-emerald-600' : 'text-slate-300'
+                            }`}
+                            strokeWidth={2}
+                          />
+                          <div className="min-w-0">
+                            <p className="font-semibold">
+                              <span className="mr-1 font-normal text-slate-400 tabular-nums">
+                                {cp.time}
+                              </span>
+                              {cp.label}
+                            </p>
+                            <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                              {cp.scriptHint}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-2.5 text-xs text-slate-500">
+                  อัปโหลดวิดีโอต้นแบบของหัวหน้าทีม หรือกด โหลดต้นแบบพรีเซนต์หัวหน้า (Demo) เพื่อดูเช็กลิสต์จุดพูดสำคัญก่อนซ้อมพรีเซนต์
+                </p>
+              )}
+            </div>
+          ) : null}
+
           {/* Chat Thread */}
-          <div className="min-h-[320px] max-h-[420px] flex-1 space-y-3.5 overflow-y-auto px-5 py-5">
+          <div className="min-h-[280px] max-h-[400px] flex-1 space-y-3.5 overflow-y-auto px-5 py-5">
             {messages.map((msg) => (
               <div
                 key={msg.id}
@@ -514,16 +771,29 @@ export default function RolePlayStudioPage() {
           {/* Quick Replies + Composer */}
           <div className="border-t border-slate-100 bg-white px-5 py-4">
             <div className="mb-3 flex flex-wrap gap-1.5">
-              {QUICK_REPLIES.map((chip, idx) => (
+              {mode === 'leader_benchmark' ? (
                 <button
-                  key={idx}
                   type="button"
-                  onClick={() => void handleSend(chip)}
-                  className="max-w-full truncate rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-1 text-[11px] text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
+                  onClick={() => {
+                    setDemoLeaderLoaded(true);
+                    void handleSend(LEADER_QUICK_PITCH);
+                  }}
+                  className="max-w-full truncate rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-[11px] font-medium text-blue-700 transition-colors hover:bg-blue-100/70"
                 >
-                  แนวตอบ {idx + 1}: {chip.slice(0, 42)}...
+                  ทดลองส่งบทพรีเซนต์ตามต้นแบบหัวหน้า (ครบ 4 Checkpoints)
                 </button>
-              ))}
+              ) : (
+                QUICK_REPLIES.map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => void handleSend(chip)}
+                    className="max-w-full truncate rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-1 text-[11px] text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
+                  >
+                    แนวตอบ {idx + 1}: {chip.slice(0, 42)}...
+                  </button>
+                ))
+              )}
             </div>
 
             <form
@@ -554,7 +824,11 @@ export default function RolePlayStudioPage() {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="พิมพ์หรือพูดคำตอบของคุณเพื่อรับมือลูกค้า..."
+                placeholder={
+                  mode === 'leader_benchmark'
+                    ? 'กดไมค์พูดหรือพิมพ์บทพรีเซนต์ตามต้นแบบหัวหน้า...'
+                    : 'พิมพ์หรือพูดคำตอบของคุณเพื่อรับมือลูกค้า...'
+                }
                 className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
               />
 
@@ -570,7 +844,7 @@ export default function RolePlayStudioPage() {
           </div>
         </section>
 
-        {/* Right: Live 4-Axis Scorecard & Concise 2-Line Coaching */}
+        {/* Right: Live 4-Axis Scorecard + Pitch Similarity vs Leader + 2-Line Coaching */}
         <aside className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-4">
           <div>
             <div className="flex items-center justify-between">
@@ -579,9 +853,9 @@ export default function RolePlayStudioPage() {
                   Live Scorecard
                 </h2>
                 <HelpTip
-                  title="คะแนนประเมิน 4 แกน"
-                  what="ประเมินคำตอบของคุณแบบเรียลไทม์ทั้ง Opening, Discovery, Objection และ Closing"
-                  when="สังเกตการเปลี่ยนแปลงทุกครั้งที่ส่งคำตอบ"
+                  title="คะแนนประเมิน 4 แกน & Pitch Similarity"
+                  what="ประเมินคำตอบของคุณแบบเรียลไทม์ทั้ง Opening, Discovery, Objection, Closing และความแม่นยำเทียบต้นแบบหัวหน้า"
+                  when="สังเกตการเปลี่ยนแปลงทุกครั้งที่ส่งคำตอบหรือพรีเซนต์"
                   result="คะแนนเฉลี่ยตั้งแต่ 80 ขึ้นไปถือว่าผ่านเกณฑ์พร้อมลงสนามจริง (PASS)"
                 />
               </div>
@@ -609,8 +883,34 @@ export default function RolePlayStudioPage() {
               <span className="text-sm text-slate-400">/ 100</span>
             </div>
 
+            {/* Pitch Similarity vs Leader Bar (highlighted in Leader Benchmark mode) */}
+            {mode === 'leader_benchmark' ? (
+              <div className="mt-5 border-y border-slate-100 py-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-blue-700">
+                    Pitch Similarity vs Leader
+                  </span>
+                  <span className="font-semibold text-blue-700 tabular-nums">
+                    {leaderMatch.similarity} / 100
+                  </span>
+                </div>
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-blue-100/70">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      leaderMatch.similarity >= 80 ? 'bg-emerald-500' : 'bg-blue-600'
+                    }`}
+                    style={{ width: `${leaderMatch.similarity}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
+                  เก็บประเด็นต้นแบบหัวหน้าได้ {leaderMatch.hitIds.length}/
+                  {LEADER_CHECKPOINTS.length} จุดสำคัญ
+                </p>
+              </div>
+            ) : null}
+
             {/* 4 Axes */}
-            <div className="mt-6 space-y-4">
+            <div className="mt-5 space-y-4">
               {[
                 { label: 'Opening & Hook', value: scores.opening },
                 { label: 'Discovery คำถาม', value: scores.discovery },

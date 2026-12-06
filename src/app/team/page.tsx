@@ -5,13 +5,17 @@ import { useRouter } from 'next/navigation';
 import {
   Award,
   BookOpenCheck,
+  CalendarRange,
+  Check,
   CheckCircle2,
   FileText,
   GraduationCap,
   Headphones,
   PhoneCall,
+  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  UserCog,
   Users,
   X,
   XCircle,
@@ -33,39 +37,18 @@ import {
   TEAM_REPS,
 } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
-import type { CallFeedItem, TeamRep } from '@/lib/types';
+import type { BusinessPersona, CallFeedItem, TeamRep } from '@/lib/types';
 import {
   TEMP_META,
   formatCompactThb,
   formatDuration,
 } from '@/lib/formatters';
 
-const PRODUCT_PILLARS = [
-  {
-    id: 'p1',
-    title: '1. Core 7-Stage Acquisition Flow',
-    summary:
-      'ครอบคลุมตั้งแต่หาลีด, Cold Email, ประชุม First/Proposal Meeting, อัปเดต CRM อัตโนมัติ จนถึงรายงานวิเคราะห์สาเหตุปิดไม่ได้',
-  },
-  {
-    id: 'p2',
-    title: '2. Voice-to-MoM ภายใน 15 วินาที',
-    summary:
-      'เซลส์ไม่ต้องพิมพ์รายงานเอง แค่อัดเสียงหลังวางสาย ระบบสร้าง MoM + จุดต้องปรับ (Develop) และอัปเดต Stage ลง CRM ทันที',
-  },
-  {
-    id: 'p3',
-    title: '3. ROI & สิทธิประโยชน์หักภาษี 200%',
-    summary:
-      'แพ็กเกจรายปีสามารถนำเสนอความคุ้มค่าเทียบเคสที่กู้คืนได้เพียง 1 ดีล/เดือน พร้อมสิทธิ์หักค่าใช้จ่ายอบรมและซอฟต์แวร์ตามเงื่อนไข SME',
-  },
-  {
-    id: 'p4',
-    title: '4. 14-Day Onboarding & โอน Excel 48 ชม.',
-    summary:
-      'ลดความกังวลเรื่องทีมหน้างานไม่ยอมใช้ ด้วยทีม Customer Success ช่วยโอนไฟล์ Excel เดิมให้ฟรีภายใน 48 ชม. และประกบคู่ 14 วัน',
-  },
-] as const;
+interface TrainingPillar {
+  id: string;
+  title: string;
+  summary: string;
+}
 
 interface QuizQuestion {
   id: string;
@@ -75,58 +58,172 @@ interface QuizQuestion {
   customerReadyAnswer: string;
 }
 
-const QUIZ_QUESTIONS: QuizQuestion[] = [
-  {
-    id: 'q1',
-    question:
-      'เมื่อผู้บริหารกังวลว่า "ทีมขายหน้างาน 15 คนงานยุ่ง กลัวไม่ยอมกรอกข้อมูลใน CRM" ควรชูจุดขายใดเป็นอันดับแรก?',
-    options: [
-      'บังคับให้หัวหน้าทีมตรวจรายงานทุกวันศุกร์ตอนเย็น',
-      'ชูระบบบันทึกเสียง 15 วินาทีหลังวางสายเพื่อสร้าง MoM อัตโนมัติ พร้อมทีม CS ช่วยโอน Excel ฟรีใน 48 ชม.',
-      'เสนอส่วนลด 20% เพื่อให้ซื้อไปลองใช้ก่อน',
+interface RepCoachingPlan {
+  day30: string;
+  day60: string;
+  day90: string;
+  managerChecklist: string[];
+}
+
+function buildDynamicTraining(
+  persona: BusinessPersona,
+  extraSpec: string
+): { pillars: TrainingPillar[]; questions: QuizQuestion[]; sourceLabel: string } {
+  const brand = persona.companyName.trim() || 'Crystal Sales OS';
+  const product =
+    persona.productService.trim() ||
+    'แพลตฟอร์ม AI Sales Ops & Smart CRM พร้อมระบบ Voice-to-MoM 15 วินาที';
+  const icp =
+    persona.targetCustomer.trim() ||
+    'ผู้บริหารทีมขาย (VP Sales / MD) ในองค์กรที่มีเซลส์ 10–100 คน';
+  const price = persona.priceRange.trim() || '180,000 – 650,000 บาท/ปี';
+  const uvp =
+    persona.uniqueValue.trim() ||
+    'บันทึก MoM จากเสียงใน 15 วินาที พร้อมทีม CS โอนข้อมูล Excel ฟรีใน 48 ชม. และ Onboarding 14 วัน';
+  const objections =
+    persona.commonObjections.trim() ||
+    'กลัวทีมหน้างานไม่ยอมใช้, ราคาสูงกว่างบตั้งต้น, ขอเครดิตเทอม 60 วัน';
+  const specNote = extraSpec.trim();
+
+  const primaryObjection = objections.split(',')[0]?.trim() || objections;
+
+  const pillars: TrainingPillar[] = [
+    {
+      id: 'p1',
+      title: `1. สินค้าหลัก & กลุ่มเป้าหมาย (${brand})`,
+      summary: `${product} — ออกแบบมาเพื่อ ${icp}`,
+    },
+    {
+      id: 'p2',
+      title: '2. จุดขายเหนือคู่แข่ง (Unique Value)',
+      summary: specNote ? `${uvp} · สเปกเสริม: ${specNote.slice(0, 110)}` : uvp,
+    },
+    {
+      id: 'p3',
+      title: '3. ช่วงราคา & กรอบความคุ้มค่า (ROI)',
+      summary: `ช่วงราคา ${price} — เน้นเทียบความคุ้มค่าต่อเคสที่ปิดเพิ่มหรือเวลาที่ประหยัดได้ พร้อมชูเงื่อนไขหักภาษี 200% ตามสิทธิ์องค์กร`,
+    },
+    {
+      id: 'p4',
+      title: '4. ข้อโต้แย้งหลักที่ทีมต้องรับมือให้ได้',
+      summary: `ประเด็นที่พบบ่อย: ${objections} — ใช้โครงสร้าง รับฟังก่อน + อ้างอิง Case Study + ปิดนัดทดลองใช้`,
+    },
+  ];
+
+  const questions: QuizQuestion[] = [
+    {
+      id: 'q1',
+      question: `เมื่อลูกค้ากลุ่ม "${icp}" ตั้งข้อกังวลว่า "${primaryObjection}" เซลส์ของ ${brand} ควรชูจุดขายใดเป็นอันดับแรก?`,
+      options: [
+        'ลดราคาทันที 15–20% เพื่อปิดการขายในวันนั้นเลย',
+        `ชูจุดขายหลัก "${uvp}" พร้อมตัวอย่างผลลัพธ์จริงจากกลุ่มลูกค้าใกล้เคียง`,
+        'ขอส่งโบรชัวร์ให้ลูกค้าไปอ่านเองแล้วค่อยติดตามเดือนหน้า',
+      ],
+      correctIndex: 1,
+      customerReadyAnswer: `คำตอบมาตรฐานสำหรับลูกค้า (${brand}): "เข้าใจความกังวลเรื่อง ${primaryObjection} ครับ เราจึงออกแบบ ${product} โดยมีจุดเด่นคือ ${uvp} เพื่อให้ทีมคุณเห็นผลลัพธ์จริงตั้งแต่สัปดาห์แรกครับ"`,
+    },
+    {
+      id: 'q2',
+      question: `หากฝ่ายจัดซื้อหรือผู้บริหารสอบถามเรื่องงบประมาณในช่วงราคา "${price}" แนวทางนำเสนอ ROI ที่ดีที่สุดคือข้อใด?`,
+      options: [
+        'แจ้งราคาเต็มอย่างเดียวโดยไม่ต้องเทียบกับความเสียหายที่ลูกค้ากำลังเสียอยู่',
+        'เทียบต้นทุนเฉลี่ยต่อเดือนกับมูลค่าดีล/เคสที่กู้คืนได้ พร้อมเสนอทางเลือกเงื่อนไขชำระเงินหรือ Onboarding แทนการลดราคาตรงๆ',
+        'แนะนำให้ลูกค้าไปใช้แพ็กเกจฟรีของคู่แข่งก่อน',
+      ],
+      correctIndex: 1,
+      customerReadyAnswer: `คำตอบมาตรฐานสำหรับลูกค้า: "เมื่อเทียบช่วงงบ ${price} กับมูลค่าโอกาสที่ตกหล่นในแต่ละเดือน ปิดเพิ่มเพียง 1–2 เคสก็คืนทุนทั้งสัญญาแล้วครับ และเรายินดีจัดแผน Onboarding ให้ทีมเริ่มใช้งานได้ทันที"`,
+    },
+    {
+      id: 'q3',
+      question: specNote
+        ? `จากข้อมูลสินค้า/สเปกเพิ่มเติมที่อัปเดต ("${specNote.slice(0, 60)}${specNote.length > 60 ? '...' : ''}") ขั้นตอนปิดการสนทนารอบแรกที่ดีที่สุดคือข้อใด?`
+        : `หลังจากอธิบายจุดเด่นของ ${product} ครบถ้วนแล้ว เซลส์ควรปิดจบรอบ First Meeting อย่างไรเพื่อไม่ให้ดีลเงียบหาย?`,
+      options: [
+        'สรุป Pain Point หลักของลูกค้า ยืนยันวัน-เวลานัด Proposal / Demo 15 นาที และส่งปฏิทิน .ics ทันที',
+        'รอให้ลูกค้าทัก LINE กลับมาเองเมื่อพร้อมซื้อ',
+        'ส่งลิงก์เว็บไซต์หน้าแรกให้ลูกค้าศึกษาต่อเองทั้งหมด',
+      ],
+      correctIndex: 0,
+      customerReadyAnswer:
+        'แนวทางมาตรฐาน: "ทวน Pain หลัก 2 ข้อที่ลูกค้ายอมรับ จากนั้นล็อกวัน-เวลานัด Proposal 15 นาทีพร้อมส่ง .ics และบันทึก MoM ลง CRM ทันทีหลังวางสาย"',
+    },
+  ];
+
+  const hasPersona = Boolean(persona.companyName.trim() || persona.productService.trim());
+  const sourceLabel = specNote
+    ? hasPersona
+      ? `Persona (${brand}) + สเปกเพิ่มเติม`
+      : 'ข้อมูลระบบ + สเปกเพิ่มเติม'
+    : hasPersona
+    ? `Persona ปัจจุบัน (${brand})`
+    : 'ข้อมูลมาตรฐาน Crystal Sales OS';
+
+  return { pillars, questions, sourceLabel };
+}
+
+function getRepCoachingPlan(rep: TeamRep): RepCoachingPlan {
+  if (rep.id === 'rep-nat') {
+    return {
+      day30: 'วางมาตรฐาน Demo Script และอัดคลิป Leader Benchmark ต้นแบบให้ทีม SDR/AE',
+      day60: 'รักษา Win Rate ≥35% โดยคุมส่วนลดเฉลี่ยไม่เกิน 5% ด้วยชุด ROI One-Pager',
+      day90: 'ขยายฐานดีล Enterprise มูลค่า 500K+ และเป็น Peer Coach ให้สมาชิกใหม่ 2 คน',
+      managerChecklist: [
+        `ชื่นชมจุดแข็ง: ${rep.topStrength}`,
+        `ทบทวนเคสเจรจาต่อรองล่าสุด: "${rep.recentObjection}"`,
+        'มอบหมายบันทึกวิดีโอต้นแบบหัวหน้า (Leader Benchmark) 1 คลิปสัปดาห์นี้',
+      ],
+    };
+  }
+  if (rep.id === 'rep-praew') {
+    return {
+      day30: 'ซ้อมบทตอบข้อโต้แย้งเรื่องราคาด้วย ROI ต่อเคสใน Role-Play ให้ผ่าน ≥80 ติดต่อกัน 3 รอบ',
+      day60: 'ยกระดับ Win Rate กลุ่มคลินิกจาก 28% เป็น 33% ด้วยการล็อกนัด Proposal ในสายแรก',
+      day90: 'ปิดดีล Multi-Branch เฉลี่ย ≥350K และผ่านเกณฑ์ Top Closer ระดับ 85+ คะแนน',
+      managerChecklist: [
+        'ฟังย้อนหลังสายออราเคิล คลินิก ช่วงตอบคำถามราคาแพ็กเกจรายปี',
+        `ซ้อมสด 5 นาทีหัวข้อ: "${rep.recentObjection}"`,
+        'ตั้งเป้าส่งตาราง ROI ต่อเคสให้ลูกค้า Warm ครบ 3 รายภายในวันศุกร์',
+      ],
+    };
+  }
+  if (rep.id === 'rep-boss') {
+    return {
+      day30: 'ฝึกเจรจาฝ่ายจัดซื้อ (Procurement) ด้วย Value Add + เครดิตเทอม 45 วันแทนการลดราคา 15%',
+      day60: 'ลดระยะเวลาปิด PO ลง 20% และดันคะแนน Scorecard จาก 68 ขึ้นแตะ 80+ (PASS)',
+      day90: 'ปิดดีล B2B/OEM รายใหญ่ ≥650K สม่ำเสมอเดือนละ 2 ดีลโดยไม่เสีย Margin',
+      managerChecklist: [
+        'ตรวจข้อตกลงดีล ไทยฟู้ดส์ พาร์ทเนอร์ ก่อนเข้าพบรอบจัดซื้อ',
+        `ฝึกตอบโต้หัวข้อ: "${rep.recentObjection}" ในโหมดจัดซื้อ`,
+        'เตรียม Executive One-Pager สรุป ROI 1 หน้าสำหรับส่งเข้าบอร์ดลูกค้า',
+      ],
+    };
+  }
+  return {
+    day30: 'ซ้อมโหมด Cold Call 15 วิ และ Leader Benchmark วันละ 2 รอบเพื่อแก้ปัญหาลูกค้าตัดบทเร็ว',
+    day60: 'เพิ่มอัตราเปลี่ยน Cold Call เป็น First Meeting จาก 15% เป็น 24% พร้อมบันทึก MoM ครบทุกสาย',
+    day90: 'ขยับคะแนนทีมจาก 61 สู่ ≥80 PASS พร้อมเลื่อนรับผิดชอบดีล SME ระดับ 250K+',
+    managerChecklist: [
+      'ตรวจประโยคเปิดสาย 15 วินาทีแรกจากฟีด Cloud PBX ล่าสุด',
+      `ซ้อมรับมือข้อโต้แย้ง: "${rep.recentObjection}" ให้จบด้วยคำถามปลายเปิด`,
+      'ตั้งเป้าทำ Product Training Quiz ให้ผ่าน 100% ก่อนเริ่มโทรรอบสัปดาห์หน้า',
     ],
-    correctIndex: 1,
-    customerReadyAnswer:
-      'คำตอบมาตรฐานสำหรับลูกค้า: "ทีมหน้างานไม่ต้องเสียเวลาคีย์เอกสารครับ แค่กดอัดเสียงสรุป 15 วินาทีหลังวางสาย ระบบจะสร้าง MoM และอัปเดต Pipeline ให้อัตโนมัติ พร้อมทีม CS ช่วยโอนไฟล์ Excel เดิมให้ฟรีใน 48 ชม."',
-  },
-  {
-    id: 'q2',
-    question:
-      'หากฝ่ายจัดซื้อขอส่วนลด 15% และเครดิตเทอม 60 วันในรอบ Proposal Meeting แนวทางเจรจาที่ถูกต้องคือข้อใด?',
-    options: [
-      'ลดราคาให้ทันที 15% เพื่อรีบปิด PO ภายในสัปดาห์นี้',
-      'แจ้งว่านโยบายลดราคาไม่ได้ แต่เสนอเครดิตเทอม 45 วัน + แถม Workshop อบรมทีมและ Custom Report แทน พร้อมชู ROI',
-      'ขอเลื่อนการตัดสินใจไปไตรมาสหน้าเพื่อรอนโยบายใหม่',
-    ],
-    correctIndex: 1,
-    customerReadyAnswer:
-      'คำตอบมาตรฐานสำหรับลูกค้า: "นโยบายของเราไม่สามารถปรับลดราคา 15% ได้เนื่องจากรวม Dedicated Support แล้วครับ แต่เราสามารถอนุมัติเครดิตเทอม 45 วันและแถม Workshop อบรมทีม 2 วันเต็มแทน เพื่อให้ทีมเริ่มสร้างยอดคืนทุนได้ทันที"',
-  },
-  {
-    id: 'q3',
-    question:
-      'เมื่อวิเคราะห์รายงาน Dashboard แล้วพบว่าสาเหตุปิดดีลไม่ได้ "ที่คน (Sales Skill)" สูงถึง 46% หัวหน้าทีมควรสั่งดำเนินการใดทันที?',
-    options: [
-      'สั่งทีมลดราคาขายลงอีก 10% ทุกดีล',
-      'ยิงโฆษณาเพิ่มงบเป็น 2 เท่าเพื่อหา Lead ใหม่เข้ามาเติม',
-      'ดึงข้อโต้แย้งจริงจากสาย Cloud PBX / MoM ส่งเข้าซ้อมใน Role-Play Studio จนได้คะแนน ≥80 PASS',
-    ],
-    correctIndex: 2,
-    customerReadyAnswer:
-      'แนวทางปฏิบัติสำหรับหัวหน้าทีม: "ใช้ฟีเจอร์ซ้อมแก้มือจากสายจริงใน Role-Play Studio และโค้ช 1-on-1 รายบุคคลจนคะแนน 4 แกนแตะ 80+ ก่อนออกพบลูกค้ารายใหญ่"',
-  },
-];
+  };
+}
 
 export default function TeamCommandPage() {
   const router = useRouter();
-  const { setRematchContext } = useSalesOS();
+  const { persona, setRematchContext, setOpenDrawer } = useSalesOS();
 
   const [activeTab, setActiveTab] = useState<'command' | 'quiz'>('command');
   const [mounted, setMounted] = useState(false);
   const [coachingRep, setCoachingRep] = useState<TeamRep | null>(null);
   const [selectedCall, setSelectedCall] = useState<CallFeedItem | null>(null);
+  const [checkedPoints, setCheckedPoints] = useState<Record<string, boolean>>({});
 
-  // Product Training Quiz state
+  // Dynamic Product Training Quiz state
+  const [extraSpec, setExtraSpec] = useState('');
+  const [appliedSpec, setAppliedSpec] = useState('');
+  const [generatedNotice, setGeneratedNotice] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [submitted, setSubmitted] = useState(false);
 
@@ -169,13 +266,36 @@ export default function TeamCommandPage() {
     }));
   }, []);
 
+  const trainingContent = useMemo(
+    () => buildDynamicTraining(persona, appliedSpec),
+    [persona, appliedSpec]
+  );
+
   const quizScore = useMemo(() => {
-    const correct = QUIZ_QUESTIONS.filter(
+    const correct = trainingContent.questions.filter(
       (q) => answers[q.id] === q.correctIndex
     ).length;
-    const pct = Math.round((correct / QUIZ_QUESTIONS.length) * 100);
-    return { correct, total: QUIZ_QUESTIONS.length, pct };
-  }, [answers]);
+    const pct = Math.round((correct / trainingContent.questions.length) * 100);
+    return { correct, total: trainingContent.questions.length, pct };
+  }, [answers, trainingContent.questions]);
+
+  const repPlan = useMemo(
+    () => (coachingRep ? getRepCoachingPlan(coachingRep) : null),
+    [coachingRep]
+  );
+
+  const handleGenerateTraining = () => {
+    setAppliedSpec(extraSpec);
+    setAnswers({});
+    setSubmitted(false);
+    setGeneratedNotice('สร้างบทเรียน 4 เสาหลักและข้อสอบ 3 ข้อจากข้อมูลสินค้าเรียบร้อยแล้ว');
+    window.setTimeout(() => setGeneratedNotice(null), 2600);
+  };
+
+  const toggleChecklistPoint = (repId: string, idx: number) => {
+    const key = `${repId}-${idx}`;
+    setCheckedPoints((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const sendRepToRolePlay = (rep: TeamRep) => {
     setRematchContext({
@@ -236,9 +356,9 @@ export default function TeamCommandPage() {
 
         <HelpTip
           title="การพัฒนาทีม (On-Top Add-On)"
-          what="สลับระหว่างหน้าสั่งการทีมขาย 1-on-1 Coaching และห้องอบรมพร้อมแบบทดสอบความรู้สินค้า"
+          what="สลับระหว่างหน้าสั่งการทีมขาย 1-on-1 (พร้อมแผน 30-60-90 วัน) และห้องสร้างบทเรียน + ข้อสอบอัตโนมัติจากข้อมูลสินค้า"
           when="ใช้ฝึกพนักงานใหม่ก่อนออกพบลูกค้าและตรวจมาตรฐานทีมขายรายสัปดาห์"
-          result="ประเมินทั้งทักษะการคุย (Scorecard) และความแม่นยำด้านข้อมูลสินค้า (Certification Quiz)"
+          result="สร้างชุดอบรมที่ตรงกับสินค้าจริงและวางแผนพัฒนาเซลส์รายคนอย่างเป็นระบบ"
         />
       </div>
 
@@ -302,8 +422,8 @@ export default function TeamCommandPage() {
                   <HelpTip
                     title="อันดับคะแนนทีมขาย"
                     what="จัดอันดับความพร้อมของพนักงานขายตามคะแนนสายจริงและ Win Rate"
-                    when="ใช้คัดเลือกคนเข้าโค้ช 1-on-1 ประจำสัปดาห์"
-                    result="กดปุ่ม โค้ช 1-on-1 เพื่อเปิดแถบวิเคราะห์จุดแข็งและสั่งซ้อม Role-Play"
+                    when="ใช้คัดเลือกคนเข้าโค้ช 1-on-1 และวางแผน 30-60-90 วัน"
+                    result="กดปุ่ม โค้ช 1-on-1 เพื่อเปิดแผน 30-60-90 วัน, เช็กลิสต์คุยกับลูกทีม และส่งซ้อม Role-Play"
                   />
                 </div>
                 <span className="text-xs text-slate-400">เกณฑ์ผ่าน ≥80</span>
@@ -553,11 +673,101 @@ export default function TeamCommandPage() {
           </section>
         </>
       ) : (
-        /* TAB 2: Product Training Quiz (On-Top #2) */
+        /* TAB 2: Dynamic Product Training from System Data (Persona + Extra Spec) */
         <div className="space-y-6">
+          {/* Dynamic Source Input Card */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    แหล่งข้อมูลสินค้าสำหรับสร้างบทเรียนและข้อสอบ
+                  </h2>
+                  <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                    {trainingContent.sourceLabel}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  ดึงชื่อสินค้า ช่วงราคา USP และข้อโต้แย้งอัตโนมัติจาก Business Persona หรือวางโบรชัวร์เพิ่มเติมด้านล่าง
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOpenDrawer('persona')}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+              >
+                <UserCog className="h-3.5 w-3.5 text-slate-500" strokeWidth={1.75} />
+                แก้ไข Business Persona
+              </button>
+            </div>
+
+            {/* Live Persona Sync Preview Row */}
+            <div className="mt-4 grid grid-cols-1 gap-3 border-y border-slate-100 py-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <p className="text-[11px] text-slate-400">สินค้า / บริการหลัก</p>
+                <p className="mt-0.5 font-medium text-slate-800">
+                  {persona.productService.trim() || 'AI Sales Ops & Smart CRM (ค่าเริ่มต้น)'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-400">ช่วงราคา</p>
+                <p className="mt-0.5 font-medium text-slate-800 tabular-nums">
+                  {persona.priceRange.trim() || '180,000 – 650,000 บาท/ปี'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-400">จุดขายหลัก (USP)</p>
+                <p className="mt-0.5 truncate font-medium text-slate-800">
+                  {persona.uniqueValue.trim() || 'Voice-to-MoM 15 วิ + โอน Excel 48 ชม.'}
+                </p>
+              </div>
+            </div>
+
+            {/* Optional Brochure / Spec Paste */}
+            <div className="mt-4">
+              <label
+                htmlFor="extra-product-spec"
+                className="mb-1.5 block text-xs font-medium text-slate-700"
+              >
+                วางข้อมูลโบรชัวร์ / สเปกสินค้าเพิ่มเติม (ไม่บังคับ)
+              </label>
+              <textarea
+                id="extra-product-spec"
+                rows={2}
+                value={extraSpec}
+                onChange={(e) => setExtraSpec(e.target.value)}
+                placeholder="เช่น รับประกัน SLA 99.9%, มีทีม Support ภาษาไทย 7 วัน, แพ็กเกจโปรโมชั่น Q1 แถม Workshop 2 วัน..."
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+              />
+            </div>
+
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+              {generatedNotice ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
+                  {generatedNotice}
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  กดปุ่มด้านขวาเพื่ออัปเดตบทเรียน 4 เสาหลักและข้อสอบให้ตรงกับสินค้าล่าสุด
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={handleGenerateTraining}
+                className="inline-flex h-9 items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95"
+              >
+                <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} />
+                สร้างบทเรียน & ข้อสอบจากข้อมูลสินค้านี้
+              </button>
+            </div>
+          </section>
+
           {/* 4-Pillar Product Summary */}
           <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {PRODUCT_PILLARS.map((pillar) => (
+            {trainingContent.pillars.map((pillar) => (
               <div
                 key={pillar.id}
                 className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
@@ -618,7 +828,7 @@ export default function TeamCommandPage() {
             </div>
 
             <div className="mt-5 divide-y divide-slate-100">
-              {QUIZ_QUESTIONS.map((q, qIdx) => {
+              {trainingContent.questions.map((q, qIdx) => {
                 const picked = answers[q.id];
                 const isCorrect = picked === q.correctIndex;
                 return (
@@ -701,12 +911,12 @@ export default function TeamCommandPage() {
               <div className="mt-4 flex justify-end border-t border-slate-100 pt-5">
                 <button
                   type="button"
-                  disabled={Object.keys(answers).length < QUIZ_QUESTIONS.length}
+                  disabled={Object.keys(answers).length < trainingContent.questions.length}
                   onClick={() => setSubmitted(true)}
                   className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:opacity-45"
                 >
                   <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
-                  ส่งคำตอบประเมินผล ({Object.keys(answers).length}/{QUIZ_QUESTIONS.length})
+                  ส่งคำตอบประเมินผล ({Object.keys(answers).length}/{trainingContent.questions.length})
                 </button>
               </div>
             ) : null}
@@ -714,8 +924,8 @@ export default function TeamCommandPage() {
         </div>
       )}
 
-      {/* 1-on-1 Coaching Slide-Over Drawer */}
-      {coachingRep ? (
+      {/* 1-on-1 Coaching Slide-Over Drawer (with 30-60-90 Day Plan & Manager Checklist) */}
+      {coachingRep && repPlan ? (
         <>
           <div
             className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-[1px]"
@@ -726,12 +936,12 @@ export default function TeamCommandPage() {
             role="dialog"
             aria-modal="true"
             aria-label={`โค้ช 1-on-1 ${coachingRep.name}`}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
               <div>
                 <p className="text-[11px] font-medium text-blue-600">
-                  1-on-1 Coaching Brief
+                  1-on-1 Coaching & 30–60–90 Plan
                 </p>
                 <h2 className="text-base font-semibold text-slate-900">
                   {coachingRep.name} ({coachingRep.role})
@@ -769,20 +979,72 @@ export default function TeamCommandPage() {
                 </div>
               </div>
 
-              <div className="py-4">
-                <h3 className="text-xs font-semibold text-slate-900">จุดแข็งเด่น</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
-                  {coachingRep.topStrength}
-                </p>
+              {/* 30 - 60 - 90 Day Coaching Plan */}
+              <div className="py-5">
+                <div className="flex items-center gap-1.5">
+                  <CalendarRange className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+                  <h3 className="text-xs font-semibold text-slate-900">
+                    แผนพัฒนา 30 – 60 – 90 วัน
+                  </h3>
+                </div>
+
+                <div className="mt-3 space-y-3">
+                  {[
+                    { tag: '30 วัน: วางรากฐาน', text: repPlan.day30, dot: 'bg-blue-600' },
+                    { tag: '60 วัน: ยกระดับ Win Rate', text: repPlan.day60, dot: 'bg-sky-500' },
+                    { tag: '90 วัน: ปั้นเป็น Top Closer', text: repPlan.day90, dot: 'bg-emerald-500' },
+                  ].map((phase) => (
+                    <div
+                      key={phase.tag}
+                      className="rounded-xl bg-slate-50/80 px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${phase.dot}`} />
+                        <span className="text-xs font-semibold text-slate-900">
+                          {phase.tag}
+                        </span>
+                      </div>
+                      <p className="mt-1 pl-4 text-xs leading-relaxed text-slate-600">
+                        {phase.text}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              <div className="py-4">
+              {/* Manager 1-on-1 Talking-Point Checklist */}
+              <div className="py-5">
                 <h3 className="text-xs font-semibold text-slate-900">
-                  หัวข้อโค้ชสัปดาห์นี้
+                  Manager 1-on-1 Talking-Point Checklist (จาก AI Observations)
                 </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
-                  {coachingRep.coachingFocus}
-                </p>
+                <div className="mt-3 space-y-2">
+                  {repPlan.managerChecklist.map((point, idx) => {
+                    const isChecked = Boolean(checkedPoints[`${coachingRep.id}-${idx}`]);
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => toggleChecklistPoint(coachingRep.id, idx)}
+                        className={`flex w-full items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs leading-relaxed transition-colors ${
+                          isChecked
+                            ? 'border-emerald-200 bg-emerald-50/60 text-slate-500 line-through'
+                            : 'border-slate-200/80 bg-white text-slate-700 hover:border-blue-200'
+                        }`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            isChecked
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-slate-300 bg-white'
+                          }`}
+                        >
+                          {isChecked ? <Check className="h-3 w-3" strokeWidth={2.5} /> : null}
+                        </span>
+                        <span>{point}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="py-4">
