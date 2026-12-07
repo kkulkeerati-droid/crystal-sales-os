@@ -18,7 +18,12 @@ import {
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
 import { useSalesOS } from '@/lib/store';
-import type { BusinessPersona, Deal, LeadTemp } from '@/lib/types';
+import type {
+  BusinessPersona,
+  Deal,
+  IndustryPreset,
+  LeadTemp,
+} from '@/lib/types';
 import {
   STAGE_LABELS,
   TEMP_META,
@@ -36,40 +41,32 @@ interface ProductSuggestion {
   caseStudyOutcome: string;
 }
 
-function getProductSuggestion(deal: Deal): ProductSuggestion {
-  if (deal.company.includes('คลินิก') || deal.company.includes('บิวตี้')) {
-    return {
-      packageName: 'Clinic Growth Suite + AI Follow-Up',
-      fitReason:
-        'เหมาะกับคลินิกความงามที่ต้องการเก็บเคสตกหล่นช่วงนอกเวลาทำการและแจ้งเตือนนัด Re-visit อัตโนมัติ',
-      caseStudyTitle: 'Case Study: ออราเคิล คลินิก (2 สาขา)',
-      caseStudyOutcome: 'กู้คืนเคสหลุดช่วง 19.00–22.00 น. เพิ่ม 18% และคืนทุนภายใน 45 วัน',
-    };
+function getProductSuggestion(
+  deal: Deal,
+  persona: BusinessPersona,
+  preset: IndustryPreset
+): ProductSuggestion {
+  const brand = persona.companyName.trim() || preset.persona.companyName;
+  const suggestion = preset.productSuggestion;
+  const baseline = Math.max(1, preset.defaultDealValue);
+
+  let packageName = suggestion.recommendedName;
+  if (deal.value < baseline * 0.65) {
+    packageName = suggestion.standardName;
+  } else if (deal.value >= baseline * 1.45) {
+    packageName = suggestion.enterpriseName;
   }
-  if (deal.company.includes('ฟู้ดส์') || deal.company.includes('แพ็คเกจ') || deal.company.includes('ออโต้')) {
-    return {
-      packageName: 'B2B OEM Enterprise + Board Pipeline',
-      fitReason:
-        'ตอบโจทย์ทีมขายโรงงาน/ดีลเลอร์ที่ต้องรายงานยอดตามสายผลิตและคุมเงื่อนไขจัดซื้อไม่ให้ดีลหลุด',
-      caseStudyTitle: 'Case Study: กลุ่มโรงงาน OEM ชิ้นส่วนยานยนต์',
-      caseStudyOutcome: 'ลดเวลาทำรายงานบอร์ด 6 ชม./สัปดาห์ และปิด PO เร็วขึ้น 22%',
-    };
-  }
-  if (deal.value >= 350000) {
-    return {
-      packageName: 'Enterprise Sales OS + 14-Day Dedicated Onboarding',
-      fitReason:
-        'ออกแบบสำหรับทีมขาย 15+ คนที่ต้องการย้ายข้อมูลจาก Excel ภายใน 48 ชม. พร้อมสรุป MoM ด้วยเสียง',
-      caseStudyTitle: 'Case Study: ธุรกิจโลจิสติกส์และพลังงาน B2B',
-      caseStudyOutcome: 'ทีมขายใช้งานจริง 100% ภายใน 2 สัปดาห์ และเพิ่ม Win Rate 11%',
-    };
-  }
+
+  const customValue = persona.uniqueValue.trim();
+  const fitReason = customValue
+    ? `${suggestion.fitReason} (จุดขาย ${brand}: ${customValue})`
+    : suggestion.fitReason;
+
   return {
-    packageName: 'SME Smart CRM Starter + Role-Play Add-On',
-    fitReason:
-      'เริ่มต้นไวสำหรับทีม 5–10 คนที่กำลังย้ายจาก LINE กลุ่มมาสู่ Pipeline ที่ติดตามใบเสนอราคาได้ครบ',
-    caseStudyTitle: 'Case Study: ธุรกิจเทรดดิ้งและซัพพลายเชน SME',
-    caseStudyOutcome: 'ลดใบเสนอราคาค้างติดตามกว่า 60% ในเดือนแรก',
+    packageName,
+    fitReason,
+    caseStudyTitle: suggestion.caseStudyTitle,
+    caseStudyOutcome: suggestion.caseStudyOutcome,
   };
 }
 
@@ -77,33 +74,33 @@ function buildColdEmailSequence(
   targetCompany: string,
   targetContact: string,
   painHint: string,
-  persona: BusinessPersona
+  persona: BusinessPersona,
+  preset: IndustryPreset
 ) {
-  const senderBrand = persona.companyName.trim() || 'Crystal Sales OS';
+  const senderBrand = persona.companyName.trim() || preset.persona.companyName;
   const product =
-    persona.productService.trim() ||
-    'แพลตฟอร์ม AI Sales Ops & Smart CRM ที่สรุปการประชุมและติดตามดีลอัตโนมัติ';
+    persona.productService.trim() || preset.persona.productService;
   const uvp =
-    persona.uniqueValue.trim() ||
-    'บันทึก MoM จากเสียงใน 15 วินาที พร้อมทีมช่วยย้ายข้อมูลฟรีใน 48 ชม.';
+    persona.uniqueValue.trim() || preset.persona.uniqueValue;
   const company = targetCompany.trim() || 'ทีมผู้บริหาร';
   const contact = targetContact.trim() || 'คุณลูกค้า';
+  const effectivePain = painHint.trim() || preset.coldEmail.hookPainFallback;
 
   return [
     {
       step: 'Step 1 · Day 1 (Hook & Pain)',
-      subject: `แนวทางลดดีลตกหล่นสำหรับทีมขาย ${company}`,
-      body: `เรียน${contact}\n\nจากที่ติดตามธุรกิจของ ${company} พบว่าองค์กรที่กำลังขยายทีมมักเจอปัญหาเรื่อง "${painHint}"\n\nทาง ${senderBrand} พัฒนา ${product} โดยจุดเด่นคือ ${uvp}\n\nไม่ทราบว่าสัปดาห์นี้สะดวกคุยสั้นๆ 15 นาทีเพื่อดูตัวอย่างการทำงานจริงไหมครับ`,
+      subject: `แนวทางดูแลเรื่อง "${effectivePain.slice(0, 42)}" สำหรับ ${company}`,
+      body: `เรียน${contact}\n\nจากที่ติดตามธุรกิจของ ${company} พบว่าลูกค้ากลุ่มเดียวกันมักกังวลเรื่อง "${effectivePain}"\n\nทาง ${senderBrand} ขอแนะนำ ${product} โดยมีจุดเด่นคือ ${uvp}\n\n${preset.coldEmail.ctaLine}`,
     },
     {
       step: 'Step 2 · Day 4 (Case Study & ROI)',
-      subject: `ตัวอย่างผลลัพธ์จริง + ROI สำหรับ ${company}`,
-      body: `เรียน${contact}\n\nขออนุญาตแชร์ผลลัพธ์จากลูกค้ากลุ่มใกล้เคียงกับ ${company} ที่นำระบบไปใช้แล้วช่วยเพิ่มอัตราปิดการขายและลดงานคีย์เอกสารของทีมเซลส์ได้กว่า 5 ชั่วโมงต่อสัปดาห์\n\nหากสนใจ ผมสามารถจัดทำตารางคำนวณ ROI เฉพาะของทีม ${company} ส่งให้พิจารณาเพิ่มเติมได้ครับ`,
+      subject: `${preset.productSuggestion.caseStudyTitle} — ตัวอย่างผลลัพธ์สำหรับ ${company}`,
+      body: `เรียน${contact}\n\nขออนุญาตแชร์ผลลัพธ์จากลูกค้ากลุ่มใกล้เคียงกับ ${company}: ${preset.productSuggestion.caseStudyOutcome}\n\nโดยเฉลี่ยลูกค้าของเราจะได้ผลลัพธ์: ${preset.coldEmail.roiMetricText}\n\nหากสะดวก ผมสามารถจัดเตรียมรายละเอียดและเงื่อนไข (${preset.taxBadge}) เฉพาะของ ${company} ส่งให้พิจารณาเพิ่มเติมได้ครับ`,
     },
     {
-      step: 'Step 3 · Day 9 (Soft Breakup)',
-      subject: `ปิดรอบติดตามเบื้องต้น — ${company}`,
-      body: `เรียน${contact}\n\nเข้าใจว่าช่วงนี้อาจติดภารกิจสำคัญ ผมขออนุญาตส่งสรุป 1 หน้าเกี่ยวกับ ${product} ไว้เป็นข้อมูลอ้างอิงครับ หากช่วงไตรมาสหน้าต้องการเปิด Sandbox ทดลองใช้งานฟรี 7 วัน สามารถตอบกลับอีเมลนี้ได้ตลอดเวลาครับ`,
+      step: 'Step 3 · Day 9 (Soft Breakup & Next Step)',
+      subject: `สรุปข้อเสนอเบื้องต้นจาก ${senderBrand} — ${company}`,
+      body: `เรียน${contact}\n\nเข้าใจว่าช่วงนี้อาจติดภารกิจสำคัญ ผมขออนุญาตส่งสรุป 1 หน้าเกี่ยวกับ ${product} พร้อมช่วงงบประมาณ (${persona.priceRange.trim() || preset.persona.priceRange}) ไว้เป็นข้อมูลอ้างอิงครับ\n\n${preset.coldEmail.ctaLine} — สามารถตอบกลับอีเมลนี้ได้ตลอดเวลาครับ`,
     },
   ];
 }
@@ -113,6 +110,7 @@ export default function PipelineCrmPage() {
   const {
     deals,
     persona,
+    activePreset,
     upsertDeal,
     markDealContacted,
     importCsvDeals,
@@ -132,7 +130,7 @@ export default function PipelineCrmPage() {
   const [newCompany, setNewCompany] = useState('');
   const [newContact, setNewContact] = useState('');
   const [newRole, setNewRole] = useState('');
-  const [newValue, setNewValue] = useState('250000');
+  const [newValue, setNewValue] = useState(String(activePreset.defaultDealValue));
   const [newTemp, setNewTemp] = useState<LeadTemp>('warm');
 
   // Stage 1-2 Cold Email Sequence Modal state
@@ -170,15 +168,19 @@ export default function PipelineCrmPage() {
       buildColdEmailSequence(
         emailTargetDeal?.company ?? 'บริษัทลูกค้าเป้าหมาย',
         emailTargetDeal?.contactName ?? 'คุณผู้บริหาร',
-        emailTargetDeal?.painPoints[0] ?? 'ข้อมูลการติดตามลูกค้ากระจัดกระจายและปิดดีลช้า',
-        persona
+        emailTargetDeal?.painPoints[0] ?? activePreset.coldEmail.hookPainFallback,
+        persona,
+        activePreset
       ),
-    [emailTargetDeal, persona]
+    [emailTargetDeal, persona, activePreset]
   );
 
   const productSuggestion = useMemo(
-    () => (selectedDeal ? getProductSuggestion(selectedDeal) : null),
-    [selectedDeal]
+    () =>
+      selectedDeal
+        ? getProductSuggestion(selectedDeal, persona, activePreset)
+        : null,
+    [selectedDeal, persona, activePreset]
   );
 
   const counts = useMemo(
@@ -400,7 +402,10 @@ export default function PipelineCrmPage() {
 
           <button
             type="button"
-            onClick={() => setShowAddModal(true)}
+            onClick={() => {
+              setNewValue(String(activePreset.defaultDealValue));
+              setShowAddModal(true);
+            }}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95"
           >
             <Plus className="h-4 w-4" strokeWidth={2} />
@@ -845,7 +850,7 @@ export default function PipelineCrmPage() {
 
               <div className="flex items-center justify-between border-t border-slate-200/80 px-6 py-4">
                 <span className="text-xs text-slate-500">
-                  ผู้ส่ง: {persona.companyName.trim() || 'Crystal Sales OS (ค่าเริ่มต้น)'}
+                  ผู้ส่ง: {persona.companyName.trim() || activePreset.persona.companyName} ({activePreset.label})
                 </span>
                 <button
                   type="button"

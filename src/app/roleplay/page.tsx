@@ -16,9 +16,14 @@ import {
   X,
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
+import { sendKieChat } from '@/lib/kieClient';
 import { BUYER_PERSONAS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
-import type { BuyerSeniorityId } from '@/lib/types';
+import type {
+  BusinessPersona,
+  BuyerSeniorityId,
+  IndustryPreset,
+} from '@/lib/types';
 
 type RolePlayMode = 'discovery' | 'cold15' | 'leader_benchmark';
 
@@ -58,68 +63,104 @@ interface LeaderCheckpoint {
   keywords: string[];
 }
 
-const LEADER_CHECKPOINTS: LeaderCheckpoint[] = [
-  {
-    id: 'cp-hook',
-    time: '00:00',
-    label: 'เปิดประเด็น Pain หน้างาน',
-    scriptHint: 'ทักถึงปัญหาทีมขายจดใน Excel/LINE ทำให้ผู้บริหารไม่เห็น Pipeline Real-time',
-    keywords: ['excel', 'line', 'ไลน์', 'pipeline', 'ตกหล่น', 'ปัญหา', 'ทีมขาย', 'เข้าใจ'],
-  },
-  {
-    id: 'cp-voice',
-    time: '00:25',
-    label: 'ชูจุดขาย Voice-to-MoM 15 วิ',
-    scriptHint: 'เล่าว่าอัดเสียงสรุปหลังสาย 15 วินาที ระบบสร้าง MoM และอัปเดต CRM อัตโนมัติ',
-    keywords: ['15 วิ', 'อัดเสียง', 'เสียง', 'mom', 'อัตโนมัติ', 'crm', 'สรุป'],
-  },
-  {
-    id: 'cp-roi',
-    time: '00:55',
-    label: 'ย้ำ ROI + โอนข้อมูลฟรี 48 ชม.',
-    scriptHint: 'เทียบความคุ้มค่า ปิดเพิ่ม 1 เคสคืนทุน พร้อมทีม CS โอนข้อมูลฟรีใน 48 ชม. / 14 วัน',
-    keywords: ['roi', 'คืนทุน', 'คุ้ม', '48', '14 วัน', 'ฟรี', 'โอนข้อมูล', 'onboarding'],
-  },
-  {
-    id: 'cp-close',
-    time: '01:25',
-    label: 'ปิดนัด Demo / Pilot 7 วัน',
-    scriptHint: 'ชวนยืนยันวันเวลานัด Demo 15 นาที หรือเปิด Sandbox ทดลองใช้ 7 วัน',
-    keywords: ['นัด', 'demo', 'sandbox', 'ทดลอง', '15 นาที', 'วัน', '7 วัน', 'ไหม'],
-  },
-];
+function extractKeywords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[\s,/()•·–-]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2)
+    .slice(0, 6);
+}
+
+function buildDynamicLeaderCheckpoints(
+  persona: BusinessPersona,
+  preset: IndustryPreset
+): LeaderCheckpoint[] {
+  const customProductKw = extractKeywords(persona.productService);
+  const customUvpKw = extractKeywords(persona.uniqueValue);
+  return preset.roleplay.checkpoints.map((cp, idx) => ({
+    ...cp,
+    keywords: Array.from(
+      new Set([
+        ...cp.keywords,
+        ...(idx === 1 ? customProductKw : []),
+        ...(idx === 2 ? customUvpKw : []),
+      ])
+    ),
+  }));
+}
+
+function buildLeaderQuickPitch(
+  persona: BusinessPersona,
+  preset: IndustryPreset
+): string {
+  const isCustomBrand =
+    Boolean(persona.companyName.trim()) &&
+    persona.companyName.trim() !== preset.persona.companyName;
+  if (!isCustomBrand) {
+    return preset.roleplay.leaderQuickPitch;
+  }
+
+  const brand = persona.companyName.trim();
+  const product = persona.productService.trim() || preset.persona.productService;
+  const uvp = persona.uniqueValue.trim() || preset.persona.uniqueValue;
+  const price = persona.priceRange.trim() || preset.persona.priceRange;
+
+  return `สวัสดีครับ จากปัญหา "${preset.coldEmail.hookPainFallback}" ทาง ${brand} ขอเสนอ ${product} จุดเด่นคือ ${uvp} ช่วงงบ ${price} (${preset.coldEmail.roiMetricText}) ${preset.coldEmail.ctaLine}`;
+}
+
+function scoreLeaderSimilarity(
+  allRepTexts: string[],
+  checkpoints: LeaderCheckpoint[]
+): { similarity: number; hitIds: string[] } {
+  if (allRepTexts.length === 0) return { similarity: 0, hitIds: [] };
+  const combined = allRepTexts.join(' ').toLowerCase();
+  const hitIds: string[] = [];
+
+  checkpoints.forEach((cp) => {
+    const matched = cp.keywords.some((kw) => combined.includes(kw.toLowerCase()));
+    if (matched) hitIds.push(cp.id);
+  });
+
+  const checkpointScore = (hitIds.length / checkpoints.length) * 80;
+  const fluencyBonus = Math.min(20, Math.round(combined.length / 8));
+  return {
+    similarity: Math.min(100, Math.round(checkpointScore + fluencyBonus)),
+    hitIds,
+  };
+}
 
 function evaluateRepTurn(
   text: string,
   prev: AxisScores,
-  mode: RolePlayMode
+  mode: RolePlayMode,
+  leaderHitCount: number,
+  leaderTotalCount: number,
+  preset: IndustryPreset
 ): { scores: AxisScores; coaching: [string, string] } {
   const lower = text.toLowerCase();
   const hasQuestion =
     text.includes('?') ||
     text.includes('ไหม') ||
     text.includes('อย่างไร') ||
-    text.includes('ยังไง');
+    text.includes('ยังไง') ||
+    text.includes('เท่าไร') ||
+    text.includes('เท่าไหร่') ||
+    text.includes('กี่');
   const hasRoi =
-    lower.includes('roi') ||
-    text.includes('คุ้ม') ||
-    text.includes('คืนทุน') ||
-    text.includes('ยอด') ||
-    text.includes('ลดเวลา') ||
-    text.includes('48') ||
-    text.includes('14 วัน');
+    /roi|คุ้ม|คืนทุน|ยอด|ลดเวลา|ประหยัด|ฟรี|รับประกัน|สำรอง|ผ่อน|0%|ภาษี|200%|wht|1%|3%|ลดหย่อน|gp|กำไร|pre-approve|อย\.|boq|moq|qr/.test(
+      lower
+    );
   const hasEmpathy =
     text.includes('เข้าใจ') ||
     text.includes('เห็นด้วย') ||
     text.includes('สำคัญ') ||
-    text.includes('ชัดเจน');
+    text.includes('ชัดเจน') ||
+    text.includes('สบายใจ');
   const hasNextStep =
-    text.includes('นัด') ||
-    text.includes('วัน') ||
-    text.includes('15 นาที') ||
-    lower.includes('demo') ||
-    text.includes('ทดลอง') ||
-    text.includes('ส่ง');
+    /นัด|วัน|15 นาที|demo|sandbox|ทดลอง|ส่ง|po|สัญญา|จอง|คิว|มัดจำ|สำรวจ|boq|jd|calibration|sample|test drive|ดูห้อง|ตรวจ/.test(
+      lower
+    );
 
   const scores: AxisScores = {
     opening: Math.min(
@@ -137,110 +178,132 @@ function evaluateRepTurn(
     closing: Math.min(100, prev.closing + (hasNextStep ? 16 : 3)),
   };
 
-  let line1 = 'คุมโทนการสื่อสารได้ชัดเจนและตรงประเด็นลูกค้ามากขึ้น';
-  let line2 = 'รอบถัดไปลองปิดท้ายด้วยคำถามยืนยันวัน-เวลานัด 15 นาทีให้ชัดเจน';
+  const avg = Math.round(
+    (scores.opening + scores.discovery + scores.objection + scores.closing) / 4
+  );
+  const allCheckpointsCovered =
+    mode === 'leader_benchmark' && leaderHitCount >= leaderTotalCount;
+
+  if (avg >= 85 || allCheckpointsCovered) {
+    return {
+      scores,
+      coaching: [
+        `ยอดเยี่ยมมาก ตอบตรง Pain ของกลุ่ม ${preset.label} และย้ำจุดขายหลักของธุรกิจได้ครบถ้วน`,
+        `ก้าวถัดไปให้ล็อก Next Step ชัดเจน (${preset.coldEmail.ctaLine.slice(0, 72)})`,
+      ],
+    };
+  }
 
   if (mode === 'leader_benchmark') {
-    line1 = hasRoi
-      ? 'การพรีเซนต์เกาะโครงสร้างต้นแบบหัวหน้าได้ดี ชูความคุ้มค่าและแผน Onboarding ชัดเจน'
-      : 'ยังขาดจุดเน้นเรื่อง ROI และทีมช่วยโอนข้อมูลฟรี 48 ชม. ตามคลิปต้นแบบหัวหน้า';
-    line2 = hasNextStep
-      ? 'ปิดท้ายด้วยการชวนนัด Demo/Pilot ได้ตรงจังหวะ พร้อมรับคำถาม Q&A จากลูกค้าต่อ'
-      : 'เติมประโยคปิดนัด Demo 15 นาทีหรือทดลอง Sandbox 7 วัน เพื่อดันคะแนน Similarity เกิน 80%';
+    const line1 = hasRoi
+      ? `การพรีเซนต์เกาะโครงสร้างต้นแบบ ${preset.label} ได้ดี ชูความคุ้มค่าและลดความเสี่ยงชัดเจน`
+      : `เติมจุดเด่นเรื่องความคุ้มค่า/เงื่อนไข (${preset.taxBadge}) หรือการรับประกันหลังขายตามต้นแบบ`;
+    const line2 = hasNextStep
+      ? 'ปิดท้ายด้วยการชวนนัดขั้นตอนถัดไปได้ตรงจังหวะ พร้อมตอบคำถาม Q&A จากลูกค้าต่อ'
+      : `เติมประโยคปิดนัดตามเช็กลิสต์ (${preset.roleplay.checkpoints[3]?.label ?? 'ปิดนัดถัดไป'}) เพื่อดันคะแนนเกิน 80%`;
     return { scores, coaching: [line1, line2] };
   }
 
+  let line1 = 'คุมโทนการสื่อสารได้ชัดเจนและตรงประเด็นลูกค้ามากขึ้น';
+  let line2 = 'รอบถัดไปลองปิดท้ายด้วยคำถามยืนยันวัน-เวลานัดขั้นตอนถัดไปให้ชัดเจน';
+
   if (!hasRoi) {
-    line1 = 'ยังขาดตัวเลขความคุ้มค่า (ROI) หรือระยะเวลาเห็นผลที่จับต้องได้';
+    line1 = `ยังขาดจุดขายหรือความคุ้มค่าที่จับต้องได้ (${preset.coldEmail.roiMetricText.slice(0, 65)})`;
   } else if (hasEmpathy && hasRoi) {
-    line1 = 'รับฟังข้อกังวลก่อนตอบด้วยตัวเลข ROI และแผนดูแลได้อย่างน่าเชื่อถือ';
+    line1 = 'รับฟังข้อกังวลก่อนตอบด้วยตัวเลขความคุ้มค่าและหลักฐานที่น่าเชื่อถือ';
   }
 
   if (hasNextStep && hasQuestion) {
     line2 = 'ปิดประเด็นพร้อมชวนนัดรอบถัดไปได้ดีเยี่ยม รักษาระดับนี้เพื่อผ่านเกณฑ์ 80+';
   } else if (!hasQuestion) {
-    line2 = 'เพิ่มคำถามปลายเปิด 1 ข้อเพื่อให้ลูกค้าเล่าปัญหาหน้างานลึกขึ้น';
+    line2 = 'เพิ่มคำถามปลายเปิด 1 ข้อเพื่อให้ลูกค้าเล่าความต้องการจริงลึกขึ้น';
   }
 
   return { scores, coaching: [line1, line2] };
 }
 
-function scoreLeaderSimilarity(allRepTexts: string[]): {
-  similarity: number;
-  hitIds: string[];
-} {
-  if (allRepTexts.length === 0) return { similarity: 0, hitIds: [] };
-  const combined = allRepTexts.join(' ').toLowerCase();
-  const hitIds: string[] = [];
+function buildSmartDemoBuyerReply(params: {
+  repText: string;
+  buyerLevel: BuyerSeniorityId;
+  mode: RolePlayMode;
+  turnIndex: number;
+  preset: IndustryPreset;
+  objectionHint?: string;
+  missedCheckpointLabel?: string;
+}): string {
+  const {
+    repText,
+    buyerLevel,
+    mode,
+    turnIndex,
+    preset,
+    objectionHint,
+    missedCheckpointLabel,
+  } = params;
+  const lower = repText.toLowerCase();
 
-  LEADER_CHECKPOINTS.forEach((cp) => {
-    const matched = cp.keywords.some((kw) => combined.includes(kw.toLowerCase()));
-    if (matched) hitIds.push(cp.id);
-  });
-
-  const checkpointScore = (hitIds.length / LEADER_CHECKPOINTS.length) * 80;
-  const fluencyBonus = Math.min(20, Math.round(combined.length / 8));
-  return {
-    similarity: Math.min(100, Math.round(checkpointScore + fluencyBonus)),
-    hitIds,
-  };
-}
-
-function buildSmartDemoBuyerReply(
-  repText: string,
-  buyerLevel: BuyerSeniorityId,
-  mode: RolePlayMode,
-  objectionHint?: string,
-  missedCheckpointLabel?: string
-): string {
-  const hasNextStep =
-    repText.includes('นัด') ||
-    repText.includes('15 นาที') ||
-    repText.includes('ทดลอง') ||
-    repText.includes('วัน');
-  const hasRoi =
-    repText.toLowerCase().includes('roi') ||
-    repText.includes('คืนทุน') ||
-    repText.includes('14 วัน') ||
-    repText.includes('48') ||
-    repText.includes('ฟรี');
+  const mentionsValueOrGuarantee =
+    /roi|คุ้ม|คืนทุน|ฟรี|รับประกัน|สำรอง|ผ่อน|0%|ภาษี|200%|1%|3%|ลดหย่อน|gp|qr|boq|pre-approve|shortlist|mockup|3d|oy\.|อย\./.test(
+      lower
+    );
+  const mentionsNextStep =
+    /นัด|15 นาที|demo|sandbox|ทดลอง|พฤหัส|ศุกร์|เสาร์|อาทิตย์|จันทร์|อังคาร|พุธ|po|สัญญา|จอง|คิว|มัดจำ|สำรวจ/.test(
+      lower
+    );
 
   if (mode === 'leader_benchmark') {
-    if (missedCheckpointLabel) {
-      return `ขอบคุณสำหรับการพรีเซนต์ครับ ภาพรวมฟังเข้าใจง่าย แต่ผมยังมีคำถาม Q&A เพิ่มเติมเรื่อง "${missedCheckpointLabel}" ช่วยอธิบายรายละเอียดให้ทีมผมมั่นใจหน่อยครับ`;
-    }
-    return 'พรีเซนต์ได้ครบประเด็นมากครับ ขอถาม Q&A ข้อสุดท้าย: หากทีมผมเริ่ม Sandbox สัปดาห์หน้า ต้องเตรียมไฟล์หรือทีม IT เข้าร่วมมากน้อยแค่ไหนครับ';
+    const benchmarkBank = [
+      missedCheckpointLabel
+        ? `ขอบคุณสำหรับการพรีเซนต์ครับ ภาพรวมเข้าใจง่าย แต่ผมขอถาม Q&A เพิ่มเรื่อง "${missedCheckpointLabel}" ช่วยขยายความให้มั่นใจหน่อยครับ`
+        : preset.roleplay.buyerReplies[buyerLevel],
+      `สำหรับเงื่อนไขการชำระเงินและภาษี (${preset.taxBadge}) ทางเราสามารถดำเนินการตาม "${preset.paymentTerms}" ได้เลยไหมครับ?`,
+      `ถ้าเทียบกับข้อกังวลเรื่อง "${preset.roleplay.sampleObjection}" จุดไหนที่เป็นหลักฐานยืนยันผลลัพธ์จริงจากลูกค้าในไทยบ้างครับ?`,
+      preset.roleplay.buyerCloseReply,
+    ];
+    return benchmarkBank[Math.min(turnIndex, benchmarkBank.length - 1)];
   }
 
-  if (hasNextStep && hasRoi) {
-    return 'ถ้ามีทีมช่วยโอนข้อมูลให้ฟรีและเห็นผลลัพธ์จริงก่อนตัดสินใจ ก็น่าสนใจครับ ส่งนัด 15 นาทีช่วงบ่ายวันพฤหัสมาให้ทีมผมดูได้เลย';
+  if (turnIndex === 0) {
+    if (objectionHint && !mentionsValueOrGuarantee) {
+      return `ฟังดูดีนะครับ แต่ทางเรายังติดเรื่อง "${objectionHint}" อยู่ดี คุณช่วยอธิบายให้ชัดเจนกว่านี้ได้ไหมครับ`;
+    }
+    return preset.roleplay.buyerReplies[buyerLevel];
   }
-  if (objectionHint && !hasRoi) {
-    return `ฟังดูดีนะครับ แต่ทีมผมยังติดเรื่อง "${objectionHint}" อยู่ดี คุณช่วยอธิบายเป็นตัวเลขหรือแผนดูแลให้ชัดเจนกว่านี้ได้ไหมครับ`;
+
+  if (turnIndex === 1) {
+    return `เข้าใจขึ้นครับ แต่อยากขอทราบรายละเอียดเรื่อง "${preset.paymentTerms}" และ ${preset.taxBadge} ให้ชัดเจนเพื่อส่งฝ่ายการเงิน/ผู้ตัดสินใจด้วยครับ`;
   }
-  if (buyerLevel === 'c_level') {
-    return 'ผมเข้าใจภาพรวมแล้วครับ แต่ถามตรงๆ เลยคือลงทุนไปแล้วกี่เดือนคืนทุน และทีมผู้บริหารจะเห็นรายงานอะไรเพิ่มขึ้นบ้าง';
+
+  if (turnIndex === 2) {
+    return `ดีเลยครับ ถ้าเทียบกับตัวอย่าง ${preset.productSuggestion.caseStudyTitle} ที่ทำได้จริง (${preset.productSuggestion.caseStudyOutcome}) แบบนี้ผมมั่นใจขึ้นเยอะเลยครับ`;
   }
-  if (buyerLevel === 'procurement') {
-    return 'ขออนุญาตสอบถามเพิ่มเติมค่ะ หากเราเซ็นสัญญารายปี สามารถให้เครดิตเทอม 45 วัน หรือรวมค่า Onboarding โดยไม่มีค่าใช้จ่ายแฝงได้ไหมคะ';
+
+  if (turnIndex === 3) {
+    return `ตอบได้ชัดเจนมากครับ อีกหนึ่งประเด็นก่อนเสนอผู้บริหารคือเรื่องการดูแลหลังการขายและ SLA หากติดปัญหาระหว่างใช้งานทีมคุณใช้เวลาตอบกลับกี่ชั่วโมงครับ?`;
   }
-  if (buyerLevel === 'staff') {
-    return 'ถ้าต้องใช้ทุกวันจริง หนูต้องพิมพ์ข้อมูลเพิ่มเยอะไหมคะ ปกติแค่ตอบลูกค้าก็แทบไม่มีเวลาแล้วค่ะ';
+
+  if (turnIndex === 4) {
+    return mentionsNextStep
+      ? preset.roleplay.buyerCloseReply
+      : `ฟังมาถึงตรงนี้ผมมั่นใจกว่า 85% แล้ว เหลือแค่ขั้นตอนถัดไป คุณเสนอว่าเราควรนัดดำเนินการหรือเริ่มทดลองวันไหนดีครับ?`;
   }
-  return 'จุดนี้ตรงกับปัญหาทีมผมเลยครับ แต่กังวลว่าช่วง 2 สัปดาห์แรกทีมจะใช้งานไม่คล่อง คุณมีแผน Onboarding ยังไงบ้างครับ';
+
+  if (turnIndex === 5) {
+    return `เรียบร้อยครับ รบกวนส่งเอกสารสรุปและปฏิทินนัดหมาย (.ics) เข้าอีเมลผมวันนี้เลย เพื่อจะได้เตรียมทีมเข้า Kick-off ตามกำหนดครับ`;
+  }
+
+  return preset.roleplay.buyerCloseReply;
 }
 
-const QUICK_REPLIES = [
-  'เข้าใจความกังวลครับ เรามีทีมช่วยโอนข้อมูลฟรีใน 48 ชม. และแผน Onboarding 14 วัน ขอนัด Demo 15 นาทีวันพฤหัสนี้ได้ไหมครับ?',
-  'เทียบต้นทุนเฉลี่ยวันละไม่ถึง 900 บาท ปิดดีลเพิ่มแค่เดือนละ 1 เคสก็คืนทุนทั้งปีแล้วครับ ปัจจุบันทีมมีเคสตกหล่นประมาณกี่รายต่อเดือนครับ?',
-  'ขออนุญาตเปิด Sandbox ทดลองฟรี 7 วันให้ทีมหน้างานลองอัดเสียง 15 วินาทีหลังจบสาย เพื่อนำตัวเลขจริงไปเสนอบอร์ดดีไหมครับ?',
-];
-
-const LEADER_QUICK_PITCH =
-  'สวัสดีครับ จากปัญหาที่ทีมขายยังจดใน Excel และ LINE ทำให้ผู้บริหารไม่เห็น Pipeline Real-time ระบบของเราช่วยให้อัดเสียงสรุป 15 วินาทีหลังจบสายแล้วสร้าง MoM อัปเดต CRM อัตโนมัติ พร้อมทีม CS โอนข้อมูลเดิมฟรีใน 48 ชม. และ Onboarding 14 วัน ปิดเพิ่มเพียง 1 เคสต่อเดือนก็คืนทุน ROI แล้วครับ ขอนัด Demo 15 นาทีหรือเปิด Sandbox ทดลองใช้ 7 วันดีไหมครับ?';
-
 export default function RolePlayStudioPage() {
-  const { rematchContext, setRematchContext, persona, kieSettings } = useSalesOS();
+  const {
+    rematchContext,
+    setRematchContext,
+    persona,
+    activePreset,
+    kieSettings,
+    kieVerified,
+  } = useSalesOS();
 
   const [mode, setMode] = useState<RolePlayMode>('discovery');
   const [buyerId, setBuyerId] = useState<BuyerSeniorityId>(
@@ -260,6 +323,16 @@ export default function RolePlayStudioPage() {
   const [demoLeaderLoaded, setDemoLeaderLoaded] = useState(false);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
+  const leaderCheckpoints = useMemo(
+    () => buildDynamicLeaderCheckpoints(persona, activePreset),
+    [persona, activePreset]
+  );
+
+  const leaderQuickPitch = useMemo(
+    () => buildLeaderQuickPitch(persona, activePreset),
+    [persona, activePreset]
+  );
+
   const activeBuyer = useMemo(
     () => BUYER_PERSONAS.find((b) => b.id === buyerId) ?? BUYER_PERSONAS[0],
     [buyerId]
@@ -267,16 +340,17 @@ export default function RolePlayStudioPage() {
 
   const initialOpening = useMemo(() => {
     if (mode === 'leader_benchmark') {
-      return 'พร้อมฟังการพรีเซนต์ของคุณแล้วครับ เริ่มนำเสนอตามโครงสร้างต้นแบบหัวหน้าได้เลย จากนั้นผมจะยิงคำถาม Q&A แบบลูกค้าจริงต่อครับ';
+      const brand = persona.companyName.trim() || activePreset.persona.companyName;
+      return `พร้อมฟังการพรีเซนต์ของ ${brand} (${activePreset.label}) แล้วครับ เริ่มนำเสนอตามโครงสร้างต้นแบบหัวหน้าได้เลย จากนั้นผมจะยิงคำถาม Q&A แบบลูกค้าจริงต่อครับ`;
     }
     if (rematchContext) {
       return `สวัสดีครับ จากเรื่องของ ${rematchContext.company} ผมยังติดกังวลเรื่อง "${rematchContext.objectionToPractice}" อยู่เลย คุณช่วยอธิบายให้มั่นใจหน่อยครับ`;
     }
     if (mode === 'cold15') {
-      return 'ฮัลโหลครับ มีเรื่องอะไรด่วนหรือเปล่าครับ ผมมีเวลาแค่ 15 วินาทีก่อนเข้าประชุม';
+      return `ฮัลโหลครับ เรื่องที่โทรมาติดต่อ (${activePreset.label}) มีประเด็นอะไรด่วนไหมครับ ผมมีเวลาแค่ 15 วินาทีก่อนเข้าประชุม`;
     }
-    return activeBuyer.openingLine;
-  }, [rematchContext, mode, activeBuyer]);
+    return activePreset.roleplay.buyerOpenings[buyerId] || activeBuyer.openingLine;
+  }, [rematchContext, mode, activeBuyer, persona.companyName, activePreset, buyerId]);
 
   const [messages, setMessages] = useState<ChatTurn[]>([
     { id: 'init-1', role: 'buyer', text: initialOpening },
@@ -293,7 +367,7 @@ export default function RolePlayStudioPage() {
   ]);
 
   const recognitionRef = useRef<SpeechRecInstance | null>(null);
-  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const chatContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -326,8 +400,12 @@ export default function RolePlayStudioPage() {
     return () => window.clearInterval(id);
   }, [coldTimerActive, coldTimer, mode]);
 
+  // Scroll ONLY the inner chat container (never outer window!) so topbar & scorecard stay intact
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = chatContainerRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages]);
 
   const repTurns = useMemo(
@@ -336,8 +414,8 @@ export default function RolePlayStudioPage() {
   );
 
   const leaderMatch = useMemo(
-    () => scoreLeaderSimilarity(repTurns),
-    [repTurns]
+    () => scoreLeaderSimilarity(repTurns, leaderCheckpoints),
+    [repTurns, leaderCheckpoints]
   );
 
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -396,6 +474,7 @@ export default function RolePlayStudioPage() {
     const content = (customText ?? input).trim();
     if (!content || sending) return;
 
+    const currentTurnIndex = repTurns.length;
     const repTurn: ChatTurn = {
       id: `rep-${Date.now()}`,
       role: 'rep',
@@ -407,79 +486,70 @@ export default function RolePlayStudioPage() {
     setSending(true);
     if (mode === 'cold15') setColdTimerActive(false);
 
-    const evaluation = evaluateRepTurn(content, scores, mode);
-    setScores(evaluation.scores);
-    setCoaching(evaluation.coaching);
-
     const nextRepTexts = [...repTurns, content];
-    const nextSimilarity = scoreLeaderSimilarity(nextRepTexts);
-    const firstMissed = LEADER_CHECKPOINTS.find(
+    const nextSimilarity = scoreLeaderSimilarity(nextRepTexts, leaderCheckpoints);
+    const firstMissed = leaderCheckpoints.find(
       (cp) => !nextSimilarity.hitIds.includes(cp.id)
     );
+
+    const evaluation = evaluateRepTurn(
+      content,
+      scores,
+      mode,
+      nextSimilarity.hitIds.length,
+      leaderCheckpoints.length,
+      activePreset
+    );
+    setScores(evaluation.scores);
+    setCoaching(evaluation.coaching);
 
     let buyerReply = '';
     let usedLive = false;
 
-    if (kieSettings.apiKey.trim() && kieSettings.tier !== 'demo') {
-      try {
-        const systemPrompt = [
-          `คุณคือลูกค้าสมมติระดับ ${activeBuyer.label} (${activeBuyer.title})`,
-          `บุคลิก: ${activeBuyer.traits}`,
-          mode === 'leader_benchmark'
-            ? 'พนักงานเพิ่งพรีเซนต์ตามคลิปต้นแบบหัวหน้า ให้ตั้งคำถาม Q&A เชิงลึก 1 ข้อแบบลูกค้าจริง'
-            : '',
-          persona.companyName
-            ? `บริบทธุรกิจผู้ขาย: ${persona.companyName} (${persona.productService})`
-            : '',
-          rematchContext
-            ? `โจทย์ข้อโต้แย้งหลัก: ${rematchContext.objectionToPractice}`
-            : '',
-          'ตอบสั้นกระชับเป็นธรรมชาติภาษาไทย 2–3 ประโยค เหมือนลูกค้าคุยโทรศัพท์จริง',
-        ]
-          .filter(Boolean)
-          .join('\n');
+    if (kieVerified && kieSettings.apiKey.trim() && kieSettings.tier !== 'demo') {
+      const systemPrompt = [
+        `คุณคือลูกค้าสมมติระดับ ${activeBuyer.label} (${activeBuyer.title})`,
+        `บุคลิก: ${activeBuyer.traits}`,
+        mode === 'leader_benchmark'
+          ? 'พนักงานเพิ่งพรีเซนต์ตามคลิปต้นแบบหัวหน้า ให้ตั้งคำถาม Q&A เชิงลึก 1 ข้อแบบลูกค้าจริงโดยไม่ถามซ้ำรอบก่อน'
+          : '',
+        persona.companyName
+          ? `บริบทธุรกิจผู้ขาย: ${persona.companyName} (${persona.productService})`
+          : '',
+        rematchContext
+          ? `โจทย์ข้อโต้แย้งหลัก: ${rematchContext.objectionToPractice}`
+          : '',
+        'ตอบสั้นกระชับเป็นธรรมชาติภาษาไทย 2–3 ประโยค เหมือนลูกค้าคุยโทรศัพท์จริง และห้ามพูดซ้ำประโยคเดิม',
+      ]
+        .filter(Boolean)
+        .join('\n');
 
-        const apiMessages = [
-          { role: 'system' as const, content: systemPrompt },
-          ...nextHistory.map((m) => ({
-            role: m.role === 'rep' ? ('user' as const) : ('assistant' as const),
-            content: m.text,
-          })),
-        ];
+      const apiMessages = [
+        { role: 'system' as const, content: systemPrompt },
+        ...nextHistory.map((m) => ({
+          role: m.role === 'rep' ? ('user' as const) : ('assistant' as const),
+          content: m.text,
+        })),
+      ];
 
-        const res = await fetch('/api/kie/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-kie-api-key': kieSettings.apiKey.trim(),
-          },
-          body: JSON.stringify({
-            model: kieSettings.model,
-            baseUrl: kieSettings.baseUrl,
-            messages: apiMessages,
-            max_tokens: 260,
-          }),
-        });
-
-        const data = (await res.json()) as { ok?: boolean; content?: string };
-        if (res.ok && data.ok && data.content?.trim()) {
-          buyerReply = data.content.trim();
-          usedLive = true;
-        }
-      } catch {
-        // Fallback smoothly to Smart Thai Demo
+      const liveRes = await sendKieChat(kieSettings, apiMessages, 260);
+      if (liveRes.ok && liveRes.content) {
+        buyerReply = liveRes.content;
+        usedLive = true;
       }
     }
 
     if (!buyerReply) {
-      await new Promise((r) => window.setTimeout(r, 320));
-      buyerReply = buildSmartDemoBuyerReply(
-        content,
-        buyerId,
+      await new Promise((r) => window.setTimeout(r, 260));
+      buyerReply = buildSmartDemoBuyerReply({
+        repText: content,
+        buyerLevel: buyerId,
         mode,
-        rematchContext?.objectionToPractice,
-        firstMissed?.label
-      );
+        turnIndex: currentTurnIndex,
+        preset: activePreset,
+        objectionHint: rematchContext?.objectionToPractice,
+        missedCheckpointLabel: firstMissed?.label,
+      });
     }
 
     setEngineMode(usedLive ? 'live' : 'demo');
@@ -501,8 +571,9 @@ export default function RolePlayStudioPage() {
   const overallScore =
     mode === 'leader_benchmark' && repTurns.length > 0
       ? Math.round(
-          (leaderMatch.similarity * 0.5 +
-            ((scores.opening + scores.discovery + scores.objection + scores.closing) / 4) * 0.5)
+          leaderMatch.similarity * 0.5 +
+            ((scores.opening + scores.discovery + scores.objection + scores.closing) / 4) *
+              0.5
         )
       : Math.round(
           (scores.opening + scores.discovery + scores.objection + scores.closing) / 4
@@ -606,9 +677,9 @@ export default function RolePlayStudioPage() {
 
                 <HelpTip
                   title="ตั้งค่าห้องซ้อม Role-Play"
-                  what="สลับโหมด Discovery, Cold Call 15 วิ หรือ พรีเซนต์ตามต้นแบบหัวหน้า (Leader Benchmark)"
+                  what="สลับโหมด Discovery, Cold Call 15 วิ หรือ พรีเซนต์ตามต้นแบบหัวหน้า (ดึงจุดเช็กลิสต์จาก Business Persona อัตโนมัติ)"
                   when="ใช้ซ้อมพูดพรีเซนต์เทียบคลิปหัวหน้าหรือฝึกโต้ตอบข้อโต้แย้งก่อนออกพบลูกค้า"
-                  result="วัดคะแนน Pitch Similarity เทียบหัวหน้า พร้อม AI ยิงคำถาม Q&A แบบลูกค้าจริง"
+                  result="วัดคะแนน Pitch Similarity เทียบหัวหน้า พร้อม AI ยิงคำถาม Q&A ต่อเนื่องไม่ซ้ำรอบ"
                 />
               </div>
             </div>
@@ -635,7 +706,7 @@ export default function RolePlayStudioPage() {
             </div>
           </div>
 
-          {/* Leader Benchmark Reference Video & Talking-Point Checkpoints */}
+          {/* Leader Benchmark Reference Video & Dynamic Persona Checkpoints */}
           {mode === 'leader_benchmark' ? (
             <div className="border-b border-slate-100 bg-slate-50/60 px-5 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -690,14 +761,14 @@ export default function RolePlayStudioPage() {
                 <div className="mt-3">
                   <div className="mb-2 flex items-center justify-between text-[11px] text-slate-500">
                     <span>
-                      ต้นแบบ: นัท (Top AE · Win Rate 34%) — 4 จุดสำคัญที่ต้องพูดให้ครบ
+                      ต้นแบบ ({persona.companyName.trim() || 'Crystal Sales OS'}) — 4 จุดสำคัญที่ต้องพูดให้ครบ
                     </span>
                     <span className="font-semibold text-blue-700 tabular-nums">
-                      ครอบคลุม {leaderMatch.hitIds.length}/{LEADER_CHECKPOINTS.length} จุด
+                      ครอบคลุม {leaderMatch.hitIds.length}/{leaderCheckpoints.length} จุด
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {LEADER_CHECKPOINTS.map((cp) => {
+                    {leaderCheckpoints.map((cp) => {
                       const hit = leaderMatch.hitIds.includes(cp.id);
                       return (
                         <div
@@ -732,14 +803,17 @@ export default function RolePlayStudioPage() {
                 </div>
               ) : (
                 <p className="mt-2.5 text-xs text-slate-500">
-                  อัปโหลดวิดีโอต้นแบบของหัวหน้าทีม หรือกด โหลดต้นแบบพรีเซนต์หัวหน้า (Demo) เพื่อดูเช็กลิสต์จุดพูดสำคัญก่อนซ้อมพรีเซนต์
+                  อัปโหลดวิดีโอต้นแบบของหัวหน้าทีม หรือกด โหลดต้นแบบพรีเซนต์หัวหน้า (Demo) เพื่อดูเช็กลิสต์ที่สร้างจาก Business Persona ของคุณ
                 </p>
               )}
             </div>
           ) : null}
 
-          {/* Chat Thread */}
-          <div className="min-h-[280px] max-h-[400px] flex-1 space-y-3.5 overflow-y-auto px-5 py-5">
+          {/* Inner-Scrolled Chat Thread (Never scrolls outer window!) */}
+          <div
+            ref={chatContainerRef}
+            className="min-h-[280px] max-h-[400px] flex-1 space-y-3.5 overflow-y-auto px-5 py-5"
+          >
             {messages.map((msg) => (
               <div
                 key={msg.id}
@@ -765,7 +839,6 @@ export default function RolePlayStudioPage() {
                 </div>
               </div>
             ))}
-            <div ref={scrollEndRef} />
           </div>
 
           {/* Quick Replies + Composer */}
@@ -776,14 +849,14 @@ export default function RolePlayStudioPage() {
                   type="button"
                   onClick={() => {
                     setDemoLeaderLoaded(true);
-                    void handleSend(LEADER_QUICK_PITCH);
+                    void handleSend(leaderQuickPitch);
                   }}
                   className="max-w-full truncate rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-[11px] font-medium text-blue-700 transition-colors hover:bg-blue-100/70"
                 >
                   ทดลองส่งบทพรีเซนต์ตามต้นแบบหัวหน้า (ครบ 4 Checkpoints)
                 </button>
               ) : (
-                QUICK_REPLIES.map((chip, idx) => (
+                activePreset.roleplay.quickReplies.map((chip, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -883,7 +956,7 @@ export default function RolePlayStudioPage() {
               <span className="text-sm text-slate-400">/ 100</span>
             </div>
 
-            {/* Pitch Similarity vs Leader Bar (highlighted in Leader Benchmark mode) */}
+            {/* Pitch Similarity vs Leader Bar */}
             {mode === 'leader_benchmark' ? (
               <div className="mt-5 border-y border-slate-100 py-4">
                 <div className="flex items-center justify-between text-xs">
@@ -904,7 +977,7 @@ export default function RolePlayStudioPage() {
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
                   เก็บประเด็นต้นแบบหัวหน้าได้ {leaderMatch.hitIds.length}/
-                  {LEADER_CHECKPOINTS.length} จุดสำคัญ
+                  {leaderCheckpoints.length} จุดสำคัญ
                 </p>
               </div>
             ) : null}

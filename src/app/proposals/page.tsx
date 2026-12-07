@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
 import { useSalesOS } from '@/lib/store';
-import type { Deal } from '@/lib/types';
+import type { BusinessPersona, Deal, IndustryPreset } from '@/lib/types';
 import { STAGE_LABELS, formatThb } from '@/lib/formatters';
 
 type TierKey = 'standard' | 'recommended' | 'enterprise';
@@ -28,52 +28,85 @@ interface QuotationTier {
   timeline: string;
 }
 
-function buildTiersForDeal(deal: Deal): QuotationTier[] {
-  const base = Math.max(49000, deal.value);
-  const standardPrice = Math.round((base * 0.72) / 1000) * 1000;
-  const recommendedPrice = base;
-  const enterprisePrice = Math.round((base * 1.35) / 1000) * 1000;
+function buildTiersForDeal(deal: Deal, preset: IndustryPreset): QuotationTier[] {
+  const base = Math.max(15000, deal.value || preset.defaultDealValue);
+  return preset.proposalTiers.map((tpl) => ({
+    key: tpl.key,
+    name: tpl.name,
+    badge: tpl.badge,
+    price: Math.max(15000, Math.round((base * tpl.multiplier) / 1000) * 1000),
+    deliverables: tpl.deliverables,
+    timeline: tpl.timeline,
+  }));
+}
 
-  return [
-    {
-      key: 'standard',
-      name: 'Standard (Core Acquisition Flow)',
-      price: standardPrice,
-      timeline: 'พร้อมใช้งานใน 7 วัน',
-      deliverables: [
-        'ระบบ 7-Stage Pipeline CRM + Cold Email Sequence',
-        'Voice-to-MoM 15 วิ + อัปเดต CRM อัตโนมัติ',
-        'Master Account Brief + รายงานวิเคราะห์สาเหตุปิดไม่ได้',
-      ],
-    },
-    {
-      key: 'recommended',
-      name: 'Recommended (Core + Team Training)',
-      badge: 'แนะนำ',
-      price: recommendedPrice,
-      timeline: 'Onboarding 14 วัน + โอน Excel ฟรี 48 ชม.',
-      deliverables: [
-        'ทุกฟีเจอร์ใน Standard ครบชุดไม่จำกัดรายงาน',
-        'Role-Play Studio + Leader Benchmark Video + Product Quiz',
-        '1-on-1 Coaching 30-60-90 วัน + ทีม CS ช่วยโอนข้อมูลฟรี 48 ชม.',
-      ],
-    },
-    {
-      key: 'enterprise',
-      name: 'Enterprise (In-House + Custom Webhook)',
-      price: enterprisePrice,
-      timeline: 'Dedicated War-Room 30 วัน',
-      deliverables: [
-        'ทุกฟีเจอร์ใน Recommended + เชื่อม LINE OA / ERP / Sheets API',
-        'Dedicated Executive Workshop สำหรับผู้บริหารและทีมขาย',
-        'SLA 99.9% + เอกสารรองรับสิทธิ์หักค่าใช้จ่ายอบรม 200%',
-      ],
-    },
-  ];
+function computeIndustryFinancials(
+  subtotal: number,
+  preset: IndustryPreset,
+  persona: BusinessPersona
+) {
+  const isVatExempt = preset.taxMode === 'vat_exempt';
+  const vat = isVatExempt ? 0 : Math.round(subtotal * 0.07);
+  const grandTotal = subtotal + vat;
+
+  let adjustmentLabel = '';
+  let adjustmentAmount = 0;
+  let netLabel = '';
+  let netAmount = grandTotal;
+
+  if (preset.taxMode === 'vat7_tax200') {
+    adjustmentLabel = 'ประหยัดภาษีนิติบุคคล (สิทธิ์หัก 200% กพร.)';
+    adjustmentAmount = Math.round(subtotal * 0.2);
+    netLabel = 'ต้นทุนสุทธิหลังหักสิทธิ์ภาษี 200%';
+    netAmount = Math.max(0, subtotal - adjustmentAmount);
+  } else if (preset.taxMode === 'vat7_wht3') {
+    adjustmentLabel = 'หัก ณ ที่จ่าย 3% (ค่าบริการ/จ้างทำของ)';
+    adjustmentAmount = Math.round(subtotal * 0.03);
+    netLabel = 'ยอดโอนชำระสุทธิหลังหัก ณ ที่จ่าย 3%';
+    netAmount = Math.max(0, grandTotal - adjustmentAmount);
+  } else if (preset.taxMode === 'vat7_wht1') {
+    adjustmentLabel = 'หัก ณ ที่จ่าย 1% (ค่าขนส่งตามกฎหมาย)';
+    adjustmentAmount = Math.round(subtotal * 0.01);
+    netLabel = 'ยอดโอนชำระสุทธิหลังหัก ณ ที่จ่าย 1%';
+    netAmount = Math.max(0, grandTotal - adjustmentAmount);
+  } else if (preset.taxMode === 'vat_exempt') {
+    adjustmentLabel = preset.taxBadge;
+    adjustmentAmount = 0;
+    netLabel = 'ยอดชำระสุทธิ (ไม่คิด VAT 7%)';
+    netAmount = subtotal;
+  } else {
+    adjustmentLabel = 'ภาษีมูลค่าเพิ่ม 7% รวมในบิลขายสินค้า';
+    adjustmentAmount = 0;
+    netLabel = 'ยอดชำระรวมสุทธิ';
+    netAmount = grandTotal;
+  }
+
+  const isVeryHighTicket = subtotal >= 1500000;
+  const estimatedMonthlyGain = isVeryHighTicket
+    ? Math.round(subtotal * 0.035)
+    : Math.max(15000, Math.round(subtotal * 0.24));
+  const paybackMonths = Math.max(
+    1,
+    Number((subtotal / Math.max(1, estimatedMonthlyGain)).toFixed(1))
+  );
+
+  return {
+    subtotal,
+    vat,
+    isVatExempt,
+    grandTotal,
+    adjustmentLabel,
+    adjustmentAmount,
+    netLabel,
+    netAmount,
+    estimatedMonthlyGain,
+    paybackMonths,
+    brand: persona.companyName.trim() || preset.persona.companyName,
+  };
 }
 
 export default function ProposalsPage() {
-  const { deals, persona } = useSalesOS();
+  const { deals, persona, activePreset } = useSalesOS();
 
   const [selectedDealId, setSelectedDealId] = useState<string>(deals[0]?.id ?? '');
   const [selectedTierKey, setSelectedTierKey] = useState<TierKey>('recommended');
@@ -100,8 +133,8 @@ export default function ProposalsPage() {
   }, [showMessageModal]);
 
   const tiers = useMemo(
-    () => (selectedDeal ? buildTiersForDeal(selectedDeal) : []),
-    [selectedDeal]
+    () => (selectedDeal ? buildTiersForDeal(selectedDeal, activePreset) : []),
+    [selectedDeal, activePreset]
   );
 
   const activeTier = useMemo(
@@ -109,35 +142,19 @@ export default function ProposalsPage() {
     [tiers, selectedTierKey]
   );
 
-  const financials = useMemo(() => {
-    const subtotal = activeTier?.price ?? 0;
-    const vat = Math.round(subtotal * 0.07);
-    const grandTotal = subtotal + vat;
-    // 200% tax deduction for SME corporate tax (20% rate -> 20% extra tax shield)
-    const taxSavings = Math.round(subtotal * 0.2);
-    const netEffectiveCost = Math.max(0, subtotal - taxSavings);
-    // Conservative ROI: recovering 1 deal/month or 35% value uplift -> payback months
-    const estimatedMonthlyGain = Math.max(45000, Math.round(subtotal * 0.28));
-    const paybackMonths = Math.max(
-      1,
-      Number((subtotal / estimatedMonthlyGain).toFixed(1))
-    );
-    return {
-      subtotal,
-      vat,
-      grandTotal,
-      taxSavings,
-      netEffectiveCost,
-      estimatedMonthlyGain,
-      paybackMonths,
-    };
-  }, [activeTier]);
+  const financials = useMemo(
+    () => computeIndustryFinancials(activeTier?.price ?? 0, activePreset, persona),
+    [activeTier, activePreset, persona]
+  );
 
-  const senderBrand = persona.companyName.trim() || 'Crystal Sales OS';
+  const senderBrand = financials.brand;
   const senderProduct =
-    persona.productService.trim() ||
-    'แพลตฟอร์ม AI Sales Ops, Smart CRM และระบบพัฒนาทีมขายครบวงจร';
-  const quotationNo = `QT-2026-${(selectedDeal?.id || '01').replace(/\D/g, '').padStart(3, '0')}`;
+    persona.productService.trim() || activePreset.persona.productService;
+  const dealIndex = Math.max(
+    1,
+    deals.findIndex((d) => d.id === selectedDeal?.id) + 1
+  );
+  const quotationNo = `QT-2026-${String(((dealIndex - 1) % 99) + 1).padStart(3, '0')}`;
 
   const copySafe = async (text: string) => {
     try {
@@ -155,23 +172,29 @@ export default function ProposalsPage() {
   const handleCopyProposal = async () => {
     if (!selectedDeal || !activeTier) return;
     const text = [
-      `ข้อเสนอโครงการและใบเสนอราคา (${quotationNo})`,
+      `ข้อเสนอและใบเสนอราคา (${quotationNo}) — ${activePreset.label}`,
       `จัดทำโดย: ${senderBrand}`,
       `เรียน: ${selectedDeal.contactName} (${selectedDeal.contactRole}) — ${selectedDeal.company}`,
       ``,
       `1. สรุปผู้บริหาร (Executive Summary)`,
-      selectedDeal.preMeetingBrief,
+      `${selectedDeal.preMeetingBrief} (${senderProduct})`,
       ``,
-      `2. แพ็กเกจที่แนะนำ: ${activeTier.name}`,
+      `2. ทางเลือกที่แนะนำ: ${activeTier.name}`,
       ...activeTier.deliverables.map((d) => `- ${d}`),
       ``,
-      `3. สรุปงบประมาณ`,
-      `- มูลค่าก่อน VAT: ${formatThb(financials.subtotal)}`,
-      `- ภาษีมูลค่าเพิ่ม 7%: ${formatThb(financials.vat)}`,
-      `- ยอดรวมสุทธิ: ${formatThb(financials.grandTotal)}`,
-      `- คาดการณ์ระยะเวลาคืนทุน (ROI Payback): ~${financials.paybackMonths} เดือน`,
+      `3. สรุปงบประมาณและเงื่อนไขภาษี (${activePreset.taxBadge})`,
+      `- มูลค่าก่อนภาษี: ${formatThb(financials.subtotal)}`,
+      financials.isVatExempt
+        ? `- ภาษีมูลค่าเพิ่ม: ยกเว้น VAT 7%`
+        : `- ภาษีมูลค่าเพิ่ม 7%: ${formatThb(financials.vat)}`,
+      `- ยอดรวม: ${formatThb(financials.grandTotal)}`,
+      financials.adjustmentAmount > 0
+        ? `- ${financials.adjustmentLabel}: -${formatThb(financials.adjustmentAmount)}`
+        : `- ${financials.adjustmentLabel}`,
+      `- ${financials.netLabel}: ${formatThb(financials.netAmount)}`,
+      `- เงื่อนไขชำระเงิน: ${activePreset.paymentTerms}`,
       ``,
-      `4. แนวทางลดความเสี่ยงและรับประกันผลลัพธ์`,
+      `4. แนวทางคลายข้อกังวลและรับประกันผลลัพธ์`,
       selectedDeal.rebuttal,
     ].join('\n');
 
@@ -184,11 +207,14 @@ export default function ProposalsPage() {
     if (!selectedDeal || !activeTier) {
       return { line: '', email: '' };
     }
+    const taxLine = financials.isVatExempt
+      ? `ยอดสุทธิ ${formatThb(financials.grandTotal)} (${activePreset.taxBadge})`
+      : `ยอดก่อน VAT ${formatThb(financials.subtotal)} (รวม VAT 7%: ${formatThb(financials.grandTotal)})`;
     return {
-      line: `สวัสดีครับ${selectedDeal.contactName}\n\nขอส่งใบเสนอราคาเลขที่ ${quotationNo} สำหรับ ${selectedDeal.company} (${activeTier.name}) ครับ\n- ยอดรวมก่อน VAT: ${formatThb(financials.subtotal)} (รวม VAT 7%: ${formatThb(financials.grandTotal)})\n- คาดการณ์คืนทุนภายใน ~${financials.paybackMonths} เดือน พร้อมแผน ${activeTier.timeline}\n\nหากต้องการให้ปรับขอบเขตหรือล็อกรอบ Kick-off สัปดาห์หน้า แจ้งกลับมาทางแชทนี้ได้เลยครับ`,
-      email: `Subject: ข้อเสนอโครงการและใบเสนอราคา (${quotationNo}) — ${selectedDeal.company}\n\nเรียน ${selectedDeal.contactName} (${selectedDeal.contactRole})\n\nตามที่ได้หารือร่วมกันเกี่ยวกับแนวทางแก้ปัญหาเรื่อง ${selectedDeal.painPoints[0] || 'การบริหาร Pipeline ทีมขาย'} ทาง ${senderBrand} ขอส่งข้อเสนอโครงการพร้อมใบเสนอราคา 3 ทางเลือก (แนะนำแพ็กเกจ ${activeTier.name}) มูลค่า ${formatThb(financials.subtotal)} (ก่อน VAT 7%) มาเพื่อประกอบการพิจารณาครับ\n\nไฮไลต์สำคัญในข้อเสนอนี้:\n- ${activeTier.deliverables[0]}\n- ${activeTier.deliverables[1]}\n- แผนลดความเสี่ยง: ${selectedDeal.rebuttal}\n\nขออนุญาตนัดคุยสรุป 15 นาทีในวันที่ ${selectedDeal.nextFollowUpDate} เพื่อตอบข้อซักถามเพิ่มเติมครับ\n\nขอแสดงความนับถือ\nทีมที่ปรึกษา ${senderBrand}`,
+      line: `สวัสดีครับ${selectedDeal.contactName}\n\nขอส่งใบเสนอราคาเลขที่ ${quotationNo} สำหรับ ${selectedDeal.company} (${activeTier.name}) จาก ${senderBrand} ครับ\n- ${taxLine}\n- เงื่อนไข: ${activeTier.timeline}\n- ชำระเงิน: ${activePreset.paymentTerms}\n\nหากต้องการปรับขอบเขตหรือยืนยันคิวงาน แจ้งกลับมาทางแชทนี้ได้เลยครับ`,
+      email: `Subject: ข้อเสนอและใบเสนอราคา (${quotationNo}) — ${selectedDeal.company}\n\nเรียน ${selectedDeal.contactName} (${selectedDeal.contactRole})\n\nตามที่ได้หารือร่วมกันเกี่ยวกับแนวทางดูแลเรื่อง "${selectedDeal.painPoints[0] || activePreset.coldEmail.hookPainFallback}" ทาง ${senderBrand} ขอส่งข้อเสนอพร้อมทางเลือก 3 แพ็กเกจ (แนะนำ ${activeTier.name}) มูลค่า ${taxLine} มาเพื่อพิจารณาครับ\n\nรายการหลักในข้อเสนอนี้:\n- ${activeTier.deliverables[0]}\n- ${activeTier.deliverables[1]}\n- แนวทางดูแลและลดความเสี่ยง: ${selectedDeal.rebuttal}\n\nเงื่อนไขภาษีและการชำระเงิน: ${activePreset.paymentTerms}\nขออนุญาตนัดติดตามผลภายในวันที่ ${selectedDeal.nextFollowUpDate} เพื่อตอบข้อซักถามเพิ่มเติมครับ\n\nขอแสดงความนับถือ\nทีมที่ปรึกษา ${senderBrand}`,
     };
-  }, [selectedDeal, activeTier, quotationNo, financials, senderBrand]);
+  }, [selectedDeal, activeTier, quotationNo, financials, senderBrand, activePreset]);
 
   const handleCopyCompanion = async () => {
     await copySafe(companionMessages[msgChannel]);
@@ -234,7 +260,7 @@ export default function ProposalsPage() {
               onChange={(e) => setShowTaxBenefit(e.target.checked)}
               className="h-4 w-4 rounded border-slate-300 accent-blue-600"
             />
-            แสดงสิทธิ์หักภาษี 200%
+            แสดงรายละเอียดภาษี ({activePreset.taxBadge})
           </label>
 
           <HelpTip
@@ -291,7 +317,7 @@ export default function ProposalsPage() {
           <div>
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-blue-600">
               <FileText className="h-4 w-4" strokeWidth={1.75} />
-              PROPOSAL & TIERED QUOTATION
+              PROPOSAL & TIERED QUOTATION · {activePreset.label}
             </div>
             <h2 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">
               {selectedDeal.company}
@@ -321,8 +347,8 @@ export default function ProposalsPage() {
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-700">
               {selectedDeal.preMeetingBrief} ทาง {senderBrand} จึงนำเสนอ{' '}
-              {senderProduct} เพื่อยกระดับประสิทธิภาพทีมขายของ{' '}
-              {selectedDeal.company} ให้วัดผลได้จริงตั้งแต่เดือนแรก
+              {senderProduct} เพื่อตอบโจทย์ความต้องการของ{' '}
+              {selectedDeal.company} ให้เห็นผลลัพธ์ที่วัดได้จริงตั้งแต่เริ่มต้น
             </p>
           </div>
 
@@ -382,7 +408,7 @@ export default function ProposalsPage() {
                       {formatThb(tier.price)}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-500">
-                      ไม่รวม VAT 7% · {tier.timeline}
+                      {financials.isVatExempt ? 'ไม่คิด VAT 7%' : 'ไม่รวม VAT 7%'} · {tier.timeline}
                     </p>
 
                     <ul className="mt-4 space-y-2 border-t border-slate-100 pt-3.5 text-xs leading-relaxed text-slate-600">
@@ -422,9 +448,10 @@ export default function ProposalsPage() {
               {selectedDeal.rebuttal}
             </p>
             <p className="mt-3 text-xs text-slate-500 tabular-nums">
-              คาดการณ์ผลตอบแทนเพิ่มขึ้นเฉลี่ย {formatThb(financials.estimatedMonthlyGain)}/เดือน
-              — ระยะเวลาคืนทุน (ROI Payback) ประมาณ{' '}
-              <strong className="text-slate-900">{financials.paybackMonths} เดือน</strong>
+              {activePreset.coldEmail.roiMetricText}
+            </p>
+            <p className="mt-1.5 text-xs text-slate-600">
+              <strong className="text-slate-800">เงื่อนไขชำระเงิน:</strong> {activePreset.paymentTerms}
             </p>
           </div>
 
@@ -435,7 +462,7 @@ export default function ProposalsPage() {
             </h3>
             <dl className="mt-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between text-slate-600">
-                <dt>มูลค่าโครงการก่อน VAT</dt>
+                <dt>มูลค่าโครงการก่อนภาษี</dt>
                 <dd className="font-medium text-slate-900 tabular-nums">
                   {formatThb(financials.subtotal)}
                 </dd>
@@ -443,29 +470,36 @@ export default function ProposalsPage() {
               <div className="flex items-center justify-between text-slate-600">
                 <dt>ภาษีมูลค่าเพิ่ม (VAT 7%)</dt>
                 <dd className="font-medium text-slate-900 tabular-nums">
-                  {formatThb(financials.vat)}
+                  {financials.isVatExempt ? 'ยกเว้น VAT (0 บาท)' : formatThb(financials.vat)}
                 </dd>
               </div>
               <div className="flex items-center justify-between border-t border-slate-200 pt-2.5 text-sm font-semibold text-slate-900">
-                <dt>ยอดชำระรวมสุทธิ</dt>
+                <dt>{financials.isVatExempt ? 'ยอดตามข้อเสนอสุทธิ' : 'ยอดรวมภาษีมูลค่าเพิ่ม'}</dt>
                 <dd className="text-blue-700 tabular-nums">
                   {formatThb(financials.grandTotal)}
                 </dd>
               </div>
               {showTaxBenefit ? (
                 <div className="border-t border-slate-200/70 pt-2.5 text-[11px] text-emerald-700">
-                  <div className="flex items-center justify-between">
-                    <dt>ประหยัดภาษีนิติบุคคล (สิทธิ์หัก 200%)</dt>
-                    <dd className="font-semibold tabular-nums">
-                      -{formatThb(financials.taxSavings)}
-                    </dd>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-slate-700">
-                    <dt>ต้นทุนสุทธิหลังหักสิทธิ์ภาษี</dt>
-                    <dd className="font-semibold tabular-nums">
-                      {formatThb(financials.netEffectiveCost)}
-                    </dd>
-                  </div>
+                  {financials.adjustmentAmount > 0 ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt>{financials.adjustmentLabel}</dt>
+                        <dd className="shrink-0 font-semibold tabular-nums">
+                          -{formatThb(financials.adjustmentAmount)}
+                        </dd>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-slate-700">
+                        <dt>{financials.netLabel}</dt>
+                        <dd className="shrink-0 font-semibold tabular-nums">
+                          {formatThb(financials.netAmount)}
+                        </dd>
+                      </div>
+                    </>
+                  ) : null}
+                  <p className="mt-1.5 leading-relaxed text-slate-600">
+                    {activePreset.taxNote}
+                  </p>
                 </div>
               ) : null}
             </dl>

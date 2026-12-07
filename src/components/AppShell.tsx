@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   Bell,
   Briefcase,
+  Building2,
   CalendarPlus,
   Check,
   CheckCircle2,
@@ -25,14 +26,16 @@ import {
   Lock,
   Mic,
   RotateCcw,
+  Search,
   Settings,
   UserCog,
   Users,
   X,
 } from 'lucide-react';
-import { PERSONA_PRESETS } from '@/lib/mock-data';
+import { INDUSTRY_CATEGORIES, INDUSTRY_PRESETS } from '@/lib/industryPresets';
+import { testKieConnection } from '@/lib/kieClient';
 import { useSalesOS } from '@/lib/store';
-import type { BusinessPersona, Deal } from '@/lib/types';
+import type { BusinessPersona, Deal, IndustryCategory } from '@/lib/types';
 import {
   downloadDealIcs,
   formatCompactThb,
@@ -269,14 +272,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
     persona,
+    activePreset,
     updatePersonaField,
     applyPreset,
+    loadPresetDeals,
     clearPersona,
     completenessPct,
     deals,
     markDealContacted,
     kieSettings,
     setKieSettings,
+    kieVerified,
+    setKieVerified,
     openDrawer,
     setOpenDrawer,
     packageTier,
@@ -285,6 +292,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [personaStep, setPersonaStep] = useState(1);
   const [personaSaved, setPersonaSaved] = useState(false);
+  const [presetQuery, setPresetQuery] = useState('');
+  const [presetCategory, setPresetCategory] = useState<'all' | IndustryCategory>('all');
+  const [syncDealsOnPreset, setSyncDealsOnPreset] = useState(true);
+
+  const filteredPresets = useMemo(() => {
+    const q = presetQuery.trim().toLowerCase();
+    return INDUSTRY_PRESETS.filter((preset) => {
+      if (presetCategory !== 'all' && preset.category !== presetCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        preset.label.toLowerCase().includes(q) ||
+        preset.subtitle.toLowerCase().includes(q) ||
+        preset.persona.industry.toLowerCase().includes(q) ||
+        preset.keywords.some((kw) => kw.toLowerCase().includes(q))
+      );
+    });
+  }, [presetQuery, presetCategory]);
 
   const [noticeChannel, setNoticeChannel] = useState<'slack' | 'telegram' | 'line'>('line');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -315,17 +341,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [openDrawer, setOpenDrawer]);
 
-  // Compute notification buckets cleanly
+  // Compute notification buckets cleanly using dynamic today date
   const { overdueDeals, todayDeals, coldDeals, badgeCount } = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
     const overdue: Deal[] = [];
     const today: Deal[] = [];
     const cold: Deal[] = [];
 
     deals.forEach((deal) => {
       if (deal.stage === 'won' || deal.stage === 'lost') return;
-      if (deal.isOverdue) {
+      if (deal.isOverdue || deal.nextFollowUpDate < todayIso) {
         overdue.push(deal);
-      } else if (deal.nextFollowUpDate <= '2026-12-06') {
+      } else if (deal.nextFollowUpDate === todayIso) {
         today.push(deal);
       } else if (deal.temp === 'cold') {
         cold.push(deal);
@@ -361,24 +388,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setCheckingHealth(true);
     setHealthStatus(null);
     try {
-      const res = await fetch('/api/health');
-      const json = (await res.json()) as {
-        ok?: boolean;
-        engine?: string;
-        kieEnvConfigured?: boolean;
-      };
-      if (json.ok) {
-        const hasKey = Boolean(kieSettings.apiKey.trim()) || Boolean(json.kieEnvConfigured);
-        setHealthStatus(
-          hasKey
-            ? `เชื่อมต่อพร้อมใช้งาน (${json.engine ?? 'Crystal Sales OS'}) — โหมด Live API`
-            : `ระบบพร้อมใช้งาน (${json.engine ?? 'Crystal Sales OS'}) — โหมด Smart Demo`
-        );
-      } else {
-        setHealthStatus('ไม่สามารถตรวจสอบสถานะเซิร์ฟเวอร์ได้');
-      }
+      const res = await testKieConnection(kieSettings);
+      setKieVerified(res.verified);
+      setHealthStatus(res.message);
     } catch {
-      setHealthStatus('เกิดข้อผิดพลาดในการเชื่อมต่อ API');
+      setKieVerified(false);
+      setHealthStatus(
+        'บนเว็บ Demo Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Thai Mode ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง'
+      );
     } finally {
       setCheckingHealth(false);
     }
@@ -387,10 +404,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const currentStepData =
     PERSONA_STEPS.find((s) => s.step === personaStep) ?? PERSONA_STEPS[0];
 
-  const isLiveKie = Boolean(kieSettings.apiKey.trim()) && kieSettings.tier !== 'demo';
+  const hasTypedKey = Boolean(kieSettings.apiKey.trim()) && kieSettings.tier !== 'demo';
+  const isLiveKie = kieVerified && hasTypedKey;
 
   return (
-    <div className="flex min-h-screen w-full bg-[#F8FAFC] text-slate-900">
+    <div className="flex min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-slate-900">
       {/* Slim 232px Desktop Sidebar */}
       <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-slate-200/80 bg-white md:flex print:hidden">
         {/* Brand Header */}
@@ -548,10 +566,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 style={{ width: `${completenessPct}%` }}
               />
             </div>
-            <p className="mt-1.5 truncate text-[11px] text-slate-500">
+            <p className="mt-1.5 truncate text-[11px] font-medium text-blue-700">
+              {activePreset.label}
+            </p>
+            <p className="truncate text-[11px] text-slate-500">
               {persona.companyName.trim()
                 ? persona.companyName
-                : 'คลิกตั้งค่าข้อมูลธุรกิจ'}
+                : 'คลิกเลือก 1 ใน 20 อุตสาหกรรม'}
             </p>
           </button>
 
@@ -559,10 +580,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="inline-flex items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  isLiveKie ? 'bg-emerald-500' : 'bg-blue-500'
+                  isLiveKie
+                    ? 'bg-emerald-500'
+                    : hasTypedKey
+                    ? 'bg-amber-500'
+                    : 'bg-blue-500'
                 }`}
               />
-              {isLiveKie ? 'Kie.ai Live' : 'Smart Demo'}
+              {isLiveKie
+                ? 'Kie.ai Live'
+                : hasTypedKey
+                ? 'Key ยังไม่ยืนยัน'
+                : 'Smart Demo'}
             </span>
             <button
               type="button"
@@ -576,14 +605,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 max-w-full flex-1 flex-col">
         {/* Calm 56px Topbar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3.5 backdrop-blur-md md:gap-3 md:px-7 print:hidden">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white md:hidden">
               <Layers className="h-3.5 w-3.5" strokeWidth={2} />
             </div>
-            <h1 className="whitespace-nowrap text-[14px] font-semibold tracking-tight text-slate-900 sm:text-[15px]">
+            <h1 className="truncate text-[14px] font-semibold tracking-tight text-slate-900 sm:text-[15px]">
               {activeNav.title}
             </h1>
             <HelpTip
@@ -714,7 +743,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Page Body */}
-        <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
+        <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
           {/* Non-Blocking On-Top Upgrade Banner when previewing Core 3,990 on On-Top routes */}
           {packageTier === 'core' && isOnTopPage ? (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/90 bg-blue-50/70 px-5 py-3.5 print:hidden">
@@ -780,13 +809,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         />
       ) : null}
 
-      {/* 1. 3-Step Persona Wizard Slide-Over Drawer */}
+      {/* 1. 3-Step Persona Wizard Slide-Over Drawer (with 20-Industry Preset Library) */}
       {openDrawer === 'persona' ? (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="ตั้งค่า Business Persona"
-          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
+          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
             <div className="flex items-center gap-2">
@@ -795,6 +824,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </h2>
               <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 tabular-nums">
                 {completenessPct}%
+              </span>
+              <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 sm:inline">
+                20 อุตสาหกรรมไทย
               </span>
             </div>
             <button
@@ -808,43 +840,130 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-5">
-            {/* Quick Presets + Clear */}
+            {/* 20-Industry Searchable Preset Library */}
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">
-                  เลือกชุดตัวอย่างเริ่มต้น
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <Building2 className="h-3.5 w-3.5 text-blue-600" strokeWidth={1.75} />
+                  เลือกกลุ่มธุรกิจสำเร็จรูป (20 อุตสาหกรรม)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearPersona();
-                    setPersonaSaved(false);
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition-colors hover:text-rose-600"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  ล้างข้อมูล
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {PERSONA_PRESETS.map((preset) => (
+                <div className="flex items-center gap-3">
                   <button
-                    key={preset.id}
                     type="button"
                     onClick={() => {
-                      applyPreset(preset.id);
+                      loadPresetDeals(activePreset.id);
                       setPersonaSaved(false);
                     }}
-                    className="rounded-xl border border-slate-200/90 bg-white px-2.5 py-2 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/50"
+                    className="text-[11px] font-medium text-blue-600 hover:underline"
                   >
-                    <p className="truncate text-xs font-semibold text-slate-800">
-                      {preset.label}
-                    </p>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {preset.subtitle}
-                    </p>
+                    รีเซ็ตดีลตัวอย่าง
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPersona();
+                      setPersonaSaved(false);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition-colors hover:text-rose-600"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    ล้างข้อมูล
+                  </button>
+                </div>
+              </div>
+
+              {/* Search & Sync Toggle */}
+              <div className="mb-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    type="search"
+                    value={presetQuery}
+                    onChange={(e) => setPresetQuery(e.target.value)}
+                    placeholder="ค้นหา เช่น คลินิก, โซลาร์, อสังหา, ประกัน, OEM..."
+                    className="h-8 w-full rounded-lg border border-slate-200 bg-white pr-2.5 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={syncDealsOnPreset}
+                    onChange={(e) => setSyncDealsOnPreset(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 accent-blue-600"
+                  />
+                  ซิงก์ดีลตัวอย่างด้วย
+                </label>
+              </div>
+
+              {/* Category Filter Pills */}
+              <div className="mb-2.5 flex flex-wrap gap-1">
+                {INDUSTRY_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setPresetCategory(cat.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                      presetCategory === cat.id
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {cat.label}
                   </button>
                 ))}
+              </div>
+
+              {/* Scrollable 2-Col Preset Grid */}
+              <div className="grid max-h-[212px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                {filteredPresets.map((preset) => {
+                  const isActive = activePreset.id === preset.id && persona.companyName.trim() !== '';
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        applyPreset(preset.id, syncDealsOnPreset);
+                        setPersonaSaved(false);
+                      }}
+                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                        isActive
+                          ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600/20'
+                          : 'border-slate-200/90 bg-white hover:border-blue-300 hover:bg-blue-50/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <p className="truncate text-xs font-semibold text-slate-900">
+                          <span className="mr-1 text-slate-400 tabular-nums">
+                            {preset.order}.
+                          </span>
+                          {preset.label}
+                        </p>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                        {preset.subtitle}
+                      </p>
+                      <p className="mt-1 truncate text-[10px] font-medium text-blue-700 tabular-nums">
+                        {preset.taxBadge}
+                      </p>
+                    </button>
+                  );
+                })}
+                {filteredPresets.length === 0 ? (
+                  <p className="col-span-2 py-4 text-center text-xs text-slate-400">
+                    ไม่พบกลุ่มธุรกิจที่ตรงกับคำค้นหา ลองพิมพ์คำสั้นลงหรือเลือก ทั้งหมด (20)
+                  </p>
+                ) : null}
+              </div>
+
+              {/* Active Industry Tax & Payment Hint */}
+              <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+                <span className="font-semibold text-slate-800">
+                  โหมดภาษีปัจจุบัน ({activePreset.taxBadge}):
+                </span>{' '}
+                {activePreset.taxNote}
               </div>
             </div>
 
@@ -1147,9 +1266,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() =>
-                        setKieSettings((prev) => ({ ...prev, tier: t.id }))
-                      }
+                      onClick={() => {
+                        setKieSettings((prev) => ({ ...prev, tier: t.id }));
+                        if (t.id === 'demo') setKieVerified(false);
+                      }}
                       className={`h-9 rounded-xl border text-xs font-medium transition-colors ${
                         kieSettings.tier === t.id
                           ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -1174,13 +1294,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     id="kie-api-key"
                     type={showApiKey ? 'text' : 'password'}
                     value={kieSettings.apiKey}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setKieVerified(false);
                       setKieSettings((prev) => ({
                         ...prev,
                         apiKey: e.target.value,
                         tier: e.target.value.trim() ? 'byok' : 'demo',
-                      }))
-                    }
+                      }));
+                    }}
                     placeholder="เช่น kie_live_xxxxxxxxxxxx (เว้นว่างเพื่อใช้ Demo)"
                     className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
                   />
@@ -1233,9 +1354,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     id="kie-base-url"
                     type="url"
                     value={kieSettings.baseUrl}
-                    onChange={(e) =>
-                      setKieSettings((prev) => ({ ...prev, baseUrl: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setKieVerified(false);
+                      setKieSettings((prev) => ({ ...prev, baseUrl: e.target.value }));
+                    }}
                     className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
                   />
                 </div>

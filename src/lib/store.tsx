@@ -8,11 +8,17 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { INITIAL_DEALS, PERSONA_PRESETS } from './mock-data';
+import { INITIAL_DEALS } from './mock-data';
+import {
+  INDUSTRY_PRESETS,
+  buildDealsFromPreset,
+  resolveActivePreset,
+} from './industryPresets';
 import type {
   BusinessPersona,
   Deal,
   DrawerType,
+  IndustryPreset,
   KieSettings,
   LeadTemp,
   PackageTier,
@@ -20,6 +26,7 @@ import type {
 } from './types';
 
 export const EMPTY_PERSONA: BusinessPersona = {
+  presetId: '',
   companyName: '',
   industry: '',
   productService: '',
@@ -41,6 +48,7 @@ const STORAGE_KEYS = {
   persona: 'crystal_sales_os_persona_v1',
   deals: 'crystal_sales_os_deals_v1',
   kie: 'crystal_sales_os_kie_v1',
+  kieVerified: 'crystal_sales_os_kie_verified_v1',
   tier: 'crystal_sales_os_package_tier_v1',
 } as const;
 
@@ -90,9 +98,11 @@ export interface UpsertDealInput extends Partial<Deal> {
 export interface SalesOSContextValue {
   hydrated: boolean;
   persona: BusinessPersona;
+  activePreset: IndustryPreset;
   setPersona: React.Dispatch<React.SetStateAction<BusinessPersona>>;
   updatePersonaField: (field: keyof BusinessPersona, value: string) => void;
-  applyPreset: (presetId: string) => void;
+  applyPreset: (presetId: string, syncSampleDeals?: boolean) => void;
+  loadPresetDeals: (presetId?: string) => void;
   clearPersona: () => void;
   completenessPct: number;
 
@@ -107,6 +117,8 @@ export interface SalesOSContextValue {
 
   kieSettings: KieSettings;
   setKieSettings: React.Dispatch<React.SetStateAction<KieSettings>>;
+  kieVerified: boolean;
+  setKieVerified: React.Dispatch<React.SetStateAction<boolean>>;
 
   openDrawer: DrawerType;
   setOpenDrawer: React.Dispatch<React.SetStateAction<DrawerType>>;
@@ -126,6 +138,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   );
   const [kieSettings, setKieSettings] =
     useState<KieSettings>(DEFAULT_KIE_SETTINGS);
+  const [kieVerified, setKieVerified] = useState<boolean>(false);
   const [openDrawer, setOpenDrawer] = useState<DrawerType>('none');
   const [packageTier, setPackageTier] = useState<PackageTier>('full');
 
@@ -150,6 +163,11 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       if (savedKie) {
         const parsedKie = JSON.parse(savedKie) as Partial<KieSettings>;
         setKieSettings({ ...DEFAULT_KIE_SETTINGS, ...parsedKie });
+      }
+
+      const savedKieVerified = window.localStorage.getItem(STORAGE_KEYS.kieVerified);
+      if (savedKieVerified === 'true') {
+        setKieVerified(true);
       }
 
       const savedTier = window.localStorage.getItem(STORAGE_KEYS.tier);
@@ -193,11 +211,25 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.kieVerified,
+        kieVerified ? 'true' : 'false'
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [hydrated, kieVerified]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
       window.localStorage.setItem(STORAGE_KEYS.tier, packageTier);
     } catch {
       // Ignore storage quota errors
     }
   }, [hydrated, packageTier]);
+
+  const activePreset = useMemo(() => resolveActivePreset(persona), [persona]);
 
   const updatePersonaField = useCallback(
     (field: keyof BusinessPersona, value: string) => {
@@ -206,73 +238,111 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const applyPreset = useCallback((presetId: string) => {
-    const found = PERSONA_PRESETS.find((p) => p.id === presetId);
-    if (found) {
-      setPersona({ ...found.persona });
+  const applyPreset = useCallback((presetId: string, syncSampleDeals = true) => {
+    const found = INDUSTRY_PRESETS.find((p) => p.id === presetId);
+    if (!found) return;
+    setPersona({ ...found.persona, presetId: found.id });
+    if (syncSampleDeals) {
+      const nextSeedDeals = buildDealsFromPreset(found);
+      setDeals((prev) => {
+        const customDeals = prev.filter(
+          (d) => !d.id.startsWith('deal-0') && !d.id.startsWith('preset-')
+        );
+        return [...customDeals, ...nextSeedDeals];
+      });
     }
   }, []);
+
+  const loadPresetDeals = useCallback(
+    (presetId?: string) => {
+      const target = presetId
+        ? INDUSTRY_PRESETS.find((p) => p.id === presetId) ?? activePreset
+        : activePreset;
+      const nextSeedDeals = buildDealsFromPreset(target);
+      setDeals((prev) => {
+        const customDeals = prev.filter(
+          (d) => !d.id.startsWith('deal-0') && !d.id.startsWith('preset-')
+        );
+        return [...customDeals, ...nextSeedDeals];
+      });
+    },
+    [activePreset]
+  );
 
   const clearPersona = useCallback(() => {
     setPersona({ ...EMPTY_PERSONA });
   }, []);
 
   const completenessPct = useMemo(() => {
-    const fields = Object.values(persona);
-    if (fields.length === 0) return 0;
+    const fields = [
+      persona.companyName,
+      persona.industry,
+      persona.productService,
+      persona.targetCustomer,
+      persona.priceRange,
+      persona.uniqueValue,
+      persona.commonObjections,
+      persona.salesTone,
+    ];
     const filled = fields.filter((val) => val.trim().length > 0).length;
     return Math.round((filled / fields.length) * 100);
   }, [persona]);
 
-  const upsertDeal = useCallback((input: UpsertDealInput): Deal => {
-    const today = todayIsoDate(0);
-    const nextDate = todayIsoDate(3);
+  const upsertDeal = useCallback(
+    (input: UpsertDealInput): Deal => {
+      const today = todayIsoDate(0);
+      const nextDate = todayIsoDate(3);
+      const brandLabel = persona.companyName.trim() || activePreset.persona.companyName;
 
-    const normalized: Deal = {
-      id: input.id ?? `deal-${Date.now()}`,
-      company: input.company.trim(),
-      contactName: input.contactName?.trim() || 'ผู้ติดต่อหลัก',
-      contactRole: input.contactRole?.trim() || 'Decision Maker',
-      phone: input.phone?.trim() || '-',
-      email: input.email?.trim() || '-',
-      temp: input.temp ?? 'warm',
-      stage: input.stage ?? 'discovery',
-      value: typeof input.value === 'number' && !Number.isNaN(input.value) ? input.value : 150000,
-      owner: input.owner?.trim() || 'นัท (AE)',
-      lastContactDate: input.lastContactDate ?? today,
-      nextFollowUpDate: input.nextFollowUpDate ?? nextDate,
-      isOverdue: input.isOverdue ?? false,
-      source: input.source?.trim() || 'Voice MoM',
-      painPoints: input.painPoints?.length
-        ? input.painPoints
-        : ['ต้องการลดงานเอกสารและเพิ่มความเร็วในการติดตามดีล'],
-      objection: input.objection?.trim() || 'ขอดูรายละเอียด ROI เพิ่มเติม',
-      preMeetingBrief:
-        input.preMeetingBrief?.trim() ||
-        'สรุปข้อมูลจากระบบอัตโนมัติ แนะนำเน้นประเด็นความคุ้มค่าและแผนเริ่มใช้งานจริง',
-      nextBestActions: input.nextBestActions ?? {
-        formal: `เรียน${input.contactName?.trim() || 'ผู้บริหาร'} ขอส่งสรุปการประชุมและข้อเสนอถัดไปเพื่อพิจารณาครับ`,
-        friendly: `สวัสดีครับ${input.contactName?.trim() || ''} ส่งสรุปการคุยวันนี้มาให้ตรวจสอบนะครับ`,
-        direct: `ขออนุญาตยืนยันนัด Follow-up รอบถัดไปในวันที่ ${input.nextFollowUpDate ?? nextDate} นะครับ`,
-      },
-      rebuttal:
-        input.rebuttal?.trim() ||
-        'สามารถเริ่มทดลองใช้งานแบบ Pilot เพื่อวัดผล ROI จริงก่อนขยายผลทั้งทีมได้ครับ',
-      notes: input.notes,
-    };
+      const normalized: Deal = {
+        id: input.id ?? `deal-${Date.now()}`,
+        company: input.company.trim(),
+        contactName: input.contactName?.trim() || 'ผู้ติดต่อหลัก',
+        contactRole: input.contactRole?.trim() || 'Decision Maker',
+        phone: input.phone?.trim() || '-',
+        email: input.email?.trim() || '-',
+        temp: input.temp ?? 'warm',
+        stage: input.stage ?? 'discovery',
+        value:
+          typeof input.value === 'number' && !Number.isNaN(input.value)
+            ? input.value
+            : activePreset.defaultDealValue,
+        owner: input.owner?.trim() || 'ทีมขาย',
+        lastContactDate: input.lastContactDate ?? today,
+        nextFollowUpDate: input.nextFollowUpDate ?? nextDate,
+        isOverdue: input.isOverdue ?? false,
+        source: input.source?.trim() || 'Voice MoM',
+        painPoints: input.painPoints?.length
+          ? input.painPoints
+          : [activePreset.coldEmail.hookPainFallback],
+        objection: input.objection?.trim() || activePreset.roleplay.sampleObjection,
+        preMeetingBrief:
+          input.preMeetingBrief?.trim() ||
+          `สรุปจากระบบ ${brandLabel} แนะนำเน้น ${activePreset.persona.uniqueValue}`,
+        nextBestActions: input.nextBestActions ?? {
+          formal: `เรียน${input.contactName?.trim() || 'ผู้บริหาร'} ขอส่งสรุปการประชุมและข้อเสนอของ ${brandLabel} เพื่อพิจารณาครับ`,
+          friendly: `สวัสดีครับ${input.contactName?.trim() || ''} ส่งสรุปการคุยวันนี้พร้อมรายละเอียดจาก ${brandLabel} มาให้ตรวจสอบนะครับ`,
+          direct: `ขออนุญาตยืนยันนัด Follow-up รอบถัดไปในวันที่ ${input.nextFollowUpDate ?? nextDate} นะครับ`,
+        },
+        rebuttal:
+          input.rebuttal?.trim() || activePreset.roleplay.quickReplies[0],
+        notes: input.notes,
+      };
 
-    setDeals((prev) => {
-      const idx = prev.findIndex((d) => d.id === normalized.id);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = { ...prev[idx], ...input, id: normalized.id };
-        return next;
-      }
-      return [normalized, ...prev];
-    });
+      setDeals((prev) => {
+        const idx = prev.findIndex((d) => d.id === normalized.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = { ...prev[idx], ...input, id: normalized.id };
+          return next;
+        }
+        return [normalized, ...prev];
+      });
 
-    return normalized;
-  }, []);
+      return normalized;
+    },
+    [activePreset, persona.companyName]
+  );
 
   const markDealContacted = useCallback((dealId: string) => {
     const today = todayIsoDate(0);
@@ -337,21 +407,21 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
           email: cols[4] || '-',
           temp,
           stage: 'new',
-          value: Number.isFinite(rawValue) && rawValue > 0 ? rawValue : 180000,
-          owner: cols[8] || 'นัท (AE)',
+          value: Number.isFinite(rawValue) && rawValue > 0 ? rawValue : activePreset.defaultDealValue,
+          owner: cols[8] || 'ทีมขาย',
           lastContactDate: todayIsoDate(0),
           nextFollowUpDate: todayIsoDate(2),
           isOverdue: false,
           source: cols[9] || 'CSV Import',
-          painPoints: ['นำเข้าจากไฟล์ CSV เพื่อรอคัดกรองและติดต่อกลับ'],
-          objection: 'รอการติดต่อเพื่อสำรวจความต้องการ',
-          preMeetingBrief: 'ดีลนำเข้าใหม่ แนะนำโทร Discovery ภายใน 24 ชั่วโมง',
+          painPoints: [activePreset.coldEmail.hookPainFallback],
+          objection: activePreset.roleplay.sampleObjection,
+          preMeetingBrief: `ดีลนำเข้าใหม่ (${activePreset.label}) แนะนำโทร Discovery ภายใน 24 ชั่วโมง`,
           nextBestActions: {
-            formal: `เรียนคุณ${cols[1] || 'ลูกค้า'} ขออนุญาตแนะนำโซลูชันที่ช่วยเพิ่มประสิทธิภาพทีมขายครับ`,
-            friendly: `สวัสดีครับคุณ${cols[1] || ''} ทักทายจากทีมงาน Crystal Sales OS ครับ`,
-            direct: `ขออนุญาตนัดคุยสั้นๆ 10 นาทีเพื่อประเมินความต้องการเบื้องต้นครับ`,
+            formal: `เรียนคุณ${cols[1] || 'ลูกค้า'} ขออนุญาตแนะนำ ${persona.productService.trim() || activePreset.persona.productService} จาก ${persona.companyName.trim() || activePreset.persona.companyName} ครับ`,
+            friendly: `สวัสดีครับคุณ${cols[1] || ''} ทักทายจากทีมงาน ${persona.companyName.trim() || activePreset.persona.companyName} ครับ`,
+            direct: activePreset.coldEmail.ctaLine,
           },
-          rebuttal: 'ขอนำเสนอ Demo สั้นๆ 10 นาทีเพื่อให้เห็นภาพการใช้งานจริงก่อนตัดสินใจครับ',
+          rebuttal: activePreset.roleplay.quickReplies[0],
         });
         added += 1;
       });
@@ -362,7 +432,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
 
       return { added, errors };
     },
-    []
+    [activePreset, persona.companyName, persona.productService]
   );
 
   const exportMktAudienceCsv = useCallback(
@@ -410,9 +480,11 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     () => ({
       hydrated,
       persona,
+      activePreset,
       setPersona,
       updatePersonaField,
       applyPreset,
+      loadPresetDeals,
       clearPersona,
       completenessPct,
       deals,
@@ -424,6 +496,8 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setRematchContext,
       kieSettings,
       setKieSettings,
+      kieVerified,
+      setKieVerified,
       openDrawer,
       setOpenDrawer,
       packageTier,
@@ -432,8 +506,10 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     [
       hydrated,
       persona,
+      activePreset,
       updatePersonaField,
       applyPreset,
+      loadPresetDeals,
       clearPersona,
       completenessPct,
       deals,
@@ -443,6 +519,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       exportMktAudienceCsv,
       rematchContext,
       kieSettings,
+      kieVerified,
       openDrawer,
       packageTier,
     ]

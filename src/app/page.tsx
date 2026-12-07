@@ -6,12 +6,14 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   BellRing,
+  Building2,
   Check,
   Download,
   FileSpreadsheet,
   Flame,
   Globe,
   Headphones,
+  SlidersHorizontal,
   TrendingUp,
   Wallet,
   X,
@@ -26,9 +28,10 @@ import {
   YAxis,
 } from 'recharts';
 import { HelpTip } from '@/components/HelpTip';
+import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
 import { MONTHLY_STATS, WEEKLY_STATS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
-import type { Deal, LeadTemp } from '@/lib/types';
+import type { BusinessPersona, Deal, IndustryPreset, LeadTemp } from '@/lib/types';
 import {
   STAGE_LABELS,
   TEMP_META,
@@ -37,48 +40,20 @@ import {
   formatThb,
 } from '@/lib/formatters';
 
-const LOSS_PILLARS = [
-  {
-    id: 'people',
-    label: 'ที่คน (Sales Skill)',
-    pct: 46,
-    diagnosis: 'รับมือข้อโต้แย้งช้า / ไม่ถามเจาะ Pain',
-    actionLabel: 'ส่งซ้อม Role-Play',
-    actionHref: '/roleplay',
-    barClass: 'bg-blue-600',
-  },
-  {
-    id: 'price',
-    label: 'ที่ราคา (Pricing / Terms)',
-    pct: 34,
-    diagnosis: 'ขอเครดิตเทอม 60 วัน / เทียบคู่แข่ง',
-    actionLabel: 'ชูหักภาษี 200% + ROI',
-    actionHref: '/crm',
-    barClass: 'bg-sky-500',
-  },
-  {
-    id: 'product',
-    label: 'ที่สินค้า (Product Fit)',
-    pct: 20,
-    diagnosis: 'อยากให้เชื่อมระบบเดิม / ขอดูตัวอย่างจริง',
-    actionLabel: 'ส่ง Case Study',
-    actionHref: '/team',
-    barClass: 'bg-slate-400',
-  },
-] as const;
+const PILLAR_BAR_COLORS: Record<'people' | 'price' | 'product', string> = {
+  people: 'bg-blue-600',
+  price: 'bg-sky-500',
+  product: 'bg-slate-400',
+};
 
-function buildWebsiteIntel(deal: Deal): string {
+function buildWebsiteIntel(
+  deal: Deal,
+  preset: IndustryPreset,
+  persona: BusinessPersona
+): string {
   const domain = deal.email.includes('@') ? deal.email.split('@')[1] : 'corporate-site.co.th';
-  if (deal.company.includes('คลินิก') || deal.company.includes('บิวตี้')) {
-    return `${domain} — กลุ่มคลินิกความงาม เน้นโฆษณา Facebook/LINE OA, ต้องการลดเคสหลุดช่วงค่ำ`;
-  }
-  if (deal.company.includes('ฟู้ดส์') || deal.company.includes('แพ็คเกจ') || deal.company.includes('ออโต้')) {
-    return `${domain} — ธุรกิจผลิต/OEM B2B เน้นรอบเครดิตเทอมและการรายงานบอร์ดรายสัปดาห์`;
-  }
-  if (deal.company.includes('โลจิสติกส์') || deal.company.includes('โซลาร์')) {
-    return `${domain} — องค์กร B2B ทีมขายภาคสนาม 15+ คน ต้องการ Real-time Pipeline และ MoM อัตโนมัติ`;
-  }
-  return `${domain} — ธุรกิจ SME กำลังขยายทีมขายและยกระดับการติดตามใบเสนอราคา`;
+  const focus = persona.industry.trim() || preset.label;
+  return `${domain} (${focus}) — ${preset.websiteIntelHint}`;
 }
 
 function escapeCsv(val: string | number): string {
@@ -90,7 +65,14 @@ function escapeCsv(val: string | number): string {
 }
 
 export default function DashboardPage() {
-  const { deals, exportMktAudienceCsv, setOpenDrawer } = useSalesOS();
+  const {
+    deals,
+    persona,
+    activePreset,
+    applyPreset,
+    exportMktAudienceCsv,
+    setOpenDrawer,
+  } = useSalesOS();
   const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
   const [selectedTemp, setSelectedTemp] = useState<LeadTemp | 'all'>('all');
   const [exportedLabel, setExportedLabel] = useState<string | null>(null);
@@ -184,11 +166,13 @@ export default function DashboardPage() {
     () =>
       deals.map((deal) => ({
         deal,
-        websiteIntel: buildWebsiteIntel(deal),
+        websiteIntel: buildWebsiteIntel(deal, activePreset, persona),
         meetingSummary: `${deal.preMeetingBrief} | ข้อโต้แย้ง: ${deal.objection}`,
       })),
-    [deals]
+    [deals, activePreset, persona]
   );
+
+  const lossPillars = activePreset.lossPillars;
 
   const handleExportMkt = () => {
     const csv = exportMktAudienceCsv(selectedTemp);
@@ -249,6 +233,66 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {/* Sleek Active Industry Persona Switcher Strip */}
+      <section
+        aria-label="โปรไฟล์ธุรกิจที่กำลังใช้งาน"
+        className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-5"
+      >
+        <div className="flex min-w-0 max-w-full flex-1 items-start gap-2.5 sm:items-center">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <Building2 className="h-4 w-4" strokeWidth={1.75} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-900">
+                {persona.companyName.trim() || activePreset.persona.companyName}
+              </span>
+              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                {activePreset.label}
+              </span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                {activePreset.taxBadge}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500">
+              {persona.productService.trim() || activePreset.persona.productService}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          <label htmlFor="dash-industry-select" className="sr-only">
+            สลับอุตสาหกรรม (20 ธุรกิจ)
+          </label>
+          <select
+            id="dash-industry-select"
+            value={activePreset.id}
+            onChange={(e) => applyPreset(e.target.value, true)}
+            className="h-9 w-full min-w-0 max-w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none sm:w-auto sm:max-w-[230px]"
+          >
+            {INDUSTRY_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.order}. {p.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setOpenDrawer('persona')}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+            ปรับ Persona เต็ม
+          </button>
+          <HelpTip
+            title="สลับ 20 อุตสาหกรรมไทย"
+            what="เลือกจำลองข้อมูลทั้งระบบให้ตรงกับธุรกิจจริงของคุณทั้ง 20 กลุ่ม (คลินิก, อสังหาฯ, โซลาร์, OEM, ประกัน ฯลฯ)"
+            when="ใช้เปลี่ยนบริบททันทีเมื่อเริ่มใช้งานหรือต้องการเดโมให้ทีม/ลูกค้าแต่ละสาย"
+            result="เปลี่ยนทั้งดีล CRM, ข้อโต้แย้ง, โครงสร้างใบเสนอราคา/ภาษี, สคริปต์ซ้อมขาย และข้อสอบสินค้าใน 1 คลิก"
+          />
+        </div>
+      </section>
+
       {/* Top 4 KPI Cards */}
       <section
         aria-label="ตัวชี้วัดหลัก"
@@ -352,7 +396,7 @@ export default function DashboardPage() {
       {/* Main Analytics Grid: BarChart (8 cols) + Funnel & MKT Export (4 cols) */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Recharts BarChart */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-8">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-8">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-slate-900">
@@ -409,7 +453,7 @@ export default function DashboardPage() {
             </span>
           </div>
 
-          <div className="h-[270px] w-full min-w-0">
+          <div className="h-[270px] w-full min-w-0 overflow-hidden">
             {mounted ? (
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <BarChart
@@ -481,7 +525,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Funnel Breakdown + Sale <-> MKT Export */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-4">
+        <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-4">
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -603,7 +647,7 @@ export default function DashboardPage() {
       {/* Stage 6 & Stage 7 Row: 3-Pillar Loss Root-Cause Diagnosis + Master Customer Brief Sheet */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Stage 6: 3-Pillar Loss Root-Cause Diagnosis */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
+        <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <h2 className="text-sm font-semibold text-slate-900">
@@ -620,7 +664,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="mt-5 divide-y divide-slate-100">
-            {LOSS_PILLARS.map((pillar) => (
+            {lossPillars.map((pillar) => (
               <div key={pillar.id} className="py-3.5 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -645,7 +689,7 @@ export default function DashboardPage() {
 
                 <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                   <div
-                    className={`h-full rounded-full ${pillar.barClass}`}
+                    className={`h-full rounded-full ${PILLAR_BAR_COLORS[pillar.id]}`}
                     style={{ width: `${pillar.pct}%` }}
                   />
                 </div>
@@ -659,7 +703,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Stage 7: Master Account Brief + Website Intel -> Sheet Export */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-5">
+        <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-5">
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -717,7 +761,7 @@ export default function DashboardPage() {
       </section>
 
       {/* Priority Follow-Up Snapshot */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-slate-900">

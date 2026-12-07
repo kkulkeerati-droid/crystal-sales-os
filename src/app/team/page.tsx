@@ -31,13 +31,15 @@ import {
   YAxis,
 } from 'recharts';
 import { HelpTip } from '@/components/HelpTip';
-import {
-  LIVE_CALL_FEED,
-  OBJECTION_HEATMAP,
-  TEAM_REPS,
-} from '@/lib/mock-data';
+import { buildCallFeedFromPreset } from '@/lib/industryPresets';
+import { TEAM_REPS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
-import type { BusinessPersona, CallFeedItem, TeamRep } from '@/lib/types';
+import type {
+  BusinessPersona,
+  CallFeedItem,
+  IndustryPreset,
+  TeamRep,
+} from '@/lib/types';
 import {
   TEMP_META,
   formatCompactThb,
@@ -67,25 +69,20 @@ interface RepCoachingPlan {
 
 function buildDynamicTraining(
   persona: BusinessPersona,
-  extraSpec: string
+  extraSpec: string,
+  preset: IndustryPreset
 ): { pillars: TrainingPillar[]; questions: QuizQuestion[]; sourceLabel: string } {
-  const brand = persona.companyName.trim() || 'Crystal Sales OS';
-  const product =
-    persona.productService.trim() ||
-    'แพลตฟอร์ม AI Sales Ops & Smart CRM พร้อมระบบ Voice-to-MoM 15 วินาที';
-  const icp =
-    persona.targetCustomer.trim() ||
-    'ผู้บริหารทีมขาย (VP Sales / MD) ในองค์กรที่มีเซลส์ 10–100 คน';
-  const price = persona.priceRange.trim() || '180,000 – 650,000 บาท/ปี';
-  const uvp =
-    persona.uniqueValue.trim() ||
-    'บันทึก MoM จากเสียงใน 15 วินาที พร้อมทีม CS โอนข้อมูล Excel ฟรีใน 48 ชม. และ Onboarding 14 วัน';
+  const brand = persona.companyName.trim() || preset.persona.companyName;
+  const product = persona.productService.trim() || preset.persona.productService;
+  const icp = persona.targetCustomer.trim() || preset.persona.targetCustomer;
+  const price = persona.priceRange.trim() || preset.persona.priceRange;
+  const uvp = persona.uniqueValue.trim() || preset.persona.uniqueValue;
   const objections =
-    persona.commonObjections.trim() ||
-    'กลัวทีมหน้างานไม่ยอมใช้, ราคาสูงกว่างบตั้งต้น, ขอเครดิตเทอม 60 วัน';
+    persona.commonObjections.trim() || preset.persona.commonObjections;
   const specNote = extraSpec.trim();
 
-  const primaryObjection = objections.split(',')[0]?.trim() || objections;
+  const primaryObjection =
+    objections.split(',')[0]?.trim() || preset.roleplay.sampleObjection;
 
   const pillars: TrainingPillar[] = [
     {
@@ -100,125 +97,107 @@ function buildDynamicTraining(
     },
     {
       id: 'p3',
-      title: '3. ช่วงราคา & กรอบความคุ้มค่า (ROI)',
-      summary: `ช่วงราคา ${price} — เน้นเทียบความคุ้มค่าต่อเคสที่ปิดเพิ่มหรือเวลาที่ประหยัดได้ พร้อมชูเงื่อนไขหักภาษี 200% ตามสิทธิ์องค์กร`,
+      title: `3. ช่วงราคา & เงื่อนไขภาษี (${preset.taxBadge})`,
+      summary: `ช่วงงบ ${price} — ${preset.coldEmail.roiMetricText} | ชำระเงิน: ${preset.paymentTerms}`,
     },
     {
       id: 'p4',
       title: '4. ข้อโต้แย้งหลักที่ทีมต้องรับมือให้ได้',
-      summary: `ประเด็นที่พบบ่อย: ${objections} — ใช้โครงสร้าง รับฟังก่อน + อ้างอิง Case Study + ปิดนัดทดลองใช้`,
+      summary: `ประเด็นที่พบบ่อย: ${objections} — ใช้หลัก รับฟังก่อน + อ้างอิง ${preset.productSuggestion.caseStudyTitle} + ปิดนัดขั้นตอนถัดไป`,
     },
   ];
 
   const questions: QuizQuestion[] = [
     {
       id: 'q1',
-      question: `เมื่อลูกค้ากลุ่ม "${icp}" ตั้งข้อกังวลว่า "${primaryObjection}" เซลส์ของ ${brand} ควรชูจุดขายใดเป็นอันดับแรก?`,
+      question: `เมื่อลูกค้ากลุ่ม "${icp}" ตั้งข้อกังวลว่า "${primaryObjection}" ทีมของ ${brand} ควรชูจุดขายใดเป็นอันดับแรก?`,
       options: [
-        'ลดราคาทันที 15–20% เพื่อปิดการขายในวันนั้นเลย',
-        `ชูจุดขายหลัก "${uvp}" พร้อมตัวอย่างผลลัพธ์จริงจากกลุ่มลูกค้าใกล้เคียง`,
-        'ขอส่งโบรชัวร์ให้ลูกค้าไปอ่านเองแล้วค่อยติดตามเดือนหน้า',
+        'ลดราคาทันที 15–20% เพื่อปิดการขายในวันนั้นเลยโดยไม่อธิบายความคุ้มค่า',
+        `ชูจุดขายหลัก "${uvp}" พร้อมอ้างอิง ${preset.productSuggestion.caseStudyTitle}`,
+        'ส่งแคตตาล็อกราคาให้ลูกค้าไปอ่านเองทั้งหมดแล้วรอเดือนหน้าค่อยทักซ้ำ',
       ],
       correctIndex: 1,
-      customerReadyAnswer: `คำตอบมาตรฐานสำหรับลูกค้า (${brand}): "เข้าใจความกังวลเรื่อง ${primaryObjection} ครับ เราจึงออกแบบ ${product} โดยมีจุดเด่นคือ ${uvp} เพื่อให้ทีมคุณเห็นผลลัพธ์จริงตั้งแต่สัปดาห์แรกครับ"`,
+      customerReadyAnswer: `คำตอบมาตรฐานสำหรับลูกค้า (${brand}): "เข้าใจความกังวลเรื่อง ${primaryObjection} ครับ/ค่ะ เราจึงออกแบบ ${product} โดยมีจุดเด่นคือ ${uvp} (${preset.productSuggestion.caseStudyOutcome})"`,
     },
     {
       id: 'q2',
-      question: `หากฝ่ายจัดซื้อหรือผู้บริหารสอบถามเรื่องงบประมาณในช่วงราคา "${price}" แนวทางนำเสนอ ROI ที่ดีที่สุดคือข้อใด?`,
+      question: `หากลูกค้าหรือฝ่ายจัดซื้อสอบถามเรื่องงบประมาณในช่วง "${price}" (${preset.taxBadge}) แนวทางนำเสนอความคุ้มค่าที่ดีที่สุดคือข้อใด?`,
       options: [
-        'แจ้งราคาเต็มอย่างเดียวโดยไม่ต้องเทียบกับความเสียหายที่ลูกค้ากำลังเสียอยู่',
-        'เทียบต้นทุนเฉลี่ยต่อเดือนกับมูลค่าดีล/เคสที่กู้คืนได้ พร้อมเสนอทางเลือกเงื่อนไขชำระเงินหรือ Onboarding แทนการลดราคาตรงๆ',
-        'แนะนำให้ลูกค้าไปใช้แพ็กเกจฟรีของคู่แข่งก่อน',
+        'แจ้งราคาเต็มอย่างเดียวโดยไม่เทียบผลลัพธ์และเงื่อนไขการชำระเงิน',
+        `อธิบายผลลัพธ์ (${preset.coldEmail.roiMetricText}) ควบคู่กับเงื่อนไขที่ยืดหยุ่น: ${preset.paymentTerms}`,
+        'แนะนำให้ลูกค้าไปลองใช้ของราคาถูกสุดในตลาดก่อนแล้วค่อยกลับมา',
       ],
       correctIndex: 1,
-      customerReadyAnswer: `คำตอบมาตรฐานสำหรับลูกค้า: "เมื่อเทียบช่วงงบ ${price} กับมูลค่าโอกาสที่ตกหล่นในแต่ละเดือน ปิดเพิ่มเพียง 1–2 เคสก็คืนทุนทั้งสัญญาแล้วครับ และเรายินดีจัดแผน Onboarding ให้ทีมเริ่มใช้งานได้ทันที"`,
+      customerReadyAnswer: `คำตอบมาตรฐานสำหรับลูกค้า: "เมื่อเทียบงบ ${price} กับผลลัพธ์ (${preset.coldEmail.roiMetricText}) พร้อมเงื่อนไข ${preset.taxBadge} (${preset.paymentTerms}) ทำให้คุ้มค่าและบริหารงบง่ายกว่ามากครับ/ค่ะ"`,
     },
     {
       id: 'q3',
       question: specNote
-        ? `จากข้อมูลสินค้า/สเปกเพิ่มเติมที่อัปเดต ("${specNote.slice(0, 60)}${specNote.length > 60 ? '...' : ''}") ขั้นตอนปิดการสนทนารอบแรกที่ดีที่สุดคือข้อใด?`
-        : `หลังจากอธิบายจุดเด่นของ ${product} ครบถ้วนแล้ว เซลส์ควรปิดจบรอบ First Meeting อย่างไรเพื่อไม่ให้ดีลเงียบหาย?`,
+        ? `จากข้อมูลสินค้า/สเปกเพิ่มเติมที่อัปเดต ("${specNote.slice(0, 60)}${specNote.length > 60 ? '...' : ''}") ขั้นตอนปิดการสนทนารอบแรกที่ดีที่สุดสำหรับ ${preset.label} คือข้อใด?`
+        : `หลังจากอธิบายจุดเด่นของ ${product} ครบถ้วนแล้ว ขั้นตอนปิดการสนทนาที่ดีที่สุดสำหรับ ${preset.label} คือข้อใด?`,
       options: [
-        'สรุป Pain Point หลักของลูกค้า ยืนยันวัน-เวลานัด Proposal / Demo 15 นาที และส่งปฏิทิน .ics ทันที',
-        'รอให้ลูกค้าทัก LINE กลับมาเองเมื่อพร้อมซื้อ',
-        'ส่งลิงก์เว็บไซต์หน้าแรกให้ลูกค้าศึกษาต่อเองทั้งหมด',
+        preset.team.quizIdealCloseOption,
+        'รอให้ลูกค้าทักแชทกลับมาเองเมื่อพร้อมตัดสินใจซื้อ',
+        'ส่งลิงก์หน้าเว็บไซต์รวมเพื่อให้ลูกค้าไปเปรียบเทียบเองทั้งหมด',
       ],
       correctIndex: 0,
-      customerReadyAnswer:
-        'แนวทางมาตรฐาน: "ทวน Pain หลัก 2 ข้อที่ลูกค้ายอมรับ จากนั้นล็อกวัน-เวลานัด Proposal 15 นาทีพร้อมส่ง .ics และบันทึก MoM ลง CRM ทันทีหลังวางสาย"',
+      customerReadyAnswer: preset.team.quizCustomerReadyClose,
     },
   ];
 
   const hasPersona = Boolean(persona.companyName.trim() || persona.productService.trim());
   const sourceLabel = specNote
     ? hasPersona
-      ? `Persona (${brand}) + สเปกเพิ่มเติม`
-      : 'ข้อมูลระบบ + สเปกเพิ่มเติม'
+      ? `${preset.label} (${brand}) + สเปกเพิ่มเติม`
+      : `${preset.label} + สเปกเพิ่มเติม`
     : hasPersona
-    ? `Persona ปัจจุบัน (${brand})`
-    : 'ข้อมูลมาตรฐาน Crystal Sales OS';
+    ? `${preset.label} (${brand})`
+    : `มาตรฐาน ${preset.label}`;
 
   return { pillars, questions, sourceLabel };
 }
 
-function getRepCoachingPlan(rep: TeamRep): RepCoachingPlan {
-  if (rep.id === 'rep-nat') {
+function getRepCoachingPlan(rep: TeamRep, preset: IndustryPreset): RepCoachingPlan {
+  const topDeal = preset.sampleDeals[0]?.company ?? 'ลูกค้ารายใหญ่ของทีม';
+  const topObj = rep.recentObjection;
+
+  if (rep.status === 'PASS') {
     return {
-      day30: 'วางมาตรฐาน Demo Script และอัดคลิป Leader Benchmark ต้นแบบให้ทีม SDR/AE',
-      day60: 'รักษา Win Rate ≥35% โดยคุมส่วนลดเฉลี่ยไม่เกิน 5% ด้วยชุด ROI One-Pager',
-      day90: 'ขยายฐานดีล Enterprise มูลค่า 500K+ และเป็น Peer Coach ให้สมาชิกใหม่ 2 คน',
+      day30: `จัดทำสคริปต์และอัดคลิป Leader Benchmark ต้นแบบสำหรับกลุ่ม ${preset.label}`,
+      day60: `รักษา Win Rate ≥35% ด้วยการคุมส่วนลดไม่เกิน 5% และใช้ ${preset.taxBadge} ปิดดีล`,
+      day90: `ดูแลดีลขนาดใหญ่ระดับ ${preset.productSuggestion.enterpriseName} และเป็น Peer Coach ให้ทีม`,
       managerChecklist: [
         `ชื่นชมจุดแข็ง: ${rep.topStrength}`,
-        `ทบทวนเคสเจรจาต่อรองล่าสุด: "${rep.recentObjection}"`,
+        `ทบทวนเคสเจรจาต่อรองล่าสุด (${topDeal}): "${topObj}"`,
         'มอบหมายบันทึกวิดีโอต้นแบบหัวหน้า (Leader Benchmark) 1 คลิปสัปดาห์นี้',
       ],
     };
   }
-  if (rep.id === 'rep-praew') {
-    return {
-      day30: 'ซ้อมบทตอบข้อโต้แย้งเรื่องราคาด้วย ROI ต่อเคสใน Role-Play ให้ผ่าน ≥80 ติดต่อกัน 3 รอบ',
-      day60: 'ยกระดับ Win Rate กลุ่มคลินิกจาก 28% เป็น 33% ด้วยการล็อกนัด Proposal ในสายแรก',
-      day90: 'ปิดดีล Multi-Branch เฉลี่ย ≥350K และผ่านเกณฑ์ Top Closer ระดับ 85+ คะแนน',
-      managerChecklist: [
-        'ฟังย้อนหลังสายออราเคิล คลินิก ช่วงตอบคำถามราคาแพ็กเกจรายปี',
-        `ซ้อมสด 5 นาทีหัวข้อ: "${rep.recentObjection}"`,
-        'ตั้งเป้าส่งตาราง ROI ต่อเคสให้ลูกค้า Warm ครบ 3 รายภายในวันศุกร์',
-      ],
-    };
-  }
-  if (rep.id === 'rep-boss') {
-    return {
-      day30: 'ฝึกเจรจาฝ่ายจัดซื้อ (Procurement) ด้วย Value Add + เครดิตเทอม 45 วันแทนการลดราคา 15%',
-      day60: 'ลดระยะเวลาปิด PO ลง 20% และดันคะแนน Scorecard จาก 68 ขึ้นแตะ 80+ (PASS)',
-      day90: 'ปิดดีล B2B/OEM รายใหญ่ ≥650K สม่ำเสมอเดือนละ 2 ดีลโดยไม่เสีย Margin',
-      managerChecklist: [
-        'ตรวจข้อตกลงดีล ไทยฟู้ดส์ พาร์ทเนอร์ ก่อนเข้าพบรอบจัดซื้อ',
-        `ฝึกตอบโต้หัวข้อ: "${rep.recentObjection}" ในโหมดจัดซื้อ`,
-        'เตรียม Executive One-Pager สรุป ROI 1 หน้าสำหรับส่งเข้าบอร์ดลูกค้า',
-      ],
-    };
-  }
   return {
-    day30: 'ซ้อมโหมด Cold Call 15 วิ และ Leader Benchmark วันละ 2 รอบเพื่อแก้ปัญหาลูกค้าตัดบทเร็ว',
-    day60: 'เพิ่มอัตราเปลี่ยน Cold Call เป็น First Meeting จาก 15% เป็น 24% พร้อมบันทึก MoM ครบทุกสาย',
-    day90: 'ขยับคะแนนทีมจาก 61 สู่ ≥80 PASS พร้อมเลื่อนรับผิดชอบดีล SME ระดับ 250K+',
+    day30: `ซ้อมรับมือข้อโต้แย้ง "${topObj}" ใน Role-Play Studio ให้ผ่าน ≥80 ติดต่อกัน 3 รอบ`,
+    day60: `ยกระดับ Win Rate ด้วยการปิดขั้นตอนถัดไป (${preset.roleplay.checkpoints[3]?.label ?? 'Next Step'}) ตั้งแต่รอบแรก`,
+    day90: `ขยับคะแนนทีมจาก ${rep.score} สู่ ≥80 PASS และปิดดีลระดับ ${preset.productSuggestion.recommendedName} สม่ำเสมอ`,
     managerChecklist: [
-      'ตรวจประโยคเปิดสาย 15 วินาทีแรกจากฟีด Cloud PBX ล่าสุด',
-      `ซ้อมรับมือข้อโต้แย้ง: "${rep.recentObjection}" ให้จบด้วยคำถามปลายเปิด`,
-      'ตั้งเป้าทำ Product Training Quiz ให้ผ่าน 100% ก่อนเริ่มโทรรอบสัปดาห์หน้า',
+      `ฟังย้อนหลังสายดีล ${topDeal} ช่วงตอบข้อโต้แย้งราคา/เงื่อนไข`,
+      `ซ้อมสด 5 นาทีหัวข้อ: "${topObj}"`,
+      `ตั้งเป้าทำ Product Quiz (${preset.label}) ให้ได้ 100% ก่อนพบลูกค้าสัปดาห์หน้า`,
     ],
   };
 }
 
+const COACHING_CHECKS_STORAGE_KEY = 'crystal_sales_os_coaching_checks_v1';
+
 export default function TeamCommandPage() {
   const router = useRouter();
-  const { persona, setRematchContext, setOpenDrawer } = useSalesOS();
+  const { persona, activePreset, setRematchContext, setOpenDrawer } =
+    useSalesOS();
 
   const [activeTab, setActiveTab] = useState<'command' | 'quiz'>('command');
   const [mounted, setMounted] = useState(false);
   const [coachingRep, setCoachingRep] = useState<TeamRep | null>(null);
   const [selectedCall, setSelectedCall] = useState<CallFeedItem | null>(null);
   const [checkedPoints, setCheckedPoints] = useState<Record<string, boolean>>({});
+  const [checksHydrated, setChecksHydrated] = useState(false);
 
   // Dynamic Product Training Quiz state
   const [extraSpec, setExtraSpec] = useState('');
@@ -229,7 +208,32 @@ export default function TeamCommandPage() {
 
   useEffect(() => {
     setMounted(true);
+    try {
+      const saved = window.localStorage.getItem(COACHING_CHECKS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Record<string, boolean>;
+        if (parsed && typeof parsed === 'object') {
+          setCheckedPoints(parsed);
+        }
+      }
+    } catch {
+      // Ignore malformed storage entry
+    } finally {
+      setChecksHydrated(true);
+    }
   }, []);
+
+  useEffect(() => {
+    if (!checksHydrated) return;
+    try {
+      window.localStorage.setItem(
+        COACHING_CHECKS_STORAGE_KEY,
+        JSON.stringify(checkedPoints)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [checksHydrated, checkedPoints]);
 
   useEffect(() => {
     if (!coachingRep && !selectedCall) return;
@@ -243,32 +247,47 @@ export default function TeamCommandPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [coachingRep, selectedCall]);
 
+  const callFeed = useMemo(
+    () => buildCallFeedFromPreset(activePreset),
+    [activePreset]
+  );
+
+  const dynamicReps = useMemo<TeamRep[]>(() => {
+    const heat = activePreset.team.objectionHeatmap;
+    const baseVal = activePreset.defaultDealValue;
+    return TEAM_REPS.map((rep, idx) => {
+      const seed = activePreset.sampleDeals[idx];
+      return {
+        ...rep,
+        role: seed?.owner.match(/\(([^)]+)\)/)?.[1] ?? activePreset.label.slice(0, 14),
+        avgDealValue: seed?.value ?? baseVal,
+        recentObjection: heat[idx]?.category ?? rep.recentObjection,
+      };
+    });
+  }, [activePreset]);
+
   const teamSummary = useMemo(() => {
     const avgScore = Math.round(
-      TEAM_REPS.reduce((sum, rep) => sum + rep.score, 0) / TEAM_REPS.length
+      dynamicReps.reduce((sum, rep) => sum + rep.score, 0) / dynamicReps.length
     );
-    const passCount = TEAM_REPS.filter((r) => r.status === 'PASS').length;
-    const totalCalls = TEAM_REPS.reduce((sum, rep) => sum + rep.callsCount, 0);
+    const passCount = dynamicReps.filter((r) => r.status === 'PASS').length;
+    const totalCalls = dynamicReps.reduce((sum, rep) => sum + rep.callsCount, 0);
     return { avgScore, passCount, totalCalls };
-  }, []);
+  }, [dynamicReps]);
 
   const heatmapData = useMemo(() => {
-    const shortLabels: Record<string, string> = {
-      'obj-price': 'ราคาสูง / ขอส่วนลด',
-      'obj-adoption': 'กลัวทีมไม่ยอมใช้',
-      'obj-timing': 'รอของบไตรมาสหน้า',
-      'obj-existing': 'ใช้ LINE / Excel เดิม',
-      'obj-authority': 'รอถามบอร์ด / จัดซื้อ',
-    };
-    return OBJECTION_HEATMAP.map((item) => ({
+    return activePreset.team.objectionHeatmap.map((item) => ({
       ...item,
-      shortLabel: shortLabels[item.id] ?? item.category,
+      shortLabel:
+        item.category.length > 23
+          ? `${item.category.slice(0, 22)}...`
+          : item.category,
     }));
-  }, []);
+  }, [activePreset]);
 
   const trainingContent = useMemo(
-    () => buildDynamicTraining(persona, appliedSpec),
-    [persona, appliedSpec]
+    () => buildDynamicTraining(persona, appliedSpec, activePreset),
+    [persona, appliedSpec, activePreset]
   );
 
   const quizScore = useMemo(() => {
@@ -280,8 +299,8 @@ export default function TeamCommandPage() {
   }, [answers, trainingContent.questions]);
 
   const repPlan = useMemo(
-    () => (coachingRep ? getRepCoachingPlan(coachingRep) : null),
-    [coachingRep]
+    () => (coachingRep ? getRepCoachingPlan(coachingRep, activePreset) : null),
+    [coachingRep, activePreset]
   );
 
   const handleGenerateTraining = () => {
@@ -326,8 +345,8 @@ export default function TeamCommandPage() {
   return (
     <div className="space-y-6">
       {/* Clean 2-Tab Switcher: Team Command & 1-on-1 Coaching vs Product Training Quiz */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-slate-200/80 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <button
             type="button"
             onClick={() => setActiveTab('command')}
@@ -387,10 +406,10 @@ export default function TeamCommandPage() {
                 <SlidersHorizontal className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
               </div>
               <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {teamSummary.passCount} / {TEAM_REPS.length} คน
+                {teamSummary.passCount} / {dynamicReps.length} คน
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                ต้องซ้อมเพิ่ม {TEAM_REPS.length - teamSummary.passCount} คน
+                ต้องซ้อมเพิ่ม {dynamicReps.length - teamSummary.passCount} คน
               </p>
             </div>
 
@@ -405,7 +424,7 @@ export default function TeamCommandPage() {
                 {teamSummary.totalCalls} สาย
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                บันทึกอัตโนมัติพร้อม MoM ล่าสุด {LIVE_CALL_FEED.length} สาย
+                บันทึกอัตโนมัติพร้อม MoM ล่าสุด {callFeed.length} สาย ({activePreset.label})
               </p>
             </div>
           </section>
@@ -413,7 +432,7 @@ export default function TeamCommandPage() {
           {/* Main Grid: Team Leaderboard (7 cols) + Recharts Horizontal BarChart Heatmap (5 cols) */}
           <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Team Leaderboard */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
               <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-semibold text-slate-900">
@@ -430,7 +449,7 @@ export default function TeamCommandPage() {
               </div>
 
               <div className="divide-y divide-slate-100">
-                {TEAM_REPS.map((rep) => {
+                {dynamicReps.map((rep) => {
                   const isPass = rep.status === 'PASS';
                   return (
                     <div
@@ -489,7 +508,7 @@ export default function TeamCommandPage() {
             </div>
 
             {/* Win/Loss Objection Heatmap (Real Recharts Horizontal BarChart) */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-5">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-5">
               <div className="mb-4 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-semibold text-slate-900">
@@ -505,7 +524,7 @@ export default function TeamCommandPage() {
                 <span className="text-xs text-slate-400 tabular-nums">รวม 100%</span>
               </div>
 
-              <div className="h-[250px] w-full min-w-0">
+              <div className="h-[250px] w-full min-w-0 overflow-hidden">
                 {mounted ? (
                   <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <BarChart
@@ -603,7 +622,7 @@ export default function TeamCommandPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
-                  {LIVE_CALL_FEED.map((call) => {
+                  {callFeed.map((call) => {
                     const tempInfo = TEMP_META[call.temp];
                     return (
                       <tr
@@ -707,19 +726,19 @@ export default function TeamCommandPage() {
               <div>
                 <p className="text-[11px] text-slate-400">สินค้า / บริการหลัก</p>
                 <p className="mt-0.5 font-medium text-slate-800">
-                  {persona.productService.trim() || 'AI Sales Ops & Smart CRM (ค่าเริ่มต้น)'}
+                  {persona.productService.trim() || activePreset.persona.productService}
                 </p>
               </div>
               <div>
                 <p className="text-[11px] text-slate-400">ช่วงราคา</p>
                 <p className="mt-0.5 font-medium text-slate-800 tabular-nums">
-                  {persona.priceRange.trim() || '180,000 – 650,000 บาท/ปี'}
+                  {persona.priceRange.trim() || activePreset.persona.priceRange}
                 </p>
               </div>
               <div>
                 <p className="text-[11px] text-slate-400">จุดขายหลัก (USP)</p>
                 <p className="mt-0.5 truncate font-medium text-slate-800">
-                  {persona.uniqueValue.trim() || 'Voice-to-MoM 15 วิ + โอน Excel 48 ชม.'}
+                  {persona.uniqueValue.trim() || activePreset.persona.uniqueValue}
                 </p>
               </div>
             </div>

@@ -8,6 +8,9 @@ const nextConfig: NextConfig = isStaticExport
       basePath: "/ai-sales-copilot",
       trailingSlash: true,
       images: { unoptimized: true },
+      env: {
+        NEXT_PUBLIC_STATIC_EXPORT: "1",
+      },
     }
   : {};
 

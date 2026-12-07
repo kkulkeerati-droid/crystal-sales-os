@@ -1,3 +1,4 @@
+import { INDUSTRY_PRESETS } from './industryPresets';
 import type {
   BuyerPersona,
   CallFeedItem,
@@ -441,53 +442,12 @@ export const LIVE_CALL_FEED: CallFeedItem[] = [
   },
 ];
 
-export const PERSONA_PRESETS: PersonaPreset[] = [
-  {
-    id: 'b2b-saas',
-    label: 'B2B SaaS',
-    subtitle: 'ซอฟต์แวร์องค์กร & CRM',
-    persona: {
-      companyName: 'Crystal Cloud Tech Co., Ltd.',
-      industry: 'B2B SaaS / Enterprise Software',
-      productService: 'แพลตฟอร์มบริหารทีมขาย AI Sales Ops & Smart CRM',
-      targetCustomer: 'ผู้บริหารทีมขาย (VP Sales / MD) ในองค์กรที่มีเซลส์ 10–100 คน',
-      priceRange: '180,000 – 650,000 บาท/ปี',
-      uniqueValue: 'บันทึกการประชุม MoM จากเสียงใน 15 วินาที พร้อม AI โค้ชทีมขายภาษาไทย',
-      commonObjections: 'กลัวทีมไม่ยอมใช้, ราคาสูงกว่า Spreadsheet, ต้องขออนุมัติจัดซื้อ',
-      salesTone: 'มืออาชีพ กระชับ อิงตัวเลข ROI และ Case Study จริง',
-    },
-  },
-  {
-    id: 'beauty-clinic',
-    label: 'คลินิกความงาม',
-    subtitle: 'Aesthetic & Wellness',
-    persona: {
-      companyName: 'Lumina Aesthetic & Wellness',
-      industry: 'คลินิกความงามและเวชศาสตร์ชะลอวัย',
-      productService: 'โปรแกรมยกกระชับพรีเมียมและระบบดูแลลูกค้า VIP ต่อเนื่อง',
-      targetCustomer: 'เจ้าของคลินิก / แพทย์ผู้บริหาร / ผู้จัดการสาขาที่มีฐานลูกค้า 1,000+ ราย',
-      priceRange: '120,000 – 380,000 บาท/ปี',
-      uniqueValue: 'ลดเคสหลุดช่วงนอกเวลาทำการ และแจ้งเตือนนัด Re-visit อัตโนมัติ',
-      commonObjections: 'แอดมินไม่ถนัดระบบใหม่, กังวลเรื่อง ROI ต่อเคส',
-      salesTone: 'อบอุ่น ใส่ใจบริการ เน้นความคุ้มค่าต่อ Ticket ลูกค้า',
-    },
-  },
-  {
-    id: 'oem-factory',
-    label: 'โรงงาน OEM',
-    subtitle: 'การผลิต & ซัพพลายเชน',
-    persona: {
-      companyName: 'Siam Precision OEM Manufacturing',
-      industry: 'โรงงานรับจ้างผลิต OEM / บรรจุภัณฑ์และชิ้นส่วน',
-      productService: 'บริการรับผลิตครบวงจร R&D ถึงส่งมอบ B2B พร้อมระบบติดตามออเดอร์',
-      targetCustomer: 'เจ้าของแบรนด์, ฝ่ายจัดซื้อ และ Operations Director',
-      priceRange: '300,000 – 2,500,000 บาท/สัญญา',
-      uniqueValue: 'ควบคุม Lead Time แม่นยำ มาตรฐาน ISO พร้อมรายงานความคืบหน้า Real-time',
-      commonObjections: 'ขอเครดิตเทอม 60–90 วัน, เทียบราคาต่อหน่วยกับเจ้าเดิม',
-      salesTone: 'น่าเชื่อถือ ตรงไปตรงมา เน้นมาตรฐานคุณภาพและการส่งมอบตรงเวลา',
-    },
-  },
-];
+export const PERSONA_PRESETS: PersonaPreset[] = INDUSTRY_PRESETS.map((preset) => ({
+  id: preset.id,
+  label: preset.label,
+  subtitle: preset.subtitle,
+  persona: preset.persona,
+}));
 
 export const BUYER_PERSONAS: BuyerPersona[] = [
   {

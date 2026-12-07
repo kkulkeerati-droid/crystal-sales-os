@@ -19,10 +19,17 @@ import {
   Workflow,
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
+import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
 import { useSalesOS } from '@/lib/store';
 import { downloadTextFile, formatThb } from '@/lib/formatters';
 
-type RolePresetId = 'b2b_sales' | 'sme_owner' | 'hr_admin' | 'marketing_agency' | 'factory_wholesale';
+type RolePresetId =
+  | 'persona_sync'
+  | 'b2b_sales'
+  | 'sme_owner'
+  | 'hr_admin'
+  | 'marketing_agency'
+  | 'factory_wholesale';
 
 interface RoleConfig {
   id: RolePresetId;
@@ -187,24 +194,31 @@ const BOTTLENECKS: BottleneckOption[] = [
 ];
 
 export default function WorkflowXrayPage() {
-  const { persona, upsertDeal, setRematchContext } = useSalesOS();
+  const { persona, activePreset, applyPreset, upsertDeal, setRematchContext } =
+    useSalesOS();
 
-  const [roleId, setRoleId] = useState<RolePresetId>('b2b_sales');
+  const [roleId, setRoleId] = useState<RolePresetId>('persona_sync');
   const [teamSize, setTeamSize] = useState<number>(10);
-  const [selectedBottlenecks, setSelectedBottlenecks] = useState<string[]>([
-    'bn-mom',
-    'bn-followup',
-    'bn-proposal',
-  ]);
+  const [selectedBottlenecks, setSelectedBottlenecks] = useState<string[]>(
+    activePreset.xray.defaultBottlenecks
+  );
   const [exportedType, setExportedType] = useState<'md' | 'json' | null>(null);
   const [syncedToCrm, setSyncedToCrm] = useState<string | null>(null);
 
-  const activeRole = useMemo(
-    () => ROLE_CONFIGS.find((r) => r.id === roleId) ?? ROLE_CONFIGS[0],
-    [roleId]
-  );
+  const activeRole = useMemo(() => {
+    if (roleId === 'persona_sync') {
+      return {
+        id: 'persona_sync' as const,
+        label: `${activePreset.label} (${activePreset.xray.roleLabel})`,
+        hourlyCostThb: activePreset.xray.hourlyCostThb,
+        defaultBottlenecks: activePreset.xray.defaultBottlenecks,
+        humanNodes: activePreset.xray.humanNodes,
+      };
+    }
+    return ROLE_CONFIGS.find((r) => r.id === roleId) ?? ROLE_CONFIGS[0];
+  }, [roleId, activePreset]);
 
-  const handleSelectRole = (nextRole: RoleConfig) => {
+  const handleSelectRole = (nextRole: RoleConfig | { id: 'persona_sync'; defaultBottlenecks: string[] }) => {
     setRoleId(nextRole.id);
     setSelectedBottlenecks(nextRole.defaultBottlenecks);
     setSyncedToCrm(null);
@@ -355,14 +369,36 @@ export default function WorkflowXrayPage() {
             </h2>
             <HelpTip
               title="AI Workflow X-Ray"
-              what="สแกนคอขวดงานประจำของทีมแล้วแปลงเป็นแผนผัง Multi-Agent 3 เลนพร้อมคำนวณ ROI สด"
+              what="สแกนคอขวดงานประจำของทีมแล้วแปลงเป็นแผนผัง Multi-Agent 3 เลนพร้อมคำนวณ ROI สดตาม 20 อุตสาหกรรม"
               when="ใช้ตอนทำ Discovery Workshop หรือพรีเซนต์ให้ผู้บริหารเห็นความคุ้มค่าก่อนปิดดีล"
               result="ได้ตัวเลขประหยัดเวลา/เงินแบบเรียลไทม์ พร้อม Export Blueprint (.md/.json) หรือส่งเข้า CRM ทันที"
             />
           </div>
-          <span className="text-xs text-slate-400">
-            Live Multi-Agent Architecture Engine
-          </span>
+          <div className="flex items-center gap-2">
+            <label htmlFor="xray-industry-select" className="text-xs text-slate-500">
+              อุตสาหกรรม:
+            </label>
+            <select
+              id="xray-industry-select"
+              value={activePreset.id}
+              onChange={(e) => {
+                applyPreset(e.target.value, true);
+                const next = INDUSTRY_PRESETS.find((p) => p.id === e.target.value);
+                if (next) {
+                  setRoleId('persona_sync');
+                  setSelectedBottlenecks(next.xray.defaultBottlenecks);
+                }
+                setSyncedToCrm(null);
+              }}
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
+            >
+              {INDUSTRY_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.order}. {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Role Selector + Team Size */}
@@ -372,6 +408,22 @@ export default function WorkflowXrayPage() {
               1. เลือกกลุ่มธุรกิจ / บทบาทหลัก
             </p>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handleSelectRole({
+                    id: 'persona_sync',
+                    defaultBottlenecks: activePreset.xray.defaultBottlenecks,
+                  })
+                }
+                className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors ${
+                  roleId === 'persona_sync'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/40'
+                }`}
+              >
+                ซิงก์ Persona: {activePreset.label}
+              </button>
               {ROLE_CONFIGS.map((role) => (
                 <button
                   key={role.id}
@@ -387,6 +439,11 @@ export default function WorkflowXrayPage() {
                 </button>
               ))}
             </div>
+            {roleId === 'persona_sync' ? (
+              <p className="mt-2 text-[11px] text-blue-700">
+                โฟกัสกลุ่ม {activePreset.label}: {activePreset.xray.industryFocusNote}
+              </p>
+            ) : null}
           </div>
 
           <div className="lg:col-span-4">

@@ -14,13 +14,19 @@ import {
   Loader2,
   Mic,
   Play,
+  RefreshCw,
   Square,
   Target,
   Upload,
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
 import { useSalesOS } from '@/lib/store';
-import type { DealStage, LeadTemp } from '@/lib/types';
+import type {
+  BusinessPersona,
+  DealStage,
+  IndustryPreset,
+  LeadTemp,
+} from '@/lib/types';
 import { formatDuration, formatThb } from '@/lib/formatters';
 
 type MeetingType = 'first_meeting' | 'proposal_meeting';
@@ -52,18 +58,24 @@ interface TranscribeMom {
   recommendedTemp: LeadTemp;
   estimatedValue: number;
   callScore: number;
+  subScores: {
+    opening: number;
+    discovery: number;
+    objection: number;
+    nextStep: number;
+  };
 }
 
 interface TranscribeResult {
-  mode: 'live' | 'demo';
+  engineMode: 'cloud_whisper' | 'local_browser';
   filename: string;
+  fileSizeLabel?: string;
   durationSec: number;
   transcript: string;
-  segments: Array<{ speaker: string; time: string; text: string }>;
   mom: TranscribeMom;
 }
 
-const MEETING_CONFIG: Record<
+function getMeetingConfig(preset: IndustryPreset): Record<
   MeetingType,
   {
     label: string;
@@ -75,38 +87,255 @@ const MEETING_CONFIG: Record<
     targetStageLabel: string;
     developItems: string[];
   }
-> = {
-  first_meeting: {
-    label: 'First Meeting (สำรวจปัญหา)',
-    momTitle: 'First Meeting MoM — สำรวจปัญหา & Pain Map',
-    leftListTitle: 'Pain Points ที่ค้นพบ',
-    rightListTitle: 'ข้อกังวลเบื้องต้นของลูกค้า',
-    nextStepTitle: 'Next Steps สู่รอบ Proposal',
-    targetStage: 'proposal',
-    targetStageLabel: 'Proposal (เสนอราคา)',
-    developItems: [
-      'ควรถามเจาะมูลค่าความเสียหายต่อเดือน (Cost of Inaction) ให้ชัดก่อนรีบเล่าฟีเจอร์',
-      'ทวนอำนาจการตัดสินใจและกรอบงบประมาณให้ครบก่อนปิดนัดนำเสนอราคา (Proposal)',
-    ],
-  },
-  proposal_meeting: {
-    label: 'Proposal Meeting (เสนอราคา & ปิดดีล)',
-    momTitle: 'Proposal Meeting MoM — เสนอราคา & เงื่อนไขปิดดีล',
-    leftListTitle: 'คุณค่าและแพ็กเกจที่ลูกค้าอนุมัติ',
-    rightListTitle: 'เงื่อนไขราคา / ข้อต่อรองก่อนเซ็นสัญญา',
-    nextStepTitle: 'Closing Actions & เงื่อนไขออก PO',
-    targetStage: 'negotiation',
-    targetStageLabel: 'Negotiation (เจรจาปิดดีล)',
-    developItems: [
-      'หลีกเลี่ยงการลดราคาตรงๆ ให้ใช้สิทธิ์หักภาษี 200% และแถม Onboarding 14 วันปิดช่องว่างแทน',
-      'ยืนยันวันเซ็น PO และผู้มีอำนาจลงนามให้ชัดเจนก่อนวางสายทุกครั้ง',
-    ],
-  },
-};
+> {
+  return {
+    first_meeting: {
+      label: 'First Meeting (สำรวจปัญหา)',
+      momTitle: `First Meeting MoM — ${preset.label}`,
+      leftListTitle: 'Pain Points & ความต้องการหลัก',
+      rightListTitle: 'ข้อกังวลเบื้องต้นของลูกค้า',
+      nextStepTitle: 'Next Steps สู่รอบ Proposal',
+      targetStage: 'proposal',
+      targetStageLabel: 'Proposal (เสนอราคา)',
+      developItems: preset.record.firstMeetingDevelop,
+    },
+    proposal_meeting: {
+      label: 'Proposal Meeting (เสนอราคา & ปิดดีล)',
+      momTitle: `Proposal Meeting MoM — ${preset.label}`,
+      leftListTitle: 'คุณค่าและแพ็กเกจที่ลูกค้าอนุมัติ',
+      rightListTitle: 'เงื่อนไขราคา / ข้อต่อรองก่อนเซ็นสัญญา',
+      nextStepTitle: 'Closing Actions & เงื่อนไขยืนยันสั่งซื้อ',
+      targetStage: 'negotiation',
+      targetStageLabel: 'Negotiation (เจรจาปิดดีล)',
+      developItems: preset.record.proposalMeetingDevelop,
+    },
+  };
+}
+
+function formatFileSize(bytes?: number): string | undefined {
+  if (!bytes || bytes <= 0) return undefined;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function probeAudioDuration(file: File | Blob): Promise<number | null> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const audio = new Audio();
+    let settled = false;
+    const finish = (val: number | null) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(null), 1500);
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration) : null;
+      finish(dur);
+    };
+    audio.onerror = () => {
+      window.clearTimeout(timer);
+      finish(null);
+    };
+    audio.src = url;
+  });
+}
+
+function parsePriceEstimate(
+  priceRange: string,
+  meetingType: MeetingType,
+  fallbackDefault = 320000
+): number {
+  const nums = priceRange
+    .match(/\d[\d,]*/g)
+    ?.map((n) => Number(n.replace(/,/g, '')))
+    .filter((n) => n >= 1000);
+  if (nums && nums.length > 0) {
+    const avg = nums.length >= 2 ? Math.round((nums[0] + nums[1]) / 2) : nums[0];
+    return Math.round(avg / 1000) * 1000;
+  }
+  return meetingType === 'proposal_meeting'
+    ? Math.round((fallbackDefault * 1.15) / 1000) * 1000
+    : fallbackDefault;
+}
+
+function buildDemoTranscriptForPersona(
+  persona: BusinessPersona,
+  preset: IndustryPreset,
+  meetingType: MeetingType
+): string {
+  const isCustomBrand =
+    Boolean(persona.companyName.trim()) &&
+    persona.companyName.trim() !== preset.persona.companyName;
+
+  if (!isCustomBrand && meetingType === 'first_meeting') {
+    return preset.record.demoTranscript;
+  }
+
+  const brand = persona.companyName.trim() || preset.persona.companyName;
+  const product = persona.productService.trim() || preset.persona.productService;
+  const uvp = persona.uniqueValue.trim() || preset.persona.uniqueValue;
+  const obj =
+    persona.commonObjections.trim().split(',')[0]?.trim() ||
+    preset.roleplay.sampleObjection;
+  const price = persona.priceRange.trim() || preset.persona.priceRange;
+
+  if (meetingType === 'proposal_meeting') {
+    return [
+      `เซลส์ (${brand}): สวัสดีครับ${preset.record.demoContact} วันนี้ขอทบทวนใบเสนอราคา ${product} ช่วงงบ ${price} (${preset.taxBadge}) ครับ`,
+      `ลูกค้า: ครับ ทางเราดูข้อเสนอแล้วสนใจมาก แต่ยังมีข้อกังวลเรื่อง "${obj}" และอยากยืนยันเงื่อนไข "${preset.paymentTerms}" ครับ`,
+      `เซลส์: เข้าใจเลยครับ จุดเด่นของเราคือ ${uvp} พร้อมรับประกันความคุ้มค่าตามข้อตกลงในเอกสารครบถ้วนครับ`,
+      `ลูกค้า: ถ้าเงื่อนไขชัดเจนแบบนี้ พร้อมนัดยืนยันสั่งซื้อและส่งเอกสารภายในวันศุกร์นี้ครับ`,
+    ].join('\n');
+  }
+
+  return preset.record.demoTranscript;
+}
+
+function analyzeLocalTranscript(params: {
+  transcript: string;
+  filename: string;
+  fileSizeBytes?: number;
+  durationSec: number;
+  meetingType: MeetingType;
+  persona: BusinessPersona;
+  preset: IndustryPreset;
+  engineMode?: 'cloud_whisper' | 'local_browser';
+}): TranscribeResult {
+  const { transcript, filename, fileSizeBytes, durationSec, meetingType, persona, preset } =
+    params;
+  const defaultDemoText = buildDemoTranscriptForPersona(persona, preset, meetingType);
+  const cleanText = transcript.trim() || defaultDemoText;
+  const isPresetDemoText = cleanText === preset.record.demoTranscript;
+  const lower = cleanText.toLowerCase();
+
+  // Extract company / contact dynamically from transcript or preset context
+  const companyMatch = cleanText.match(
+    /(บริษัท\s+[^\n,.:()]{3,45}|คลินิก[^\n,.:()]{3,35}|โรงงาน[^\n,.:()]{3,35}|ร้าน[^\n,.:()]{3,35}|โครงการ[^\n,.:()]{3,35})/
+  );
+  const contactMatch = cleanText.match(
+    /(คุณ[ก-๙a-zA-Z]{2,20}|พญ\.[ก-๙]{2,20}|นพ\.[ก-๙]{2,20}|ทพญ\.[ก-๙]{2,20}|ภญ\.[ก-๙]{2,20})/
+  );
+
+  const company = isPresetDemoText
+    ? preset.record.demoCompany
+    : companyMatch?.[1]?.trim() || preset.record.demoCompany;
+
+  const contactName = isPresetDemoText
+    ? preset.record.demoContact
+    : contactMatch?.[1]?.trim() || preset.record.demoContact;
+
+  // Dynamic scoring across all 20 industries
+  const hasGreeting = /สวัสดี|ขอบคุณ|ทบทวน|อัปเดต|ตอนนี้/.test(cleanText);
+  const hasPainDiscovery = /ปัญหา|กังวล|กระจัดกระจาย|ไม่ทัน|เสียเวลา|แพง|ช้า|รั่ว|ขาด|หาย|ว่าง|ตัดราคา|หลุด/.test(
+    lower
+  );
+  const hasRoiValue = /roi|คุ้ม|คืนทุน|ฟรี|รับประกัน|สำรอง|ประหยัด|ลด|gmp|อย\.|200%|wht|1%|3%|0%|boq|pre-approve|shortlist|mock/.test(
+    lower
+  );
+  const hasObjection = /กังวล|แพง|ราคา|เครดิต|จัดซื้อ|ส่วนลด|งบ|เทียบ|moq|กลัว|ขอ/.test(
+    lower
+  );
+  const hasCommitment = /ศุกร์|อังคาร|พุธ|พฤหัส|เสาร์|อาทิตย์|สัปดาห์หน้า|นัด|proposal|po|ส่ง|ยืนยัน|สำรวจ|mockup|demo|ทดลอง/.test(
+    lower
+  );
+  const lengthBonus = Math.min(12, Math.floor(cleanText.length / 45));
+
+  const opening = Math.min(
+    98,
+    62 + (hasGreeting ? 16 : 4) + Math.min(10, Math.floor(durationSec / 8)) + (lengthBonus > 6 ? 6 : 2)
+  );
+  const discovery = Math.min(
+    98,
+    56 +
+      (hasPainDiscovery ? 22 : 6) +
+      (cleanText.includes('?') || cleanText.includes('ไหม') ? 10 : 3) +
+      Math.min(8, lengthBonus)
+  );
+  const objection = Math.min(
+    98,
+    54 +
+      (hasObjection ? 14 : 6) +
+      (hasRoiValue ? 20 : 5) +
+      (meetingType === 'proposal_meeting' ? 4 : 0)
+  );
+  const nextStep = Math.min(
+    98,
+    55 + (hasCommitment ? 26 : 6) + (hasRoiValue ? 8 : 2) + Math.min(7, lengthBonus)
+  );
+  const callScore = Math.round((opening + discovery + objection + nextStep) / 4);
+
+  const recommendedTemp: LeadTemp =
+    hasCommitment && hasRoiValue ? 'hot' : hasPainDiscovery || hasObjection ? 'warm' : 'cold';
+
+  const painPoints = isPresetDemoText
+    ? preset.record.demoPainPoints
+    : [
+        hasPainDiscovery
+          ? `ลูกค้าพบปัญหาหลักด้าน: ${preset.record.demoPainPoints[0]}`
+          : preset.coldEmail.hookPainFallback,
+        `ต้องการโซลูชันที่ตอบโจทย์ ${persona.productService.trim() || preset.persona.productService}`,
+      ];
+
+  const objections = isPresetDemoText
+    ? preset.record.demoObjections
+    : [
+        hasObjection
+          ? `ประเด็นต่อรอง: ${preset.record.demoObjections[0] || preset.roleplay.sampleObjection}`
+          : preset.roleplay.sampleObjection,
+      ];
+
+  const nextSteps = isPresetDemoText
+    ? preset.record.demoNextSteps
+    : meetingType === 'proposal_meeting'
+    ? [
+        `ส่งใบเสนอราคา 3 ทางเลือก (${preset.taxBadge}) พร้อมเงื่อนไข: ${preset.paymentTerms}`,
+        preset.record.demoNextSteps[1] || 'ติดตามผลและยืนยันกำหนดสั่งซื้อภายใน 48 ชม.',
+      ]
+    : preset.record.demoNextSteps;
+
+  const excerpt = cleanText.replace(/\s+/g, ' ').slice(0, 175);
+  const summary = isPresetDemoText
+    ? preset.record.demoSummary
+    : meetingType === 'proposal_meeting'
+    ? `สรุปรอบ Proposal (${company}): ${excerpt}${cleanText.length > 175 ? '...' : ''}`
+    : `สรุปรอบ First Meeting (${company}): ${excerpt}${cleanText.length > 175 ? '...' : ''}`;
+
+  return {
+    engineMode: params.engineMode ?? 'local_browser',
+    filename,
+    fileSizeLabel: formatFileSize(fileSizeBytes),
+    durationSec: Math.max(1, durationSec),
+    transcript: cleanText,
+    mom: {
+      summary,
+      company,
+      contactName,
+      painPoints,
+      objections,
+      nextSteps,
+      recommendedTemp,
+      estimatedValue: parsePriceEstimate(
+        persona.priceRange,
+        meetingType,
+        preset.defaultDealValue
+      ),
+      callScore,
+      subScores: { opening, discovery, objection, nextStep },
+    },
+  };
+}
 
 export default function RecordMomPage() {
   const router = useRouter();
-  const { upsertDeal, setRematchContext, kieSettings } = useSalesOS();
+  const { persona, activePreset, upsertDeal, setRematchContext, kieSettings } =
+    useSalesOS();
 
   const [meetingType, setMeetingType] = useState<MeetingType>('first_meeting');
   const [isRecording, setIsRecording] = useState(false);
@@ -116,11 +345,12 @@ export default function RecordMomPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<TranscribeResult | null>(null);
 
-  // Editable MoM fields for 1-Click CRM Upsert
+  // Editable MoM + local transcript re-analysis fields
   const [company, setCompany] = useState('');
   const [contactName, setContactName] = useState('');
   const [temp, setTemp] = useState<LeadTemp>('hot');
-  const [estimatedValue, setEstimatedValue] = useState(480000);
+  const [estimatedValue, setEstimatedValue] = useState(activePreset.defaultDealValue);
+  const [editableTranscript, setEditableTranscript] = useState('');
   const [showTranscript, setShowTranscript] = useState(false);
   const [savedDealId, setSavedDealId] = useState<string | null>(null);
 
@@ -130,7 +360,34 @@ export default function RecordMomPage() {
   const timerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const activeMeetingCfg = MEETING_CONFIG[meetingType];
+  // Refs to prevent stale closures inside MediaRecorder.onstop
+  const elapsedSecRef = useRef(0);
+  const liveTranscriptRef = useRef('');
+  const meetingTypeRef = useRef<MeetingType>(meetingType);
+  const personaRef = useRef(persona);
+  const presetRef = useRef(activePreset);
+
+  useEffect(() => {
+    elapsedSecRef.current = elapsedSec;
+  }, [elapsedSec]);
+
+  useEffect(() => {
+    liveTranscriptRef.current = liveTranscript;
+  }, [liveTranscript]);
+
+  useEffect(() => {
+    meetingTypeRef.current = meetingType;
+  }, [meetingType]);
+
+  useEffect(() => {
+    personaRef.current = persona;
+  }, [persona]);
+
+  useEffect(() => {
+    presetRef.current = activePreset;
+  }, [activePreset]);
+
+  const activeMeetingCfg = getMeetingConfig(activePreset)[meetingType];
 
   useEffect(() => {
     return () => {
@@ -148,6 +405,7 @@ export default function RecordMomPage() {
     setContactName(data.mom.contactName);
     setTemp(data.mom.recommendedTemp);
     setEstimatedValue(data.mom.estimatedValue);
+    setEditableTranscript(data.transcript);
     setSavedDealId(null);
     setErrorMsg(null);
   };
@@ -163,79 +421,134 @@ export default function RecordMomPage() {
     return headers;
   };
 
-  const runDemo15s = async () => {
-    setProcessing(true);
-    setErrorMsg(null);
+  const tryServerTranscribe = async (
+    init: RequestInit
+  ): Promise<{ transcript: string; isCloud: boolean } | null> => {
+    if (process.env.NEXT_PUBLIC_STATIC_EXPORT === '1') {
+      return null;
+    }
     try {
-      const res = await fetch('/api/audio/transcribe', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...buildAuthHeaders(),
-        },
-        body: JSON.stringify({
-          mode: 'demo',
-          filename:
-            meetingType === 'first_meeting'
-              ? 'demo-first-meeting-15s.webm'
-              : 'demo-proposal-meeting-15s.webm',
-          durationSec: 15,
-        }),
-      });
-      const data = (await res.json()) as TranscribeResult & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'ไม่สามารถประมวลผลเสียงตัวอย่างได้');
+      const res = await fetch('/api/audio/transcribe', init);
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.toLowerCase().includes('application/json')) {
+        return null;
       }
-      hydrateResult(data);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการถอดเสียง'
-      );
-    } finally {
-      setProcessing(false);
+      const data = (await res.json()) as {
+        ok?: boolean;
+        mode?: 'live' | 'demo';
+        transcript?: string;
+      };
+      if (data.ok && typeof data.transcript === 'string' && data.transcript.trim()) {
+        return {
+          transcript: data.transcript.trim(),
+          isCloud: data.mode === 'live',
+        };
+      }
+      return null;
+    } catch {
+      return null;
     }
   };
 
-  const uploadAudioBlob = async (file: File | Blob, filename: string, durationSec: number) => {
+  const runDemo15s = async () => {
     setProcessing(true);
     setErrorMsg(null);
-    try {
-      const formData = new FormData();
-      formData.append('file', file, filename);
-      formData.append('durationSec', String(Math.max(1, durationSec)));
+    const fname =
+      meetingTypeRef.current === 'first_meeting'
+        ? 'demo-first-meeting-15s.webm'
+        : 'demo-proposal-meeting-15s.webm';
 
-      const res = await fetch('/api/audio/transcribe', {
-        method: 'POST',
-        headers: buildAuthHeaders(),
-        body: formData,
-      });
-      const data = (await res.json()) as TranscribeResult & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'ไม่สามารถอัปโหลดไฟล์เสียงได้');
-      }
-      if (liveTranscript.trim() && data.mode === 'demo') {
-        data.transcript = `${liveTranscript.trim()}\n\n${data.transcript}`;
-      }
-      hydrateResult(data);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการอัปโหลดเสียง'
-      );
-    } finally {
-      setProcessing(false);
+    const serverHit = await tryServerTranscribe({
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeaders(),
+      },
+      body: JSON.stringify({
+        mode: 'demo',
+        filename: fname,
+        durationSec: 15,
+      }),
+    });
+
+    // Always analyze dynamically with current persona + activePreset + meetingType
+    const transcriptToAnalyze = buildDemoTranscriptForPersona(
+      personaRef.current,
+      presetRef.current,
+      meetingTypeRef.current
+    );
+
+    const analyzed = analyzeLocalTranscript({
+      transcript: serverHit?.isCloud ? serverHit.transcript : transcriptToAnalyze,
+      filename: fname,
+      durationSec: 15,
+      meetingType: meetingTypeRef.current,
+      persona: personaRef.current,
+      preset: presetRef.current,
+      engineMode: serverHit?.isCloud ? 'cloud_whisper' : 'local_browser',
+    });
+
+    hydrateResult(analyzed);
+    setProcessing(false);
+  };
+
+  const uploadAudioBlob = async (
+    file: File | Blob,
+    filename: string,
+    fallbackDurationSec: number,
+    capturedLiveText?: string
+  ) => {
+    setProcessing(true);
+    setErrorMsg(null);
+
+    const probedDuration = await probeAudioDuration(file);
+    const finalDuration = probedDuration ?? Math.max(1, fallbackDurationSec);
+
+    const formData = new FormData();
+    formData.append('file', file, filename);
+    formData.append('durationSec', String(finalDuration));
+
+    const serverHit = await tryServerTranscribe({
+      method: 'POST',
+      headers: buildAuthHeaders(),
+      body: formData,
+    });
+
+    const realText = capturedLiveText?.trim() || '';
+    const transcriptToUse = serverHit?.isCloud
+      ? serverHit.transcript
+      : realText
+      ? realText
+      : buildDemoTranscriptForPersona(
+          personaRef.current,
+          presetRef.current,
+          meetingTypeRef.current
+        );
+
+    const analyzed = analyzeLocalTranscript({
+      transcript: transcriptToUse,
+      filename,
+      fileSizeBytes: file.size,
+      durationSec: finalDuration,
+      meetingType: meetingTypeRef.current,
+      persona: personaRef.current,
+      preset: presetRef.current,
+      engineMode: serverHit?.isCloud ? 'cloud_whisper' : 'local_browser',
+    });
+
+    hydrateResult(analyzed);
+    if (!serverHit?.isCloud) {
+      setShowTranscript(true);
     }
+    setProcessing(false);
   };
 
   const handleStartRecording = async () => {
     setErrorMsg(null);
     setLiveTranscript('');
+    liveTranscriptRef.current = '';
     setElapsedSec(0);
+    elapsedSecRef.current = 0;
     chunksRef.current = [];
 
     try {
@@ -248,7 +561,14 @@ export default function RecordMomPage() {
         recorder.onstop = () => {
           stream.getTracks().forEach((track) => track.stop());
           const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
-          void uploadAudioBlob(blob, `live-call-${Date.now()}.webm`, elapsedSec || 15);
+          const finalSec = Math.max(1, elapsedSecRef.current);
+          const finalTranscript = liveTranscriptRef.current;
+          void uploadAudioBlob(
+            blob,
+            `live-call-${Date.now()}.webm`,
+            finalSec,
+            finalTranscript
+          );
         };
         recorder.start();
         mediaRecorderRef.current = recorder;
@@ -270,7 +590,9 @@ export default function RecordMomPage() {
             const t = event.results[i]?.[0]?.transcript;
             if (t) texts.push(t);
           }
-          setLiveTranscript(texts.join(' '));
+          const joined = texts.join(' ');
+          liveTranscriptRef.current = joined;
+          setLiveTranscript(joined);
         };
         recog.onerror = () => {
           // Keep MediaRecorder running cleanly
@@ -281,7 +603,8 @@ export default function RecordMomPage() {
 
       setIsRecording(true);
       timerRef.current = window.setInterval(() => {
-        setElapsedSec((prev) => prev + 1);
+        elapsedSecRef.current += 1;
+        setElapsedSec(elapsedSecRef.current);
       }, 1000);
     } catch {
       setErrorMsg(
@@ -302,7 +625,16 @@ export default function RecordMomPage() {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     } else {
-      void runDemo15s();
+      const analyzed = analyzeLocalTranscript({
+        transcript: liveTranscriptRef.current,
+        filename: `live-speech-${Date.now()}.webm`,
+        durationSec: Math.max(1, elapsedSecRef.current),
+        meetingType: meetingTypeRef.current,
+        persona: personaRef.current,
+        preset: presetRef.current,
+        engineMode: 'local_browser',
+      });
+      hydrateResult(analyzed);
     }
   };
 
@@ -311,6 +643,21 @@ export default function RecordMomPage() {
     if (!file) return;
     void uploadAudioBlob(file, file.name, 45);
     e.target.value = '';
+  };
+
+  const handleReanalyzeEditableTranscript = () => {
+    if (!result) return;
+    const updated = analyzeLocalTranscript({
+      transcript: editableTranscript,
+      filename: result.filename,
+      durationSec: result.durationSec,
+      meetingType,
+      persona,
+      preset: activePreset,
+      engineMode: 'local_browser',
+    });
+    updated.fileSizeLabel = result.fileSizeLabel;
+    hydrateResult(updated);
   };
 
   const handleUpsertCrm = () => {
@@ -352,21 +699,21 @@ export default function RecordMomPage() {
 
   const subScores = result
     ? [
-        { label: 'Opening & Context', score: Math.min(100, result.mom.callScore + 4) },
+        { label: 'Opening & Context', score: result.mom.subScores.opening },
         {
           label:
             meetingType === 'first_meeting'
               ? 'Discovery & Pain Depth'
               : 'Value & ROI Framing',
-          score: result.mom.callScore,
+          score: result.mom.subScores.discovery,
         },
-        { label: 'Objection Handling', score: Math.max(55, result.mom.callScore - 8) },
+        { label: 'Objection Handling', score: result.mom.subScores.objection },
         {
           label:
             meetingType === 'first_meeting'
               ? 'Proposal Booking'
               : 'PO / Closing Commit',
-          score: Math.min(100, result.mom.callScore + 2),
+          score: result.mom.subScores.nextStep,
         },
       ]
     : [];
@@ -413,7 +760,7 @@ export default function RecordMomPage() {
         <HelpTip
           title="ขั้นตอนประชุม → MoM → อัปเดต CRM"
           what="เลือกโหมด First Meeting หรือ Proposal Meeting เพื่อสรุป MoM และจุดที่ Sale ต้องปรับให้ตรงขั้นตอนการขาย"
-          when="ใช้ทันทีหลังจบสายหรือประชุมกับลูกค้า"
+          when="ใช้ทันทีหลังจบสายหรือประชุมกับลูกค้า ทำงานได้ทั้ง Cloud Whisper และ Local Browser Mode"
           result="อัปเดต Stage ลง CRM อัตโนมัติ (Proposal หรือ Negotiation) และส่งข้อโต้แย้งไปซ้อมแก้มือได้ทันที"
         />
       </div>
@@ -573,13 +920,27 @@ export default function RecordMomPage() {
                   {activeMeetingCfg.momTitle}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
-                  ไฟล์: {result.filename} · {formatDuration(result.durationSec)} ·{' '}
-                  {result.mode === 'live' ? 'Live Whisper' : 'Demo Transcript'}
+                  ไฟล์: {result.filename}
+                  {result.fileSizeLabel ? ` (${result.fileSizeLabel})` : ''} ·{' '}
+                  {formatDuration(result.durationSec)}
                 </p>
               </div>
-              <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">
-                Stage: {activeMeetingCfg.targetStageLabel}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                    result.engineMode === 'cloud_whisper'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-slate-200 bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {result.engineMode === 'cloud_whisper'
+                    ? 'Cloud Whisper Mode'
+                    : 'Local Browser Mode'}
+                </span>
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                  Stage: {activeMeetingCfg.targetStageLabel}
+                </span>
+              </div>
             </div>
 
             {/* Editable CRM Fields */}
@@ -702,24 +1063,43 @@ export default function RecordMomPage() {
                 </ul>
               </div>
 
-              {/* Collapsible Raw Transcript */}
+              {/* Collapsible & Editable Transcript for Local Browser Re-Analysis */}
               <div className="pt-3.5">
                 <button
                   type="button"
                   onClick={() => setShowTranscript((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-blue-700"
                 >
                   {showTranscript ? (
                     <ChevronUp className="h-4 w-4" strokeWidth={1.75} />
                   ) : (
                     <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
                   )}
-                  {showTranscript ? 'ซ่อนบทถอดเสียงเต็ม' : 'ดูบทถอดเสียงเต็ม'}
+                  {showTranscript
+                    ? 'ซ่อนบทถอดเสียง / แก้ไขเพื่อวิเคราะห์ใหม่'
+                    : 'ดูหรือวางบทถอดเสียงจริงเพื่อวิเคราะห์ MoM ใหม่'}
                 </button>
+
                 {showTranscript ? (
-                  <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-slate-50 p-3.5 font-sans text-xs leading-relaxed text-slate-600">
-                    {result.transcript}
-                  </pre>
+                  <div className="mt-3 space-y-2.5">
+                    <textarea
+                      rows={5}
+                      value={editableTranscript}
+                      onChange={(e) => setEditableTranscript(e.target.value)}
+                      placeholder="วางหรือแก้ไขบทสนทนาจริงจากการประชุม แล้วกดปุ่ม วิเคราะห์ MoM ใหม่..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs leading-relaxed text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleReanalyzeEditableTranscript}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100/70"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        วิเคราะห์ MoM ใหม่จากข้อความนี้
+                      </button>
+                    </div>
+                  </div>
                 ) : null}
               </div>
             </div>
