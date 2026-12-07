@@ -21,7 +21,7 @@ import {
 import { HelpTip } from '@/components/HelpTip';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
 import { useSalesOS } from '@/lib/store';
-import { downloadTextFile, formatThb } from '@/lib/formatters';
+import { downloadTextFile, formatNumber, formatThb } from '@/lib/formatters';
 
 type RolePresetId =
   | 'persona_sync'
@@ -369,12 +369,12 @@ export default function WorkflowXrayPage() {
             </h2>
             <HelpTip
               title="AI Workflow X-Ray"
-              what="สแกนคอขวดงานประจำของทีมแล้วแปลงเป็นแผนผัง Multi-Agent 3 เลนพร้อมคำนวณ ROI สดตาม 20 อุตสาหกรรม"
+              what={`สแกนคอขวดงานประจำของทีมแล้วแปลงเป็นแผนผัง Multi-Agent 3 เลนพร้อมคำนวณ ROI สดตาม ${INDUSTRY_PRESETS.length} อุตสาหกรรม`}
               when="ใช้ตอนทำ Discovery Workshop หรือพรีเซนต์ให้ผู้บริหารเห็นความคุ้มค่าก่อนปิดดีล"
               result="ได้ตัวเลขประหยัดเวลา/เงินแบบเรียลไทม์ พร้อม Export Blueprint (.md/.json) หรือส่งเข้า CRM ทันที"
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <label htmlFor="xray-industry-select" className="text-xs text-slate-500">
               อุตสาหกรรม:
             </label>
@@ -390,7 +390,7 @@ export default function WorkflowXrayPage() {
                 }
                 setSyncedToCrm(null);
               }}
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
+              className="h-8 w-full min-w-0 max-w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none sm:w-auto sm:max-w-[260px]"
             >
               {INDUSTRY_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -525,7 +525,7 @@ export default function WorkflowXrayPage() {
             <Clock className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
           </div>
           <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-            {roi.totalHoursWeek.toLocaleString('th-TH')} ชม.
+            {formatNumber(roi.totalHoursWeek)} ชม.
           </p>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
             เฉลี่ย {(roi.totalHoursWeek / Math.max(teamSize, 1)).toFixed(1)} ชม./คน/สัปดาห์

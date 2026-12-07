@@ -34,7 +34,7 @@ export default function RootLayout({
       lang="th"
       className={`${plusJakartaSans.variable} ${ibmPlexSansThai.variable}`}
     >
-      <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased selection:bg-blue-100 selection:text-blue-900">
+      <body className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased selection:bg-blue-100 selection:text-blue-900">
         <SalesOSProvider>
           <AppShell>{children}</AppShell>
         </SalesOSProvider>

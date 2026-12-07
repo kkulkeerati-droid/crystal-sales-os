@@ -1,4 +1,4 @@
-import type { KieSettings } from './types';
+import type { AiMode, KieSettings } from './types';
 
 export interface KieChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -9,17 +9,36 @@ export interface KieConnectionResult {
   ok: boolean;
   verified: boolean;
   mode: 'live' | 'demo';
+  aiSource: AiMode;
   message: string;
 }
 
 export interface KieChatResult {
   ok: boolean;
   mode: 'live' | 'demo';
+  aiSource: AiMode;
   content: string;
   error?: string;
 }
 
 const DEFAULT_KIE_BASE_URL = 'https://api.kie.ai/v1';
+
+export function resolveAiMode(
+  settings: Pick<KieSettings, 'apiKey'> & Partial<Pick<KieSettings, 'tier'>>,
+  verified = true
+): AiMode {
+  const hasKey = Boolean(settings.apiKey?.trim());
+  const activeTier = settings.tier ?? 'byok';
+  if (hasKey && activeTier !== 'demo' && verified) {
+    return 'kie-ai';
+  }
+  return 'smart-template';
+}
+
+function redactSecret(text: string, secret: string): string {
+  if (!text || !secret || secret.length < 4) return text;
+  return text.split(secret).join('[REDACTED]');
+}
 
 function normalizeBaseUrl(raw?: string): string {
   const trimmed = raw?.trim();
@@ -65,8 +84,9 @@ export async function sendKieChat(
     return {
       ok: false,
       mode: 'demo',
+      aiSource: 'smart-template',
       content: '',
-      error: 'กำลังทำงานในโหมด Smart Thai Demo',
+      error: 'กำลังทำงานในโหมด Smart Template',
     };
   }
 
@@ -74,7 +94,7 @@ export async function sendKieChat(
   const model = settings.model.trim() || 'gpt-4o-mini';
   const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
 
-  // 1. Try Next.js server proxy /api/kie/chat first (works on Vercel / Node / Cloudflare)
+  // 1. Try Next.js server proxy /api/kie/chat first (skip on static export builds)
   if (!isStaticExport) {
     try {
       const proxyRes = await fetch('/api/kie/chat', {
@@ -91,19 +111,34 @@ export async function sendKieChat(
         }),
       });
 
-      if (proxyRes.status !== 404 && proxyRes.status !== 405 && isJsonResponse(proxyRes)) {
+      if (
+        proxyRes.status !== 404 &&
+        proxyRes.status !== 405 &&
+        isJsonResponse(proxyRes)
+      ) {
         const data = (await proxyRes.json()) as Record<string, unknown>;
         if (proxyRes.ok && data.ok === true) {
           const text = extractAssistantText(data);
           if (text) {
-            return { ok: true, mode: 'live', content: text };
+            return {
+              ok: true,
+              mode: 'live',
+              aiSource: 'kie-ai',
+              content: text,
+            };
           }
         }
-        const errText =
+        const rawErr =
           typeof data.error === 'string'
             ? data.error
             : `เชื่อมต่อ API ไม่สำเร็จ (${proxyRes.status})`;
-        return { ok: false, mode: 'demo', content: '', error: errText };
+        return {
+          ok: false,
+          mode: 'demo',
+          aiSource: 'smart-template',
+          content: '',
+          error: redactSecret(rawErr, apiKey),
+        };
       }
     } catch {
       // Fall through to direct browser BYOK attempt when server route is unavailable
@@ -130,9 +165,10 @@ export async function sendKieChat(
       return {
         ok: false,
         mode: 'demo',
+        aiSource: 'smart-template',
         content: '',
         error:
-          'บนเว็บ Demo Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Thai Mode ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง',
+          'บนเว็บ Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Template ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง',
       };
     }
 
@@ -140,7 +176,12 @@ export async function sendKieChat(
     if (directRes.ok) {
       const text = extractAssistantText(data);
       if (text) {
-        return { ok: true, mode: 'live', content: text };
+        return {
+          ok: true,
+          mode: 'live',
+          aiSource: 'kie-ai',
+          content: text,
+        };
       }
     }
 
@@ -148,24 +189,28 @@ export async function sendKieChat(
       return {
         ok: false,
         mode: 'demo',
+        aiSource: 'smart-template',
         content: '',
-        error: 'API Key ไม่ถูกต้องหรือหมดอายุ — ระบบสลับเป็น Smart Thai Mode ให้อัตโนมัติ',
+        error:
+          'API Key ไม่ถูกต้องหรือหมดอายุ — ระบบสลับเป็น Smart Template ให้อัตโนมัติ',
       };
     }
 
     return {
       ok: false,
       mode: 'demo',
+      aiSource: 'smart-template',
       content: '',
-      error: `ไม่สามารถเรียกใช้งาน Kie.ai ได้ในขณะนี้ (${directRes.status}) — สลับเป็น Smart Thai Mode`,
+      error: `ไม่สามารถเรียกใช้งาน Kie.ai ได้ในขณะนี้ (${directRes.status}) — สลับเป็น Smart Template`,
     };
   } catch {
     return {
       ok: false,
       mode: 'demo',
+      aiSource: 'smart-template',
       content: '',
       error:
-        'บนเว็บ Demo Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Thai Mode ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง',
+        'บนเว็บ Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Template ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง',
     };
   }
 }
@@ -175,7 +220,6 @@ export async function testKieConnection(
 ): Promise<KieConnectionResult> {
   const apiKey = settings.apiKey.trim();
 
-  // Check if local server health endpoint exists (skip on static export builds)
   let serverEngine = 'Crystal Sales OS';
   let serverHasEnvKey = false;
   let hasBackendApi = false;
@@ -196,7 +240,7 @@ export async function testKieConnection(
         }
       }
     } catch {
-      // Running on static host (GitHub Pages) without /api/health
+      // Running on static host without /api/health
     }
   }
 
@@ -206,6 +250,7 @@ export async function testKieConnection(
         ok: true,
         verified: true,
         mode: 'live',
+        aiSource: 'kie-ai',
         message: `เชื่อมต่อพร้อมใช้งาน (${serverEngine}) — ใช้คีย์จาก Server Env`,
       };
     }
@@ -213,13 +258,13 @@ export async function testKieConnection(
       ok: true,
       verified: false,
       mode: 'demo',
+      aiSource: 'smart-template',
       message: hasBackendApi
-        ? `ระบบพร้อมใช้งาน (${serverEngine}) — โหมด Smart Thai Demo`
-        : 'ระบบพร้อมใช้งาน (Static Demo Mode) — ใช้ Smart Thai Mode โดยไม่ต้องกรอกคีย์',
+        ? `ระบบพร้อมใช้งาน (${serverEngine}) — โหมด Smart Template`
+        : 'ระบบพร้อมใช้งาน (Static Mode) — ใช้ Smart Template โดยไม่ต้องกรอกคีย์',
     };
   }
 
-  // Real key verification ping
   const chatRes = await sendKieChat(
     settings,
     [{ role: 'user', content: 'ตอบสั้นๆ ว่า OK' }],
@@ -231,7 +276,8 @@ export async function testKieConnection(
       ok: true,
       verified: true,
       mode: 'live',
-      message: `ยืนยันคีย์ Kie.ai สำเร็จ (${settings.model}) — พร้อมใช้งาน Live API`,
+      aiSource: 'kie-ai',
+      message: `ยืนยันคีย์ Kie.ai สำเร็จ (${settings.model}) — พร้อมใช้งาน AI (Kie.ai)`,
     };
   }
 
@@ -239,8 +285,9 @@ export async function testKieConnection(
     ok: false,
     verified: false,
     mode: 'demo',
+    aiSource: 'smart-template',
     message:
-      chatRes.error ||
-      'บนเว็บ Demo Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Thai Mode ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง',
+      redactSecret(chatRes.error || '', apiKey) ||
+      'บนเว็บ Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Template ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง',
   };
 }

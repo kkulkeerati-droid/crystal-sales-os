@@ -1,4 +1,7 @@
+export const SCHEMA_VERSION = 2 as const;
+
 export type LeadTemp = 'hot' | 'warm' | 'cold';
+export type DealTemp = LeadTemp;
 
 export type DealStage =
   | 'new'
@@ -7,6 +10,123 @@ export type DealStage =
   | 'negotiation'
   | 'won'
   | 'lost';
+
+export type LossReason =
+  | 'price'
+  | 'timing'
+  | 'competitor'
+  | 'no_budget'
+  | 'no_authority'
+  | 'no_response'
+  | 'other';
+
+export const LOSS_REASON_LABELS: Record<LossReason, string> = {
+  price: 'ราคาสูงเกินงบ',
+  timing: 'จังหวะเวลายังไม่พร้อม',
+  competitor: 'เลือกคู่แข่ง',
+  no_budget: 'ไม่มีงบประมาณ',
+  no_authority: 'ผู้ติดต่อไม่มีอำนาจตัดสินใจ',
+  no_response: 'ติดต่อไม่ได้ / เงียบหาย',
+  other: 'เหตุผลอื่น ๆ',
+};
+
+export interface BantFlags {
+  budget: boolean;
+  authority: boolean;
+  need: boolean;
+  timeline: boolean;
+}
+
+export type ActivityKind =
+  | 'note'
+  | 'stage_change'
+  | 'followup'
+  | 'revival_copied';
+
+export interface DealActivity {
+  id: string;
+  at: string;
+  kind: ActivityKind;
+  text: string;
+}
+
+export interface DealV2Fields {
+  owner?: string;
+  nextFollowUpDate?: string;
+  notes?: string;
+  bant?: BantFlags;
+  source?: string;
+  lossReason?: LossReason;
+  lossNote?: string;
+  discountPct?: number;
+  floorValue?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  activities?: DealActivity[];
+}
+
+export type AiMode = 'smart-template' | 'kie-ai';
+
+export interface AiSourced {
+  aiSource: AiMode;
+}
+
+export interface RoleplayRecord {
+  id: string;
+  at: string;
+  userId: string;
+  industryId: string;
+  score: number;
+  durationSec?: number;
+  objectionsHandled?: number;
+}
+
+export type TranscriptionMode = 'server-whisper' | 'live-speech' | 'text-only';
+
+export type KieTier = 'demo' | 'byok' | 'enterprise';
+
+export interface KieSettingsPublic {
+  baseUrl?: string;
+  model?: string;
+  tier?: KieTier;
+  rememberKey: boolean;
+}
+
+export interface KieSettings extends KieSettingsPublic {
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+  tier: KieTier;
+  rememberKey: boolean;
+}
+
+export interface WorkspaceBackupV1 {
+  app: 'crystal-sales-os';
+  schemaVersion: number;
+  exportedAt: string;
+  data: {
+    persona: unknown;
+    deals: unknown[];
+    packageTier: unknown;
+    coachingChecks: unknown;
+    roleplayHistory: RoleplayRecord[];
+  };
+}
+
+export interface BackupSummary {
+  schemaVersion: number;
+  exportedAt: string;
+  dealCount: number;
+  roleplayCount: number;
+  sessionCount: number;
+  packageTier: PackageTier;
+  hasPersona: boolean;
+  companyName: string;
+}
+
+export type BackupValidationResult =
+  | { ok: true; backup: WorkspaceBackupV1; summary: BackupSummary }
+  | { ok: false; error: string };
 
 export type BuyerSeniorityId = 'c_level' | 'manager' | 'procurement' | 'staff';
 
@@ -169,7 +289,7 @@ export interface NextBestActionTones {
   direct: string;
 }
 
-export interface Deal {
+export interface Deal extends DealV2Fields {
   id: string;
   company: string;
   contactName: string;
@@ -246,11 +366,4 @@ export interface RolePlayRematch {
   scenario: string;
   objectionToPractice: string;
   source: 'record' | 'team' | 'crm';
-}
-
-export interface KieSettings {
-  apiKey: string;
-  model: string;
-  baseUrl: string;
-  tier: 'demo' | 'byok' | 'enterprise';
 }

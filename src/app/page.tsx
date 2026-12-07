@@ -13,6 +13,7 @@ import {
   Flame,
   Globe,
   Headphones,
+  Scale,
   SlidersHorizontal,
   TrendingUp,
   Wallet,
@@ -28,6 +29,9 @@ import {
   YAxis,
 } from 'recharts';
 import { HelpTip } from '@/components/HelpTip';
+import { PipelineIntelligenceCard } from '@/components/dashboard/PipelineIntelligenceCard';
+import { useDialogFocus } from '@/components/shell/useDialogFocus';
+import { weightedForecast } from '@/lib/forecast';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
 import { MONTHLY_STATS, WEEKLY_STATS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
@@ -37,6 +41,9 @@ import {
   TEMP_META,
   downloadTextFile,
   formatCompactThb,
+  formatNumber,
+  formatPercent,
+  formatThaiDate,
   formatThb,
 } from '@/lib/formatters';
 
@@ -84,32 +91,25 @@ export default function DashboardPage() {
     setMounted(true);
   }, []);
 
-  useEffect(() => {
-    if (!showBriefModal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowBriefModal(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showBriefModal]);
+  const briefModalRef = useDialogFocus(showBriefModal, () =>
+    setShowBriefModal(false)
+  );
 
   const chartData = period === 'weekly' ? WEEKLY_STATS : MONTHLY_STATS;
 
+  const forecast = useMemo(() => weightedForecast(deals), [deals]);
+
   const metrics = useMemo(() => {
     const activeDeals = deals.filter((d) => d.stage !== 'lost');
-    const totalPipeline = activeDeals.reduce((sum, d) => sum + d.value, 0);
     const hotDeals = activeDeals.filter((d) => d.temp === 'hot');
     const warmDeals = activeDeals.filter((d) => d.temp === 'warm');
     const coldDeals = activeDeals.filter((d) => d.temp === 'cold');
-    const overdueCount = activeDeals.filter((d) => d.isOverdue).length;
-
-    const totalLeads = chartData.reduce((s, item) => s + item.leads, 0);
-    const totalWon = chartData.reduce((s, item) => s + item.won, 0);
-    const winRate = totalLeads > 0 ? (totalWon / totalLeads) * 100 : 0;
+    const overdueCount = activeDeals.filter(
+      (d) => d.stage !== 'won' && d.isOverdue
+    ).length;
 
     return {
       activeCount: activeDeals.length,
-      totalPipeline,
       hotDeals,
       warmDeals,
       coldDeals,
@@ -117,10 +117,8 @@ export default function DashboardPage() {
       warmValue: warmDeals.reduce((s, d) => s + d.value, 0),
       coldValue: coldDeals.reduce((s, d) => s + d.value, 0),
       overdueCount,
-      winRate,
-      totalWon,
     };
-  }, [deals, chartData]);
+  }, [deals]);
 
   const funnelRows = useMemo(() => {
     const total = Math.max(metrics.activeCount, 1);
@@ -262,7 +260,7 @@ export default function DashboardPage() {
 
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <label htmlFor="dash-industry-select" className="sr-only">
-            สลับอุตสาหกรรม (20 ธุรกิจ)
+            สลับอุตสาหกรรม ({INDUSTRY_PRESETS.length} ธุรกิจ)
           </label>
           <select
             id="dash-industry-select"
@@ -278,6 +276,19 @@ export default function DashboardPage() {
           </select>
           <button
             type="button"
+            onClick={() => setOpenDrawer('notices')}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 tabular-nums"
+          >
+            <BellRing
+              className={`h-3.5 w-3.5 ${
+                metrics.overdueCount > 0 ? 'text-rose-500' : 'text-slate-400'
+              }`}
+              strokeWidth={1.75}
+            />
+            ติดตามเร่งด่วน ({formatNumber(metrics.overdueCount)})
+          </button>
+          <button
+            type="button"
             onClick={() => setOpenDrawer('persona')}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
           >
@@ -285,8 +296,8 @@ export default function DashboardPage() {
             ปรับ Persona เต็ม
           </button>
           <HelpTip
-            title="สลับ 20 อุตสาหกรรมไทย"
-            what="เลือกจำลองข้อมูลทั้งระบบให้ตรงกับธุรกิจจริงของคุณทั้ง 20 กลุ่ม (คลินิก, อสังหาฯ, โซลาร์, OEM, ประกัน ฯลฯ)"
+            title={`สลับ ${INDUSTRY_PRESETS.length} อุตสาหกรรมไทย`}
+            what={`เลือกจำลองข้อมูลทั้งระบบให้ตรงกับธุรกิจจริงของคุณทั้ง ${INDUSTRY_PRESETS.length} กลุ่ม (คลินิก, ทันตกรรม, รร.นานาชาติ, กฎหมาย, เกษตร, แฟรนไชส์, EV ฯลฯ)`}
             when="ใช้เปลี่ยนบริบททันทีเมื่อเริ่มใช้งานหรือต้องการเดโมให้ทีม/ลูกค้าแต่ละสาย"
             result="เปลี่ยนทั้งดีล CRM, ข้อโต้แย้ง, โครงสร้างใบเสนอราคา/ภาษี, สคริปต์ซ้อมขาย และข้อสอบสินค้าใน 1 คลิก"
           />
@@ -298,30 +309,51 @@ export default function DashboardPage() {
         aria-label="ตัวชี้วัดหลัก"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">
-                มูลค่า Pipeline รวม
+                Pipeline รวม
               </span>
               <HelpTip
                 title="มูลค่า Pipeline รวม"
-                what="ยอดรวมมูลค่าดีลทั้งหมดที่กำลังดำเนินการอยู่"
-                when="ใช้ประเมินเป้ายอดขายรวมของทีมในเดือนนี้"
+                what="ยอดรวมมูลค่าดีลทั้งหมดที่ยังดำเนินการอยู่ (ไม่รวมดีลที่ Lost)"
+                when="ใช้ประเมินมูลค่ารวมของโอกาสขายในมือทีมตอนนี้"
                 result="อัปเดตอัตโนมัติทันทีเมื่อมีการเพิ่มหรือแก้ไขดีลใน CRM"
               />
             </div>
             <Wallet className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
           </div>
           <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-            {formatCompactThb(metrics.totalPipeline)}
+            {formatCompactThb(forecast.total)}
           </p>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            {metrics.activeCount} ดีลกำลังติดตาม
+            {formatNumber(metrics.activeCount)} ดีลกำลังติดตาม
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-500">
+                Weighted Forecast
+              </span>
+              <HelpTip
+                title="Weighted Forecast (คาดการณ์ยอดถ่วงน้ำหนัก)"
+                what="คำนวณมูลค่าดีลคูณด้วยน้ำหนักโอกาสปิดตามขั้น: New 10% · Discovery 25% · Proposal 50% · Negotiation 75% · Won 100% · Lost 0%"
+                when="ใช้ประเมินยอดขายที่น่าจะเกิดขึ้นจริงแทนการดู Pipeline ดิบ"
+                result="อัปเดตอัตโนมัติตามขั้นดีลและมูลค่าปัจจุบันใน CRM"
+              />
+            </div>
+            <Scale className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+          </div>
+          <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+            {formatCompactThb(forecast.weighted)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">ถ่วงน้ำหนักตามขั้น</p>
+        </div>
+
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">
@@ -340,58 +372,37 @@ export default function DashboardPage() {
             {formatCompactThb(metrics.hotValue)}
           </p>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            {metrics.hotDeals.length} ดีลความสำคัญสูง
+            {formatNumber(metrics.hotDeals.length)} ดีลความสำคัญสูง
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">
-                อัตราปิดการขาย
+                Win Rate
               </span>
               <HelpTip
                 title="อัตราปิดการขาย (Win Rate)"
-                what="สัดส่วนดีลที่ปิดการขายสำเร็จเทียบกับจำนวน Lead ทั้งหมด"
-                when="ใช้ติดตามคุณภาพการคัดกรอง Lead และการปิดการขาย"
-                result="เปลี่ยนค่าตามช่วงเวลา รายสัปดาห์ / รายเดือน ที่เลือกบนกราฟ"
+                what="สัดส่วนดีลที่ปิดการขายสำเร็จ (Won) เทียบกับจำนวนดีลทั้งหมดในระบบ"
+                when="ใช้ติดตามประสิทธิภาพการคัดกรองและการปิดการขายจริงของทีม"
+                result="อัปเดตทันทีเมื่อมีการเปลี่ยนสถานะดีลเป็น Won หรือ Lost ใน CRM"
               />
             </div>
             <TrendingUp className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
           </div>
           <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-            {metrics.winRate.toFixed(1)}%
+            {formatPercent(forecast.winRate, 1)}
           </p>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            ปิดแล้ว {metrics.totalWon} ดีล ({period === 'weekly' ? '4 สัปดาห์' : '4 เดือน'})
+            ปิดชนะ {formatNumber(forecast.byStage.won.count)} จาก{' '}
+            {formatNumber(deals.length)} ดีล
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setOpenDrawer('notices')}
-          className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors hover:border-blue-300"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">
-              นัดติดตามเร่งด่วน
-            </span>
-            <BellRing
-              className={`h-4 w-4 ${
-                metrics.overdueCount > 0 ? 'text-rose-500' : 'text-slate-400'
-              }`}
-              strokeWidth={1.75}
-            />
-          </div>
-          <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-            {metrics.overdueCount} รายการ
-          </p>
-          <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue-600 group-hover:underline">
-            เปิดศูนย์แจ้งเตือน
-            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </p>
-        </button>
       </section>
+
+      {/* 1 Compact Tabbed Pipeline Intelligence Card (แหล่งที่มา | Funnel) */}
+      <PipelineIntelligenceCard deals={deals} mounted={mounted} />
 
       {/* Main Analytics Grid: BarChart (8 cols) + Funnel & MKT Export (4 cols) */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -494,6 +505,7 @@ export default function DashboardPage() {
                     fill="#2563EB"
                     radius={[5, 5, 0, 0]}
                     maxBarSize={22}
+                    isAnimationActive={false}
                   />
                   <Bar
                     dataKey="won"
@@ -501,6 +513,7 @@ export default function DashboardPage() {
                     fill="#10B981"
                     radius={[5, 5, 0, 0]}
                     maxBarSize={22}
+                    isAnimationActive={false}
                   />
                   <Bar
                     dataKey="followUp"
@@ -508,6 +521,7 @@ export default function DashboardPage() {
                     fill="#38BDF8"
                     radius={[5, 5, 0, 0]}
                     maxBarSize={22}
+                    isAnimationActive={false}
                   />
                   <Bar
                     dataKey="lost"
@@ -515,6 +529,7 @@ export default function DashboardPage() {
                     fill="#CBD5E1"
                     radius={[5, 5, 0, 0]}
                     maxBarSize={22}
+                    isAnimationActive={false}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -591,11 +606,19 @@ export default function DashboardPage() {
           {/* Sale <-> MKT 1-Click CSV Export */}
           <div className="mt-6 border-t border-slate-100 pt-5">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <span>Sale</span>
-                <ArrowLeftRight className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
-                <span>MKT Audience Sync</span>
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <span>Sale</span>
+                  <ArrowLeftRight className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
+                  <span>MKT Audience Sync</span>
+                </span>
+                <HelpTip
+                  title="ส่งออกรายชื่อ CSV ให้ทีม MKT"
+                  what="สร้างไฟล์ UTF-8 CSV แยกกลุ่มลูกค้า Hot / Warm / Cold หรือทั้งหมดพร้อมช่องทางที่มา"
+                  when="ใช้ส่งรายชื่อให้ทีมการตลาดทำ Retargeting หรือยิงโฆษณาตรงกลุ่ม"
+                  result="ดาวน์โหลดไฟล์ crystal-mkt-audience-*.csv ทันที"
+                />
+              </div>
               <span className="text-[11px] text-slate-400">UTF-8 CSV</span>
             </div>
 
@@ -761,12 +784,18 @@ export default function DashboardPage() {
       </section>
 
       {/* Priority Follow-Up Snapshot */}
-      <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-slate-900">
               Priority Deals
             </h2>
+            <HelpTip
+              title="ดีลเร่งด่วนที่ต้องติดตาม"
+              what="จัดอันดับ 4 ดีลสำคัญสุดตามสถานะเลยกำหนดและมูลค่าดีล"
+              when="ใช้เช็กรายชื่อที่ควรติดต่อก่อนในแต่ละวัน"
+              result="กดจัดการทั้งหมดเพื่อเข้าไปแก้ไขสถานะหรือบันทึกกิจกรรมใน CRM"
+            />
             {selectedTemp !== 'all' ? (
               <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 uppercase">
                 {selectedTemp}
@@ -782,8 +811,56 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left">
+        {/* Mobile Card List (< md) — Zero 390px Horizontal Overflow */}
+        <div className="divide-y divide-slate-100 md:hidden">
+          {priorityDeals.map((deal) => {
+            const tempInfo = TEMP_META[deal.temp];
+            return (
+              <div key={deal.id} className="space-y-2 px-5 py-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {deal.company}
+                    </p>
+                    <p className="truncate text-xs text-slate-500">
+                      {deal.contactName} · {deal.owner}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${tempInfo.badge}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${tempInfo.dot}`} />
+                    {tempInfo.label}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-600">
+                    {STAGE_LABELS[deal.stage]}
+                  </span>
+                  <span className="font-semibold text-slate-900 tabular-nums">
+                    {formatThb(deal.value)}
+                  </span>
+                </div>
+
+                <p
+                  className={`text-[11px] tabular-nums ${
+                    deal.isOverdue
+                      ? 'font-semibold text-rose-600'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  ติดตามถัดไป: {formatThaiDate(deal.nextFollowUpDate)}
+                  {deal.isOverdue ? ' (เลยกำหนด)' : ''}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop Table (md+) */}
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full text-left">
             <thead>
               <tr className="border-b border-slate-100 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
                 <th className="px-6 py-3">บริษัท / ผู้ติดต่อ</th>
@@ -829,7 +906,7 @@ export default function DashboardPage() {
                             : 'text-slate-500'
                         }
                       >
-                        {deal.nextFollowUpDate}
+                        {formatThaiDate(deal.nextFollowUpDate)}
                         {deal.isOverdue ? ' (เลยกำหนด)' : ''}
                       </span>
                     </td>
@@ -855,7 +932,11 @@ export default function DashboardPage() {
             aria-label="Master Customer Brief Sheet"
             className="fixed inset-0 z-50 flex items-center justify-center p-4"
           >
-            <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div
+              ref={briefModalRef}
+              tabIndex={-1}
+              className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl focus:outline-none"
+            >
               <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
                 <div>
                   <p className="text-[11px] font-medium text-blue-600">

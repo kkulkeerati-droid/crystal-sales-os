@@ -1,0 +1,729 @@
+'use client';
+
+import React, { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Database,
+  Download,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { HelpTip } from '@/components/HelpTip';
+import { MAX_BACKUP_BYTES, formatBackupFilename } from '@/lib/backup';
+import {
+  downloadTextFile,
+  formatNumber,
+  formatThaiDate,
+} from '@/lib/formatters';
+import { testKieConnection } from '@/lib/kieClient';
+import { useSalesOS } from '@/lib/store';
+import type { BackupSummary, WorkspaceBackupV1 } from '@/lib/types';
+import { useDialogFocus } from './useDialogFocus';
+
+type SettingsTab = 'ai' | 'backup';
+
+interface PendingImportState {
+  filename: string;
+  backup: WorkspaceBackupV1;
+  summary: BackupSummary;
+}
+
+export interface SettingsBackupModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function SettingsBackupModal({
+  isOpen,
+  onClose,
+}: SettingsBackupModalProps) {
+  const {
+    kieSettings,
+    setKieSettings,
+    setKieVerified,
+    clearApiKey,
+    exportBackup,
+    validateBackup,
+    importBackup,
+    deals,
+    roleplayHistory,
+  } = useSalesOS();
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>('ai');
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [healthStatus, setHealthStatus] = useState<string | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [keyActionNotice, setKeyActionNotice] = useState<string | null>(null);
+
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [preBackupDone, setPreBackupDone] = useState(false);
+  const [pendingImport, setPendingImport] =
+    useState<PendingImportState | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const modalRef = useDialogFocus(isOpen, onClose, Boolean(pendingImport));
+  const confirmRef = useDialogFocus(
+    Boolean(isOpen && pendingImport),
+    () => {
+      setPendingImport(null);
+      setPreBackupDone(false);
+    }
+  );
+
+  if (!isOpen) return null;
+
+  const trimmedKey = kieSettings.apiKey.trim();
+  const storageStatusMeta = !trimmedKey
+    ? {
+        label: 'ยังไม่ได้ตั้งค่า',
+        badgeClass: 'border-slate-200 bg-slate-100 text-slate-600',
+      }
+    : kieSettings.rememberKey
+    ? {
+        label: 'เก็บบนอุปกรณ์นี้',
+        badgeClass: 'border-blue-200 bg-blue-50 text-blue-700',
+      }
+    : {
+        label: 'เก็บในเซสชันนี้ (หายเมื่อปิดแท็บ)',
+        badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      };
+
+  const handleCheckHealth = async () => {
+    setCheckingHealth(true);
+    setHealthStatus(null);
+    setKeyActionNotice(null);
+    try {
+      const res = await testKieConnection(kieSettings);
+      setKieVerified(res.verified);
+      setHealthStatus(res.message);
+    } catch {
+      setKieVerified(false);
+      setHealthStatus(
+        'บนเว็บ Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Template ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง'
+      );
+    } finally {
+      setCheckingHealth(false);
+    }
+  };
+
+  const handleClearKey = () => {
+    clearApiKey();
+    setShowApiKey(false);
+    setHealthStatus(null);
+    setKeyActionNotice('ลบ API Key ออกจากเซสชันและอุปกรณ์เรียบร้อยแล้ว');
+  };
+
+  const handleExportWorkspace = () => {
+    const backup = exportBackup();
+    const filename = formatBackupFilename(new Date());
+    downloadTextFile(
+      filename,
+      JSON.stringify(backup, null, 2),
+      'application/json;charset=utf-8'
+    );
+    setImportError(null);
+    setExportNotice(
+      `ส่งออกไฟล์ ${filename} เรียบร้อยแล้ว (${formatNumber(deals.length)} ดีล · ${formatNumber(roleplayHistory.length)} เซสชัน)`
+    );
+  };
+
+  const handleDownloadCurrentBeforeImport = () => {
+    const backup = exportBackup();
+    const filename = formatBackupFilename(new Date());
+    downloadTextFile(
+      filename,
+      JSON.stringify(backup, null, 2),
+      'application/json;charset=utf-8'
+    );
+    setPreBackupDone(true);
+  };
+
+  const handleFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setImportError(null);
+    setImportSuccess(null);
+    setPreBackupDone(false);
+
+    if (file.size > MAX_BACKUP_BYTES) {
+      setImportError(
+        'ไฟล์สำรองมีขนาดเกิน 5 MB กรุณาเลือกไฟล์สำรองของ Crystal Sales OS ที่ถูกต้อง'
+      );
+      return;
+    }
+
+    try {
+      const text = await file.text();
+      const validation = validateBackup(text);
+      if (!validation.ok) {
+        setImportError(validation.error);
+        return;
+      }
+
+      setPendingImport({
+        filename: file.name,
+        backup: validation.backup,
+        summary: validation.summary,
+      });
+    } catch {
+      setImportError('ไม่สามารถอ่านไฟล์ที่เลือกได้ กรุณาลองใหม่อีกครั้ง');
+    }
+  };
+
+  const handleConfirmImport = () => {
+    if (!pendingImport) return;
+    importBackup(pendingImport.backup);
+    const { summary, filename } = pendingImport;
+    setPendingImport(null);
+    setPreBackupDone(false);
+    setImportSuccess(
+      `นำเข้าข้อมูลจาก ${filename} สำเร็จแล้ว (${formatNumber(summary.dealCount)} ดีล · ${formatNumber(summary.sessionCount)} เซสชัน)`
+    );
+  };
+
+  return (
+    <>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="ตั้งค่า AI และข้อมูลสำรอง"
+      >
+        <div
+          ref={modalRef}
+          tabIndex={-1}
+          onClick={(e) => e.stopPropagation()}
+          className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl focus:outline-none"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <KeyRound className="h-4 w-4 shrink-0 text-blue-600" strokeWidth={1.75} />
+              <h2 className="truncate text-base font-semibold text-slate-900">
+                ตั้งค่า AI &amp; ข้อมูลสำรอง
+              </h2>
+              <HelpTip
+                title="ตั้งค่า AI และสำรองข้อมูล"
+                what="จัดการ Kie.ai API Key อย่างปลอดภัยและส่งออก/นำเข้าข้อมูลพื้นที่ทำงานเป็นไฟล์ .json"
+                when="ใช้เมื่อต้องการสลับจาก Smart Template เป็น AI จริง หรือย้ายข้อมูลข้ามเครื่อง"
+                result="คีย์ถูกเก็บเฉพาะในเบราว์เซอร์ของคุณและไม่รวมในไฟล์สำรอง"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="ปิดหน้าต่างตั้งค่า"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            >
+              <X className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          {/* 2-Tab Bar */}
+          <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 sm:px-6">
+            <div
+              role="tablist"
+              aria-label="หมวดหมู่การตั้งค่า"
+              className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-200/60 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'ai'}
+                onClick={() => setActiveTab('ai')}
+                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                  activeTab === 'ai'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5" strokeWidth={1.75} />
+                ตั้งค่า AI &amp; คีย์
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'backup'}
+                onClick={() => setActiveTab('backup')}
+                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                  activeTab === 'backup'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Database className="h-3.5 w-3.5" strokeWidth={1.75} />
+                ข้อมูลและสำรอง
+              </button>
+            </div>
+          </div>
+
+          {/* Body */}
+          <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+            {activeTab === 'ai' ? (
+              <div className="space-y-4">
+                {/* Mode Selector */}
+                <div>
+                  <div className="mb-1.5 flex items-center gap-1.5">
+                    <span className="text-xs font-medium text-slate-700">
+                      โหมดการทำงาน
+                    </span>
+                    <HelpTip
+                      title="โหมด Smart Template vs AI (Kie.ai)"
+                      what="เลือกได้ระหว่าง Smart Template (เทมเพลตสำเร็จรูปไม่ใช้คีย์) หรือ BYOK / Enterprise เพื่อเชื่อม AI จริง"
+                      when="ใช้ BYOK เมื่อมี Kie.ai API Key ของตนเอง"
+                      result="ป้ายสถานะด้านบนจะแสดง Smart Template หรือ AI (Kie.ai) ตามโหมดจริง"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'demo', label: 'Smart Template' },
+                        { id: 'byok', label: 'BYOK Key' },
+                        { id: 'enterprise', label: 'Enterprise' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setKieSettings((prev) => ({ ...prev, tier: t.id }));
+                          if (t.id === 'demo') setKieVerified(false);
+                          setKeyActionNotice(null);
+                        }}
+                        className={`h-9 rounded-xl border px-2 text-xs font-medium transition-colors ${
+                          kieSettings.tier === t.id
+                            ? 'border-blue-600 bg-blue-50 text-blue-700'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* API Key Input + Storage Status */}
+                <div>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="kie-api-key"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Kie.ai API Key
+                    </label>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${storageStatusMeta.badgeClass}`}
+                    >
+                      {storageStatusMeta.label}
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <input
+                      id="kie-api-key"
+                      type={showApiKey ? 'text' : 'password'}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={kieSettings.apiKey}
+                      onChange={(e) => {
+                        setKieVerified(false);
+                        setKeyActionNotice(null);
+                        const val = e.target.value;
+                        setKieSettings((prev) => ({
+                          ...prev,
+                          apiKey: val,
+                          tier: val.trim() ? (prev.tier === 'enterprise' ? 'enterprise' : 'byok') : 'demo',
+                        }));
+                      }}
+                      placeholder="เช่น kie_live_xxxxxxxxxxxx (เว้นว่างเพื่อใช้ Smart Template)"
+                      className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((v) => !v)}
+                      aria-label={showApiKey ? 'ซ่อนคีย์' : 'แสดงคีย์'}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-600"
+                    >
+                      {showApiKey ? (
+                        <EyeOff className="h-4 w-4" strokeWidth={1.75} />
+                      ) : (
+                        <Eye className="h-4 w-4" strokeWidth={1.75} />
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Remember key checkbox + Clear API Key button */}
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(kieSettings.rememberKey)}
+                        onChange={(e) => {
+                          setKeyActionNotice(null);
+                          setKieSettings({ rememberKey: e.target.checked });
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+                      />
+                      <span>จำคีย์บนอุปกรณ์นี้</span>
+                    </label>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleClearKey}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-100/80"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        ลบ API Key
+                      </button>
+                      <HelpTip
+                        title="ลบ API Key ทันที"
+                        what="ล้างคีย์ออกจาก sessionStorage, localStorage และหน่วยความจำแอปทันที"
+                        when="ใช้เมื่อจบการใช้งานบนเครื่องสาธารณะหรือต้องการสลับกลับเป็น Smart Template"
+                        result="คีย์ถูกลบถาวรและโหมดกลับเป็น Smart Template ทันที"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* PDPA Privacy Notice */}
+                <div className="flex items-start gap-2.5 rounded-xl border border-slate-200/90 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+                  <ShieldCheck
+                    className="mt-0.5 h-4 w-4 shrink-0 text-blue-600"
+                    strokeWidth={1.75}
+                  />
+                  <p>
+                    คีย์ถูกเก็บในเบราว์เซอร์ของคุณเท่านั้น ไม่ถูกส่งไปเซิร์ฟเวอร์ของเรา และไม่รวมในไฟล์สำรอง
+                  </p>
+                </div>
+
+                {/* Model & Base URL */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="kie-model"
+                      className="mb-1.5 block text-xs font-medium text-slate-700"
+                    >
+                      โมเดล AI
+                    </label>
+                    <select
+                      id="kie-model"
+                      value={kieSettings.model}
+                      onChange={(e) =>
+                        setKieSettings({ model: e.target.value })
+                      }
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="gpt-4o-mini">gpt-4o-mini</option>
+                      <option value="gpt-4o">gpt-4o</option>
+                      <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                      <option value="claude-3-5-sonnet">claude-3-5-sonnet</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="kie-base-url"
+                      className="mb-1.5 block text-xs font-medium text-slate-700"
+                    >
+                      Base URL
+                    </label>
+                    <input
+                      id="kie-base-url"
+                      type="url"
+                      value={kieSettings.baseUrl}
+                      onChange={(e) => {
+                        setKieVerified(false);
+                        setKieSettings({ baseUrl: e.target.value });
+                      }}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {keyActionNotice ? (
+                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+                    {keyActionNotice}
+                  </p>
+                ) : null}
+
+                {healthStatus ? (
+                  <p className="rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-800">
+                    {healthStatus}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Export Card */}
+                <section className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-xs font-semibold text-slate-900">
+                          ส่งออกข้อมูลพื้นที่ทำงาน (.json)
+                        </h3>
+                        <HelpTip
+                          title="ส่งออกข้อมูลสำรอง .json"
+                          what="บันทึก Business Persona, ดีล CRM, แพ็กเกจ, เช็กลิสต์ และประวัติ Role-Play เป็นไฟล์ .json"
+                          when="ควรกดสำรองก่อนล้างเบราว์เซอร์หรือก่อนย้ายไปเปิดบนอุปกรณ์อื่น"
+                          result="ดาวน์โหลดไฟล์ crystal-sales-os-backup-YYYYMMDD.json โดยตัด API Key ออกเสมอ"
+                        />
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500 tabular-nums">
+                        ปัจจุบันมี {formatNumber(deals.length)} ดีล และประวัติ Role-Play {formatNumber(roleplayHistory.length)} เซสชัน (ไม่รวม API Key ในไฟล์สำรอง)
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleExportWorkspace}
+                    className="mt-3 inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700 sm:w-auto"
+                  >
+                    <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    ส่งออก .json
+                  </button>
+
+                  {exportNotice ? (
+                    <p className="mt-2.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                      <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                      <span>{exportNotice}</span>
+                    </p>
+                  ) : null}
+                </section>
+
+                {/* Import Card */}
+                <section className="rounded-xl border border-slate-200/90 bg-white p-4">
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-xs font-semibold text-slate-900">
+                      นำเข้าข้อมูลสำรอง (.json)
+                    </h3>
+                    <HelpTip
+                      title="นำเข้าข้อมูลจากไฟล์สำรอง"
+                      what="ตรวจสอบโครงสร้างไฟล์ .json (สูงสุด 5 MB) และแสดงสรุปให้ยืนยันก่อนแทนที่ข้อมูลปัจจุบัน"
+                      when="ใช้เมื่อต้องการกู้คืนข้อมูลหรือโอนข้อมูลจากเครื่องอื่น"
+                      result="หากไฟล์ถูกต้องจะเปิดหน้าต่างยืนยัน โดยจะไม่เขียนทับ API Key เดิมของคุณ"
+                    />
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                    รองรับไฟล์ .json จาก Crystal Sales OS (ขนาดไม่เกิน 5 MB) ระบบจะตรวจสอบความถูกต้องและให้ยืนยันก่อนบันทึก
+                  </p>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleFileSelected}
+                    className="sr-only"
+                    aria-label="เลือกไฟล์สำรอง .json"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="mt-3 inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 sm:w-auto"
+                  >
+                    <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    นำเข้า .json
+                  </button>
+
+                  {importError ? (
+                    <div
+                      role="alert"
+                      className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800"
+                    >
+                      <AlertTriangle
+                        className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
+                        strokeWidth={1.75}
+                      />
+                      <span>{importError}</span>
+                    </div>
+                  ) : null}
+
+                  {importSuccess ? (
+                    <div className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium text-emerald-800">
+                      <Check
+                        className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
+                        strokeWidth={2}
+                      />
+                      <span>{importSuccess}</span>
+                    </div>
+                  ) : null}
+                </section>
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 px-5 py-3.5 sm:px-6">
+            {activeTab === 'ai' ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCheckHealth}
+                  disabled={checkingHealth}
+                  className="inline-flex h-9 items-center rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {checkingHealth ? 'กำลังตรวจสอบ...' : 'ทดสอบการเชื่อมต่อ'}
+                </button>
+                <HelpTip
+                  title="ทดสอบการเชื่อมต่อ Kie.ai"
+                  what="ตรวจสอบความพร้อมของคีย์ที่กรอกและสถานะเซิร์ฟเวอร์"
+                  when="กดหลังกรอก API Key หรือเปลี่ยน Base URL / โมเดล"
+                  result="หากยืนยันสำเร็จ ป้ายสถานะจะเปลี่ยนเป็น AI (Kie.ai) ทันที"
+                />
+              </div>
+            ) : (
+              <span className="text-[11px] text-slate-400">
+                รองรับการสำรองข้อมูลแบบออฟไลน์
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="ml-auto inline-flex h-9 items-center rounded-xl bg-blue-600 px-4 text-xs font-medium text-white transition-colors hover:bg-blue-700"
+            >
+              เสร็จสิ้น
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Confirm Import Dialog (Esc & Focus-Safe) */}
+      {pendingImport ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ยืนยันการนำเข้าข้อมูลสำรอง"
+        >
+          <div
+            ref={confirmRef}
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl focus:outline-none"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-600" strokeWidth={1.75} />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  ยืนยันการนำเข้าข้อมูลสำรอง
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingImport(null);
+                  setPreBackupDone(false);
+                }}
+                aria-label="ปิดหน้าต่างยืนยันการนำเข้า"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <div className="space-y-3.5 px-5 py-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                คำเตือน: การนำเข้าข้อมูลจากไฟล์นี้<strong>จะแทนที่ข้อมูลปัจจุบัน</strong>ในพื้นที่ทำงานทั้งหมด (API Key ของคุณจะไม่ถูกเขียนทับ)
+              </div>
+
+              <dl className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs">
+                <div>
+                  <dt className="text-slate-500">จำนวนดีล</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                    {formatNumber(pendingImport.summary.dealCount)} รายการ
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">เซสชัน Role-Play</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                    {formatNumber(pendingImport.summary.sessionCount)} ครั้ง
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">แพ็กเกจ</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                    {pendingImport.summary.packageTier === 'core'
+                      ? 'Core 3,990'
+                      : 'Full + Training 4,990'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">เวอร์ชันไฟล์</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                    v{formatNumber(pendingImport.summary.schemaVersion)}
+                  </dd>
+                </div>
+                <div className="col-span-2 border-t border-slate-200/70 pt-2">
+                  <dt className="text-slate-500">วันที่ส่งออกไฟล์</dt>
+                  <dd className="mt-0.5 font-medium text-slate-800 tabular-nums">
+                    {formatThaiDate(pendingImport.summary.exportedAt, {
+                      includeTime: true,
+                    })}
+                    {pendingImport.summary.companyName
+                      ? ` · ${pendingImport.summary.companyName}`
+                      : ''}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadCurrentBeforeImport}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  ดาวน์โหลดสำรองปัจจุบันก่อน
+                </button>
+                {preBackupDone ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                    <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                    สำรองแล้ว
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingImport(null);
+                  setPreBackupDone(false);
+                }}
+                className="inline-flex h-9 items-center rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmImport}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                ยืนยันนำเข้าข้อมูล
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

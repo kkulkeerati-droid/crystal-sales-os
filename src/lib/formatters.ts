@@ -1,27 +1,198 @@
-import type { Deal } from '@/lib/types';
+import { LOSS_REASON_LABELS, type Deal } from './types';
+
+export { LOSS_REASON_LABELS };
+
+const THAI_MONTHS_SHORT = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
+] as const;
+
+const THAI_MONTHS_LONG = [
+  'มกราคม',
+  'กุมภาพันธ์',
+  'มีนาคม',
+  'เมษายน',
+  'พฤษภาคม',
+  'มิถุนายน',
+  'กรกฎาคม',
+  'สิงหาคม',
+  'กันยายน',
+  'ตุลาคม',
+  'พฤศจิกายน',
+  'ธันวาคม',
+] as const;
+
+function safeNumeric(value: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function parseDateSafe(input?: string | Date | null): Date | null {
+  if (!input) return null;
+  if (input instanceof Date) {
+    return Number.isNaN(input.getTime()) ? null : input;
+  }
+  const trimmed = String(input).trim();
+  if (!trimmed || trimmed === '-') return null;
+
+  // Avoid UTC timezone shift on YYYY-MM-DD calendar strings
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]) - 1;
+    const day = Number(dateOnlyMatch[3]);
+    const localDate = new Date(year, month, day);
+    if (
+      localDate.getFullYear() === year &&
+      localDate.getMonth() === month &&
+      localDate.getDate() === day
+    ) {
+      return localDate;
+    }
+    return null;
+  }
+
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatNumber(
+  value: number,
+  maximumFractionDigits = 0
+): string {
+  return new Intl.NumberFormat('th-TH', {
+    maximumFractionDigits,
+  }).format(safeNumeric(value));
+}
+
+export function formatPercent(
+  value: number,
+  maximumFractionDigits = 0
+): string {
+  const formatted = new Intl.NumberFormat('th-TH', {
+    maximumFractionDigits,
+  }).format(safeNumeric(value));
+  return `${formatted}%`;
+}
 
 export function formatThb(value: number): string {
   return new Intl.NumberFormat('th-TH', {
     style: 'currency',
     currency: 'THB',
     maximumFractionDigits: 0,
-  }).format(value);
+  }).format(safeNumeric(value));
 }
 
 export function formatCompactThb(value: number): string {
-  if (value >= 1_000_000) {
-    return `฿${(value / 1_000_000).toFixed(2)}M`;
+  const safe = safeNumeric(value);
+  if (safe >= 1_000_000) {
+    return `฿${(safe / 1_000_000).toFixed(2)}M`;
   }
-  if (value >= 1_000) {
-    return `฿${Math.round(value / 1_000).toLocaleString('th-TH')}K`;
+  if (safe >= 1_000) {
+    return `฿${formatNumber(Math.round(safe / 1_000))}K`;
   }
-  return `฿${value.toLocaleString('th-TH')}`;
+  return `฿${formatNumber(safe)}`;
 }
 
 export function formatDuration(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+  const safe = Math.max(0, Math.floor(safeNumeric(seconds)));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatThaiDate(
+  iso?: string | Date | null,
+  options?: { short?: boolean; includeTime?: boolean }
+): string {
+  const parsed = parseDateSafe(iso);
+  if (!parsed) return '-';
+
+  const useShort = options?.short !== false;
+  const day = parsed.getDate();
+  const monthIdx = parsed.getMonth();
+  const buddhistYear = parsed.getFullYear() + 543;
+  const monthLabel = useShort
+    ? THAI_MONTHS_SHORT[monthIdx]
+    : THAI_MONTHS_LONG[monthIdx];
+
+  const base = `${day} ${monthLabel} ${buddhistYear}`;
+  if (!options?.includeTime) return base;
+
+  const hh = String(parsed.getHours()).padStart(2, '0');
+  const mm = String(parsed.getMinutes()).padStart(2, '0');
+  return `${base} ${hh}:${mm} น.`;
+}
+
+export interface CountdownMeta {
+  days: number;
+  label: string;
+  tone: 'overdue' | 'today' | 'upcoming' | 'none';
+}
+
+export function getCountdownMeta(
+  targetOrDays?: string | number | Date | null,
+  now: Date = new Date()
+): CountdownMeta {
+  if (targetOrDays === null || targetOrDays === undefined || targetOrDays === '') {
+    return { days: 0, label: '-', tone: 'none' };
+  }
+
+  let diffDays: number;
+  if (typeof targetOrDays === 'number') {
+    if (!Number.isFinite(targetOrDays)) {
+      return { days: 0, label: '-', tone: 'none' };
+    }
+    diffDays = Math.round(targetOrDays);
+  } else {
+    const targetDate = parseDateSafe(targetOrDays);
+    if (!targetDate) {
+      return { days: 0, label: '-', tone: 'none' };
+    }
+    const startTarget = new Date(
+      targetDate.getFullYear(),
+      targetDate.getMonth(),
+      targetDate.getDate()
+    ).getTime();
+    const startNow = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate()
+    ).getTime();
+    diffDays = Math.round((startTarget - startNow) / 86_400_000);
+  }
+
+  if (diffDays === 0) {
+    return { days: 0, label: 'วันนี้', tone: 'today' };
+  }
+  if (diffDays === 1) {
+    return { days: 1, label: 'พรุ่งนี้', tone: 'upcoming' };
+  }
+  if (diffDays > 1) {
+    return { days: diffDays, label: `อีก ${formatNumber(diffDays)} วัน`, tone: 'upcoming' };
+  }
+  const overdueDays = Math.abs(diffDays);
+  return {
+    days: diffDays,
+    label: `เกินกำหนด ${formatNumber(overdueDays)} วัน`,
+    tone: 'overdue',
+  };
+}
+
+export function formatCountdownDays(
+  targetOrDays?: string | number | Date | null,
+  now: Date = new Date()
+): string {
+  return getCountdownMeta(targetOrDays, now).label;
 }
 
 export function downloadTextFile(
@@ -40,8 +211,17 @@ export function downloadTextFile(
   URL.revokeObjectURL(url);
 }
 
+function fallbackCompactDate(now = new Date()): string {
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}${mm}${dd}`;
+}
+
 export function downloadDealIcs(deal: Deal): void {
-  const dateCompact = (deal.nextFollowUpDate || '2026-12-06').replace(/-/g, '');
+  const dateCompact = deal.nextFollowUpDate
+    ? deal.nextFollowUpDate.replace(/-/g, '')
+    : fallbackCompactDate();
   const dtStart = `${dateCompact}T100000`;
   const dtEnd = `${dateCompact}T103000`;
   const uid = `${deal.id}@crystal-sales-os.local`;
@@ -82,7 +262,7 @@ export function formatNoticeMessage(
     header,
     `ผู้ติดต่อ: ${deal.contactName} (${deal.contactRole})`,
     `มูลค่าดีล: ${formatThb(deal.value)} | สถานะ: ${deal.temp.toUpperCase()}`,
-    `กำหนดติดตาม: ${deal.nextFollowUpDate} | ผู้ดูแล: ${deal.owner}`,
+    `กำหนดติดตาม: ${formatThaiDate(deal.nextFollowUpDate)} | ผู้ดูแล: ${deal.owner}`,
     `ข้อความแนะนำ: ${deal.nextBestActions.friendly}`,
   ].join('\n');
 }

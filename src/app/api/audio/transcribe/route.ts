@@ -12,11 +12,29 @@ interface DemoMomPayload {
   callScore: number;
 }
 
-function buildDemoTranscriptResponse(filename?: string, durationSec = 42) {
+function redactSecret(text: string, secret?: string): string {
+  if (!text || !secret || secret.length < 4) return text;
+  return text.split(secret).join('[REDACTED]');
+}
+
+function normalizeUpstreamBaseUrl(raw?: string | null): string {
+  const fallback = 'https://api.kie.ai/v1';
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return fallback;
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return fallback;
+  }
+}
+
+function buildExplicitDemoResponse(filename?: string, durationSec = 15) {
   const transcript =
     'เซลส์: สวัสดีครับคุณกิตติพงษ์ วันนี้ขออัปเดตเรื่องระบบบริหารทีมขายที่เราคุยกันไว้สัปดาห์ก่อนนะครับ\n' +
     'ลูกค้า: ครับ ตอนนี้ทีมขาย 15 คนยังบันทึกข้อมูลใน Excel กับไลน์กลุ่มอยู่เลย ทำให้ตอนประชุมวันจันทร์ผมไม่เห็นตัวเลข Real-time\n' +
-    'เซลส์: เข้าใจเลยครับ ของเราสามารถกดอัดเสียงสรุปหลังวางสาย 15 วินาที แล้วระบบจะสร้าง MoM พร้อมอัปเดต Pipeline ให้อัตโนมัติ\n' +
+    'เซลส์: เข้าใจเลยครับ ของเราสามารถสรุปบันทึกหลังประชุมแล้วอัปเดต Pipeline ให้อัตโนมัติ\n' +
     'ลูกค้า: ฟังดูดีครับ แต่กังวลเรื่องเวลา Migrate ข้อมูลเก่ากับกลัวทีมหน้างานไม่ยอมใช้ อีกอย่างราคาแพ็กเกจรายปีสูงกว่าที่ตั้งงบไว้เล็กน้อย\n' +
     'เซลส์: เรามีทีม Customer Success ช่วยโอนข้อมูล Excel ให้ฟรีภายใน 48 ชั่วโมง และจัด Onboarding 14 วันให้ทีมหน้างานใช้งานเป็นทันทีครับ\n' +
     'ลูกค้า: ถ้ามีทีมช่วยโอนข้อมูลให้ด้วย ก็น่าสนใจมากครับ ส่งใบเสนอราคาพร้อมแผน 14 วันมาให้ผมดูวันศุกร์นี้ได้เลย';
@@ -46,16 +64,12 @@ function buildDemoTranscriptResponse(filename?: string, durationSec = 42) {
   return {
     ok: true,
     mode: 'demo' as const,
+    isSampleDemo: true,
+    aiSource: 'smart-template' as const,
     language: 'th',
-    filename: filename || 'demo-sales-call.webm',
+    filename: filename || 'sample-demo-call.webm',
     durationSec,
     transcript,
-    segments: [
-      { speaker: 'เซลส์', time: '00:00', text: 'ทักทายและทวนเป้าหมายการอัปเดตระบบทีมขาย' },
-      { speaker: 'ลูกค้า', time: '00:09', text: 'ระบุปัญหาทีม 15 คนใช้ Excel/LINE ทำให้ไม่เห็น Pipeline' },
-      { speaker: 'ลูกค้า', time: '00:24', text: 'กังวลเรื่อง Migrate ข้อมูลและทีมหน้างานไม่ยอมใช้' },
-      { speaker: 'เซลส์', time: '00:34', text: 'เสนอทีม CS ช่วยโอนข้อมูลฟรี 48 ชม. + แผน 14 วัน' },
-    ],
     mom,
   };
 }
@@ -81,7 +95,9 @@ export async function POST(req: NextRequest) {
         filename = fileEntry.name || filename;
       }
       const modeEntry = formData.get('mode');
-      if (modeEntry === 'demo') forceDemo = true;
+      if (modeEntry === 'demo') {
+        forceDemo = true;
+      }
       const durEntry = formData.get('durationSec');
       if (typeof durEntry === 'string' && Number(durEntry) > 0) {
         durationSec = Number(durEntry);
@@ -91,68 +107,151 @@ export async function POST(req: NextRequest) {
         filename?: string;
         durationSec?: number;
         mode?: string;
-        transcript?: string;
       };
       if (json.filename) filename = json.filename;
       if (typeof json.durationSec === 'number' && json.durationSec > 0) {
         durationSec = json.durationSec;
       }
-      if (json.mode === 'demo' || !apiKey) {
+      // STRICT HONESTY: ONLY allow demo response when caller explicitly passes mode === 'demo'
+      if (json.mode === 'demo') {
         forceDemo = true;
       }
+    } else {
+      const msg =
+        'รูปแบบข้อมูลที่ส่งมาไม่ถูกต้อง กรุณาอัปโหลดเป็นไฟล์เสียง (multipart/form-data)';
+      return NextResponse.json(
+        { ok: false, code: 'INVALID_CONTENT_TYPE', error: msg, message: msg },
+        { status: 400 }
+      );
     }
   } catch {
+    const msg =
+      'ไม่สามารถอ่านไฟล์เสียงหรือข้อมูลที่อัปโหลดได้ กรุณาลองใหม่อีกครั้ง';
     return NextResponse.json(
-      {
-        ok: false,
-        error: 'ไม่สามารถอ่านไฟล์เสียงหรือข้อมูลที่อัปโหลดได้ กรุณาลองใหม่อีกครั้ง',
-      },
+      { ok: false, code: 'BAD_REQUEST_PAYLOAD', error: msg, message: msg },
       { status: 400 }
     );
   }
 
-  // Live Whisper / OpenAI-compatible transcription if key & audio file are present
-  if (!forceDemo && apiKey && audioFile) {
-    try {
-      const upstreamForm = new FormData();
-      upstreamForm.append('file', audioFile, filename);
-      upstreamForm.append('model', 'whisper-1');
-      upstreamForm.append('language', 'th');
-
-      const baseUrl = (
-        req.headers.get('x-kie-base-url')?.trim() || 'https://api.kie.ai/v1'
-      ).replace(/\/+$/, '');
-
-      const res = await fetch(`${baseUrl}/audio/transcriptions`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: upstreamForm,
-      });
-
-      if (res.ok) {
-        const data = (await res.json()) as { text?: string };
-        const text = data.text?.trim();
-        if (text) {
-          const demoBase = buildDemoTranscriptResponse(filename, durationSec);
-          return NextResponse.json({
-            ...demoBase,
-            mode: 'live' as const,
-            transcript: text,
-            mom: {
-              ...demoBase.mom,
-              summary: `ถอดเสียงจริงสำเร็จ (${filename}): ${text.slice(0, 220)}${
-                text.length > 220 ? '...' : ''
-              }`,
-            },
-          });
-        }
-      }
-    } catch {
-      // Fall back cleanly to structured Thai demo response so recording workflow never blocks
-    }
+  // Only explicit demo requests receive sample demo data
+  if (forceDemo) {
+    return NextResponse.json(buildExplicitDemoResponse(filename, durationSec));
   }
 
-  return NextResponse.json(buildDemoTranscriptResponse(filename, durationSec));
+  // Real audio transcription checks — NEVER fall back to fake demo transcript
+  if (!audioFile || audioFile.size === 0) {
+    const msg =
+      'ไม่พบไฟล์เสียงที่อัปโหลด กรุณาเลือกไฟล์ .mp3, .m4a, .wav หรือ .webm อีกครั้ง หรือใช้แท็บวางข้อความแทน';
+    return NextResponse.json(
+      { ok: false, code: 'MISSING_AUDIO_FILE', error: msg, message: msg },
+      { status: 422 }
+    );
+  }
+
+  if (!apiKey) {
+    const msg =
+      'ยังไม่ได้ตั้งค่า API Key สำหรับเซิร์ฟเวอร์ถอดเสียง ระบบจะไม่สร้างบันทึกการประชุมจำลองจากไฟล์เสียง กรุณาวางข้อความแชทหรือพิมพ์สรุปในแท็บวางข้อความแทน';
+    return NextResponse.json(
+      { ok: false, code: 'NO_TRANSCRIPTION_API_KEY', error: msg, message: msg },
+      { status: 422 }
+    );
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+
+  try {
+    const upstreamForm = new FormData();
+    upstreamForm.append('file', audioFile, filename);
+    upstreamForm.append('model', 'whisper-1');
+    upstreamForm.append('language', 'th');
+
+    const baseUrl = normalizeUpstreamBaseUrl(req.headers.get('x-kie-base-url'));
+
+    const res = await fetch(`${baseUrl}/audio/transcriptions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: upstreamForm,
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeout);
+
+    if (!res.ok) {
+      const statusHint =
+        res.status === 401 || res.status === 403
+          ? 'API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งานบริการถอดเสียง'
+          : `บริการถอดเสียงต้นทางตอบกลับผิดพลาด (HTTP ${res.status})`;
+      const msg = redactSecret(
+        `${statusHint} ระบบจะไม่สร้างบันทึกการประชุมจำลอง กรุณาลองใหม่หรือใช้แท็บวางข้อความแทน`,
+        apiKey
+      );
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'UPSTREAM_WHISPER_ERROR',
+          error: msg,
+          message: msg,
+        },
+        { status: 502 }
+      );
+    }
+
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.toLowerCase().includes('application/json')) {
+      const msg =
+        'บริการถอดเสียงตอบกลับในรูปแบบที่ไม่รองรับ ระบบจะไม่สร้างบันทึกการประชุมจำลอง กรุณาใช้แท็บวางข้อความแทน';
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'UPSTREAM_INVALID_RESPONSE',
+          error: msg,
+          message: msg,
+        },
+        { status: 502 }
+      );
+    }
+
+    const data = (await res.json()) as { text?: string };
+    const text = typeof data.text === 'string' ? data.text.trim() : '';
+
+    if (!text) {
+      const msg =
+        'ไม่พบข้อความเสียงพูดในไฟล์ที่อัปโหลด ระบบจะไม่สร้างบันทึกการประชุมจำลอง กรุณาตรวจสอบไฟล์เสียงหรือใช้แท็บวางข้อความแทน';
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'EMPTY_TRANSCRIPTION',
+          error: msg,
+          message: msg,
+        },
+        { status: 422 }
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      mode: 'live' as const,
+      aiSource: 'kie-ai' as const,
+      language: 'th',
+      filename,
+      durationSec,
+      transcript: text,
+    });
+  } catch {
+    clearTimeout(timeout);
+    const msg =
+      'เชื่อมต่อเซิร์ฟเวอร์ถอดเสียงไม่สำเร็จหรือหมดเวลาเชื่อมต่อ ระบบจะไม่สร้างบันทึกการประชุมจำลอง กรุณาลองใหม่หรือวางข้อความในแท็บวางข้อความแทน';
+    return NextResponse.json(
+      {
+        ok: false,
+        code: 'UPSTREAM_NETWORK_ERROR',
+        error: msg,
+        message: msg,
+      },
+      { status: 502 }
+    );
+  }
 }

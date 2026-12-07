@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Bell,
   Briefcase,
@@ -15,12 +16,9 @@ import {
   ChevronRight,
   Copy,
   Cpu,
-  Eye,
-  EyeOff,
   FileText,
   Headphones,
   HelpCircle,
-  KeyRound,
   Layers,
   LayoutDashboard,
   Lock,
@@ -33,7 +31,6 @@ import {
   X,
 } from 'lucide-react';
 import { INDUSTRY_CATEGORIES, INDUSTRY_PRESETS } from '@/lib/industryPresets';
-import { testKieConnection } from '@/lib/kieClient';
 import { useSalesOS } from '@/lib/store';
 import type { BusinessPersona, Deal, IndustryCategory } from '@/lib/types';
 import {
@@ -42,6 +39,9 @@ import {
   formatNoticeMessage,
 } from '@/lib/formatters';
 import { HelpTip } from './HelpTip';
+import { InAppBrowserBanner } from './shell/InAppBrowserBanner';
+import { SettingsBackupModal } from './shell/SettingsBackupModal';
+import { useDialogFocus } from './shell/useDialogFocus';
 
 interface NavItem {
   href: string;
@@ -170,7 +170,7 @@ const NAV_ITEMS: NavItem[] = [
       'เลือกโหมด Discovery Call หรือ Cold Call 15 วินาที และเลือกระดับลูกค้า (C-Level / Manager / จัดซื้อ / Staff)',
       'พิมพ์คำตอบหรือกดปุ่มไมโครโฟนเพื่อพูดภาษาไทยโต้ตอบ และเปิดสวิตช์เสียงลูกค้า (TTS) ได้ตามต้องการ',
       'ติดตามคะแนน 4 แกนด้านขวา (Opening, Discovery, Objection, Closing) ให้แตะ 80+ เพื่อผ่านเกณฑ์',
-      'หากตั้งค่า Kie.ai API Key ในเมนูตั้งค่า ระบบจะเชื่อมต่อโมเดลสดอัตโนมัติ หรือใช้ Smart Demo ได้ทันที',
+      'หากตั้งค่า Kie.ai API Key ในเมนูตั้งค่า ระบบจะเชื่อมต่อโมเดลสดอัตโนมัติ หรือใช้ Smart Template ได้ทันที',
     ],
   },
   {
@@ -271,6 +271,8 @@ const PERSONA_STEPS: Array<{
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
+    storageBlocked,
+    aiMode,
     persona,
     activePreset,
     updatePersonaField,
@@ -280,10 +282,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     completenessPct,
     deals,
     markDealContacted,
-    kieSettings,
-    setKieSettings,
-    kieVerified,
-    setKieVerified,
     openDrawer,
     setOpenDrawer,
     packageTier,
@@ -295,6 +293,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [presetQuery, setPresetQuery] = useState('');
   const [presetCategory, setPresetCategory] = useState<'all' | IndustryCategory>('all');
   const [syncDealsOnPreset, setSyncDealsOnPreset] = useState(true);
+  const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
 
   const filteredPresets = useMemo(() => {
     const q = presetQuery.trim().toLowerCase();
@@ -315,10 +314,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [noticeChannel, setNoticeChannel] = useState<'slack' | 'telegram' | 'line'>('line');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [healthStatus, setHealthStatus] = useState<string | null>(null);
-  const [checkingHealth, setCheckingHealth] = useState(false);
-
   const normalizedPath = useMemo(() => {
     if (!pathname || pathname === '/') return '/';
     return pathname.replace(/\/+$/, '') || '/';
@@ -331,15 +326,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isOnTopPage = activeNav.group === 'ontop';
 
-  // Close drawer/modal on Escape
-  useEffect(() => {
-    if (openDrawer === 'none') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenDrawer('none');
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openDrawer, setOpenDrawer]);
+  const closeDrawer = () => setOpenDrawer('none');
+  const personaDialogRef = useDialogFocus(openDrawer === 'persona', closeDrawer);
+  const noticesDialogRef = useDialogFocus(openDrawer === 'notices', closeDrawer);
+  const guideDialogRef = useDialogFocus(openDrawer === 'guide', closeDrawer);
 
   // Compute notification buckets cleanly using dynamic today date
   const { overdueDeals, todayDeals, coldDeals, badgeCount } = useMemo(() => {
@@ -384,28 +374,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const handleCheckHealth = async () => {
-    setCheckingHealth(true);
-    setHealthStatus(null);
-    try {
-      const res = await testKieConnection(kieSettings);
-      setKieVerified(res.verified);
-      setHealthStatus(res.message);
-    } catch {
-      setKieVerified(false);
-      setHealthStatus(
-        'บนเว็บ Demo Static ไม่สามารถยิงคีย์ตรงได้เนื่องจาก CORS — ระบบสลับเป็น Smart Thai Mode ให้อัตโนมัติ หรือ deploy บน Vercel/Cloudflare เพื่อใช้คีย์จริง'
-      );
-    } finally {
-      setCheckingHealth(false);
-    }
-  };
-
   const currentStepData =
     PERSONA_STEPS.find((s) => s.step === personaStep) ?? PERSONA_STEPS[0];
 
-  const hasTypedKey = Boolean(kieSettings.apiKey.trim()) && kieSettings.tier !== 'demo';
-  const isLiveKie = kieVerified && hasTypedKey;
+  const isKieAiActive = aiMode === 'kie-ai';
+  const aiModeLabel = isKieAiActive ? 'AI (Kie.ai)' : 'Smart Template';
+  const aiBadgeClass = isKieAiActive
+    ? 'border-blue-200 bg-blue-50 text-blue-700'
+    : 'border-slate-200 bg-slate-100 text-slate-700';
+  const aiDotClass = isKieAiActive ? 'bg-blue-600' : 'bg-slate-400';
 
   return (
     <div className="flex min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-slate-900">
@@ -572,26 +549,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="truncate text-[11px] text-slate-500">
               {persona.companyName.trim()
                 ? persona.companyName
-                : 'คลิกเลือก 1 ใน 20 อุตสาหกรรม'}
+                : `คลิกเลือก 1 ใน ${INDUSTRY_PRESETS.length} อุตสาหกรรม`}
             </p>
           </button>
 
-          <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isLiveKie
-                    ? 'bg-emerald-500'
-                    : hasTypedKey
-                    ? 'bg-amber-500'
-                    : 'bg-blue-500'
-                }`}
-              />
-              {isLiveKie
-                ? 'Kie.ai Live'
-                : hasTypedKey
-                ? 'Key ยังไม่ยืนยัน'
-                : 'Smart Demo'}
+          <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${aiBadgeClass}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${aiDotClass}`} />
+              {aiModeLabel}
             </span>
             <button
               type="button"
@@ -607,7 +574,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Content Area */}
       <div className="flex min-w-0 max-w-full flex-1 flex-col">
         {/* Calm 56px Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3.5 backdrop-blur-md md:gap-3 md:px-7 print:hidden">
+        <header
+          data-print-hide="true"
+          className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3.5 backdrop-blur-md md:gap-3 md:px-7 print:hidden"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white md:hidden">
               <Layers className="h-3.5 w-3.5" strokeWidth={2} />
@@ -624,6 +594,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Honest AI Mode Pill + HelpTip */}
+            <div className="hidden items-center gap-1 sm:inline-flex">
+              <button
+                type="button"
+                onClick={() => setOpenDrawer('settings')}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors hover:opacity-90 ${aiBadgeClass}`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${aiDotClass}`} />
+                <span>{aiModeLabel}</span>
+              </button>
+              <HelpTip
+                title="สถานะการทำงาน AI ปัจจุบัน"
+                what="Smart Template คือสูตรข้อความและข้อมูลอุตสาหกรรมสำเร็จรูปโดยไม่ได้เรียก AI ส่วน AI (Kie.ai) คือการเชื่อมต่อโมเดลจริงด้วยคีย์ของคุณ"
+                when="สังเกตป้ายนี้เพื่อทราบว่าผลลัพธ์มาจากเทมเพลตหรือโมเดล AI จริง"
+                result="คลิกที่ป้ายเพื่อเปิดหน้าตั้งค่า API Key และสำรองข้อมูล"
+              />
+            </div>
+
             {/* Compact Topbar Tier Switcher for Live C-Level Demos */}
             <div
               role="group"
@@ -709,7 +697,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Mobile Secondary Quick-Links Strip for Proposal & X-Ray */}
+        {/* In-App Browser Guard Banner (LINE / Facebook / Instagram) */}
+        <InAppBrowserBanner />
+
+        {/* Non-Blocking Storage Unavailable Notice */}
+        {storageBlocked && !storageNoticeDismissed ? (
+          <div
+            role="status"
+            aria-label="แจ้งเตือนพื้นที่จัดเก็บเบราว์เซอร์ถูกปิด"
+            className="w-full min-w-0 border-b border-amber-200/90 bg-amber-50 px-3.5 py-2 text-amber-900 md:px-7 print:hidden"
+          >
+            <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-2 sm:items-center">
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 sm:mt-0"
+                  strokeWidth={1.75}
+                />
+                <p className="min-w-0 text-xs leading-snug">
+                  เบราว์เซอร์ปิดการบันทึกข้อมูลถาวร (เช่น Private Mode): ข้อมูลที่แก้ไขจะไม่คงอยู่หลังรีเฟรชหน้า แนะนำให้ส่งออกไฟล์สำรอง .json ก่อนปิดแท็บ
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOpenDrawer('settings')}
+                  className="inline-flex h-7 items-center rounded-lg border border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100/70"
+                >
+                  สำรองข้อมูล .json
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStorageNoticeDismissed(true)}
+                  aria-label="ปิดการแจ้งเตือนพื้นที่จัดเก็บ"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100/80"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Mobile Secondary Quick-Links Strip for Proposal, X-Ray & Honest AI Badge */}
         <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200/70 bg-white px-3.5 py-2 md:hidden print:hidden">
           {(['/proposals', '/xray'] as const).map((href) => {
             const item = NAV_ITEMS.find((n) => n.href === href);
@@ -733,6 +762,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
           <button
             type="button"
+            onClick={() => setOpenDrawer('settings')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium sm:hidden ${aiBadgeClass}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${aiDotClass}`} />
+            {aiModeLabel}
+          </button>
+          <button
+            type="button"
             onClick={() =>
               setPackageTier((prev) => (prev === 'core' ? 'full' : 'core'))
             }
@@ -743,7 +780,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Page Body */}
-        <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
+        <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 overflow-x-clip px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
           {/* Non-Blocking On-Top Upgrade Banner when previewing Core 3,990 on On-Top routes */}
           {packageTier === 'core' && isOnTopPage ? (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/90 bg-blue-50/70 px-5 py-3.5 print:hidden">
@@ -812,10 +849,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* 1. 3-Step Persona Wizard Slide-Over Drawer (with 20-Industry Preset Library) */}
       {openDrawer === 'persona' ? (
         <div
+          ref={personaDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label="ตั้งค่า Business Persona"
-          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl"
+          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl focus:outline-none"
         >
           <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
             <div className="flex items-center gap-2">
@@ -826,7 +865,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {completenessPct}%
               </span>
               <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 sm:inline">
-                20 อุตสาหกรรมไทย
+                {INDUSTRY_PRESETS.length} อุตสาหกรรมไทย
               </span>
             </div>
             <button
@@ -845,7 +884,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <Building2 className="h-3.5 w-3.5 text-blue-600" strokeWidth={1.75} />
-                  เลือกกลุ่มธุรกิจสำเร็จรูป (20 อุตสาหกรรม)
+                  เลือกกลุ่มธุรกิจสำเร็จรูป ({INDUSTRY_PRESETS.length} อุตสาหกรรม)
                 </span>
                 <div className="flex items-center gap-3">
                   <button
@@ -953,7 +992,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 })}
                 {filteredPresets.length === 0 ? (
                   <p className="col-span-2 py-4 text-center text-xs text-slate-400">
-                    ไม่พบกลุ่มธุรกิจที่ตรงกับคำค้นหา ลองพิมพ์คำสั้นลงหรือเลือก ทั้งหมด (20)
+                    ไม่พบกลุ่มธุรกิจที่ตรงกับคำค้นหา ลองพิมพ์คำสั้นลงหรือเลือก ทั้งหมด ({INDUSTRY_PRESETS.length})
                   </p>
                 ) : null}
               </div>
@@ -1075,10 +1114,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* 2. Notifications Slide-Over Drawer */}
       {openDrawer === 'notices' ? (
         <div
+          ref={noticesDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label="ศูนย์แจ้งเตือนการติดตามลูกค้า"
-          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
+          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl focus:outline-none"
         >
           <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
             <div className="flex items-center gap-2">
@@ -1224,172 +1265,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
 
-      {/* 3. Kie.ai Settings Modal */}
-      {openDrawer === 'settings' ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="ตั้งค่าการเชื่อมต่อ Kie.ai"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
-                <h2 className="text-base font-semibold text-slate-900">
-                  ตั้งค่า Kie.ai API
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpenDrawer('none')}
-                aria-label="ปิดหน้าต่างตั้งค่า"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </div>
-
-            <div className="space-y-4 px-6 py-5">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  โหมดการทำงาน
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'demo', label: 'Smart Demo' },
-                      { id: 'byok', label: 'BYOK Key' },
-                      { id: 'enterprise', label: 'Enterprise' },
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setKieSettings((prev) => ({ ...prev, tier: t.id }));
-                        if (t.id === 'demo') setKieVerified(false);
-                      }}
-                      className={`h-9 rounded-xl border text-xs font-medium transition-colors ${
-                        kieSettings.tier === t.id
-                          ? 'border-blue-600 bg-blue-50 text-blue-700'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="kie-api-key"
-                  className="mb-1.5 block text-xs font-medium text-slate-700"
-                >
-                  Kie.ai API Key
-                </label>
-                <div className="relative">
-                  <input
-                    id="kie-api-key"
-                    type={showApiKey ? 'text' : 'password'}
-                    value={kieSettings.apiKey}
-                    onChange={(e) => {
-                      setKieVerified(false);
-                      setKieSettings((prev) => ({
-                        ...prev,
-                        apiKey: e.target.value,
-                        tier: e.target.value.trim() ? 'byok' : 'demo',
-                      }));
-                    }}
-                    placeholder="เช่น kie_live_xxxxxxxxxxxx (เว้นว่างเพื่อใช้ Demo)"
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey((v) => !v)}
-                    aria-label={showApiKey ? 'ซ่อนคีย์' : 'แสดงคีย์'}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-600"
-                  >
-                    {showApiKey ? (
-                      <EyeOff className="h-4 w-4" strokeWidth={1.75} />
-                    ) : (
-                      <Eye className="h-4 w-4" strokeWidth={1.75} />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="kie-model"
-                    className="mb-1.5 block text-xs font-medium text-slate-700"
-                  >
-                    โมเดล AI
-                  </label>
-                  <select
-                    id="kie-model"
-                    value={kieSettings.model}
-                    onChange={(e) =>
-                      setKieSettings((prev) => ({ ...prev, model: e.target.value }))
-                    }
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
-                  >
-                    <option value="gpt-4o-mini">gpt-4o-mini</option>
-                    <option value="gpt-4o">gpt-4o</option>
-                    <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                    <option value="claude-3-5-sonnet">claude-3-5-sonnet</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="kie-base-url"
-                    className="mb-1.5 block text-xs font-medium text-slate-700"
-                  >
-                    Base URL
-                  </label>
-                  <input
-                    id="kie-base-url"
-                    type="url"
-                    value={kieSettings.baseUrl}
-                    onChange={(e) => {
-                      setKieVerified(false);
-                      setKieSettings((prev) => ({ ...prev, baseUrl: e.target.value }));
-                    }}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {healthStatus ? (
-                <p className="rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-800">
-                  {healthStatus}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="flex items-center justify-between border-t border-slate-200/80 px-6 py-4">
-              <button
-                type="button"
-                onClick={handleCheckHealth}
-                disabled={checkingHealth}
-                className="inline-flex h-9 items-center rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
-              >
-                {checkingHealth ? 'กำลังตรวจสอบ...' : 'ทดสอบการเชื่อมต่อ'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpenDrawer('none')}
-                className="inline-flex h-9 items-center rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-medium text-white shadow-xs hover:opacity-95"
-              >
-                เสร็จสิ้น
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {/* 3. Kie.ai Settings & Backup Modal */}
+      <SettingsBackupModal
+        isOpen={openDrawer === 'settings'}
+        onClose={closeDrawer}
+      />
 
       {/* 4. View-Aware ? คู่มือหน้านี้ Modal */}
       {openDrawer === 'guide' ? (
@@ -1399,7 +1279,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="คู่มือการใช้งานหน้านี้"
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div
+            ref={guideDialogRef}
+            tabIndex={-1}
+            className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl focus:outline-none"
+          >
             <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
               <div>
                 <p className="text-[11px] font-medium text-blue-600">
@@ -1419,7 +1303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
-            <div className="px-6 py-5">
+            <div className="flex-1 overflow-y-auto px-6 py-5">
               <ol className="space-y-3.5">
                 {activeNav.guideSteps.map((step, idx) => (
                   <li key={idx} className="flex items-start gap-3 text-sm leading-relaxed text-slate-700">
@@ -1430,6 +1314,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </li>
                 ))}
               </ol>
+
+              <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-600">
+                <p className="font-semibold text-slate-800">
+                  ข้อมูลเพิ่มเติมของระบบ
+                </p>
+                <ul className="space-y-1.5">
+                  <li>
+                    <span className="font-medium text-slate-800">
+                      Smart Template vs AI (Kie.ai):
+                    </span>{' '}
+                    Smart Template ใช้สูตรสำเร็จรูปออฟไลน์โดยไม่ต้องใช้คีย์ ส่วน AI (Kie.ai) จะเรียกโมเดลจริงเมื่อตั้งค่าและยืนยัน API Key
+                  </li>
+                  <li>
+                    <span className="font-medium text-slate-800">
+                      การสำรองข้อมูล:
+                    </span>{' '}
+                    ส่งออกและนำเข้าไฟล์ .json ได้ใน ตั้งค่า &gt; ข้อมูลและสำรอง (ระบบจะไม่รวม API Key ลงในไฟล์สำรอง)
+                  </li>
+                </ul>
+              </div>
             </div>
 
             <div className="flex justify-end border-t border-slate-200/80 px-6 py-3.5">

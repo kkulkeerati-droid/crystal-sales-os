@@ -31,6 +31,13 @@ import {
   YAxis,
 } from 'recharts';
 import { HelpTip } from '@/components/HelpTip';
+import { RoleplayProgressSection } from '@/components/team/RoleplayProgressSection';
+import {
+  TEMP_META,
+  formatCompactThb,
+  formatDuration,
+  formatNumber,
+} from '@/lib/formatters';
 import { buildCallFeedFromPreset } from '@/lib/industryPresets';
 import { TEAM_REPS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
@@ -40,11 +47,6 @@ import type {
   IndustryPreset,
   TeamRep,
 } from '@/lib/types';
-import {
-  TEMP_META,
-  formatCompactThb,
-  formatDuration,
-} from '@/lib/formatters';
 
 interface TrainingPillar {
   id: string;
@@ -145,7 +147,9 @@ function buildDynamicTraining(
     },
   ];
 
-  const hasPersona = Boolean(persona.companyName.trim() || persona.productService.trim());
+  const hasPersona = Boolean(
+    persona.companyName.trim() || persona.productService.trim()
+  );
   const sourceLabel = specNote
     ? hasPersona
       ? `${preset.label} (${brand}) + สเปกเพิ่มเติม`
@@ -157,7 +161,10 @@ function buildDynamicTraining(
   return { pillars, questions, sourceLabel };
 }
 
-function getRepCoachingPlan(rep: TeamRep, preset: IndustryPreset): RepCoachingPlan {
+function getRepCoachingPlan(
+  rep: TeamRep,
+  preset: IndustryPreset
+): RepCoachingPlan {
   const topDeal = preset.sampleDeals[0]?.company ?? 'ลูกค้ารายใหญ่ของทีม';
   const topObj = rep.recentObjection;
 
@@ -185,19 +192,22 @@ function getRepCoachingPlan(rep: TeamRep, preset: IndustryPreset): RepCoachingPl
   };
 }
 
-const COACHING_CHECKS_STORAGE_KEY = 'crystal_sales_os_coaching_checks_v1';
-
 export default function TeamCommandPage() {
   const router = useRouter();
-  const { persona, activePreset, setRematchContext, setOpenDrawer } =
-    useSalesOS();
+  const {
+    persona,
+    activePreset,
+    roleplayHistory,
+    coachingChecks,
+    setCoachingChecks,
+    setRematchContext,
+    setOpenDrawer,
+  } = useSalesOS();
 
   const [activeTab, setActiveTab] = useState<'command' | 'quiz'>('command');
   const [mounted, setMounted] = useState(false);
   const [coachingRep, setCoachingRep] = useState<TeamRep | null>(null);
   const [selectedCall, setSelectedCall] = useState<CallFeedItem | null>(null);
-  const [checkedPoints, setCheckedPoints] = useState<Record<string, boolean>>({});
-  const [checksHydrated, setChecksHydrated] = useState(false);
 
   // Dynamic Product Training Quiz state
   const [extraSpec, setExtraSpec] = useState('');
@@ -208,32 +218,7 @@ export default function TeamCommandPage() {
 
   useEffect(() => {
     setMounted(true);
-    try {
-      const saved = window.localStorage.getItem(COACHING_CHECKS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Record<string, boolean>;
-        if (parsed && typeof parsed === 'object') {
-          setCheckedPoints(parsed);
-        }
-      }
-    } catch {
-      // Ignore malformed storage entry
-    } finally {
-      setChecksHydrated(true);
-    }
   }, []);
-
-  useEffect(() => {
-    if (!checksHydrated) return;
-    try {
-      window.localStorage.setItem(
-        COACHING_CHECKS_STORAGE_KEY,
-        JSON.stringify(checkedPoints)
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [checksHydrated, checkedPoints]);
 
   useEffect(() => {
     if (!coachingRep && !selectedCall) return;
@@ -259,7 +244,8 @@ export default function TeamCommandPage() {
       const seed = activePreset.sampleDeals[idx];
       return {
         ...rep,
-        role: seed?.owner.match(/\(([^)]+)\)/)?.[1] ?? activePreset.label.slice(0, 14),
+        role:
+          seed?.owner.match(/\(([^)]+)\)/)?.[1] ?? activePreset.label.slice(0, 14),
         avgDealValue: seed?.value ?? baseVal,
         recentObjection: heat[idx]?.category ?? rep.recentObjection,
       };
@@ -307,20 +293,27 @@ export default function TeamCommandPage() {
     setAppliedSpec(extraSpec);
     setAnswers({});
     setSubmitted(false);
-    setGeneratedNotice('สร้างบทเรียน 4 เสาหลักและข้อสอบ 3 ข้อจากข้อมูลสินค้าเรียบร้อยแล้ว');
+    setGeneratedNotice(
+      'สร้างบทเรียน 4 เสาหลักและข้อสอบ 3 ข้อจากข้อมูลสินค้าเรียบร้อยแล้ว'
+    );
     window.setTimeout(() => setGeneratedNotice(null), 2600);
   };
 
   const toggleChecklistPoint = (repId: string, idx: number) => {
     const key = `${repId}-${idx}`;
-    setCheckedPoints((prev) => ({ ...prev, [key]: !prev[key] }));
+    setCoachingChecks((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const sendRepToRolePlay = (rep: TeamRep) => {
     setRematchContext({
       company: `โจทย์ซ้อมของ ${rep.name} (${rep.role})`,
       contactName: rep.name,
-      buyerLevel: rep.role === 'B2B' ? 'procurement' : rep.role === 'SDR' ? 'staff' : 'c_level',
+      buyerLevel:
+        rep.role === 'B2B'
+          ? 'procurement'
+          : rep.role === 'SDR'
+          ? 'staff'
+          : 'c_level',
       scenario: rep.coachingFocus,
       objectionToPractice: rep.recentObjection,
       source: 'team',
@@ -343,14 +336,14 @@ export default function TeamCommandPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Clean 2-Tab Switcher: Team Command & 1-on-1 Coaching vs Product Training Quiz */}
-      <div className="flex items-center justify-between gap-2.5">
+    <div className="min-w-0 space-y-6">
+      {/* Clean 2-Tab Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <button
             type="button"
             onClick={() => setActiveTab('command')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'command'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -362,7 +355,7 @@ export default function TeamCommandPage() {
           <button
             type="button"
             onClick={() => setActiveTab('quiz')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'quiz'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -374,10 +367,10 @@ export default function TeamCommandPage() {
         </div>
 
         <HelpTip
-          title="การพัฒนาทีม (On-Top Add-On)"
-          what="สลับระหว่างหน้าสั่งการทีมขาย 1-on-1 (พร้อมแผน 30-60-90 วัน) และห้องสร้างบทเรียน + ข้อสอบอัตโนมัติจากข้อมูลสินค้า"
+          title="การพัฒนาทีมและติดตามผล Role-Play"
+          what="สลับระหว่างหน้าสั่งการทีมขาย 1-on-1 (พร้อมตารางความก้าวหน้า Role-Play และแผน 30-60-90 วัน) และห้องสร้างบทเรียน + ข้อสอบอัตโนมัติ"
           when="ใช้ฝึกพนักงานใหม่ก่อนออกพบลูกค้าและตรวจมาตรฐานทีมขายรายสัปดาห์"
-          result="สร้างชุดอบรมที่ตรงกับสินค้าจริงและวางแผนพัฒนาเซลส์รายคนอย่างเป็นระบบ"
+          result="เช็กลิสต์โค้ชและคะแนน Role-Play บันทึกผ่านระบบ Workspace ของแอปและรวมอยู่ในไฟล์สำรอง .json อัตโนมัติ"
         />
       </div>
 
@@ -393,7 +386,7 @@ export default function TeamCommandPage() {
                 <Award className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
               </div>
               <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {teamSummary.avgScore} / 100
+                {formatNumber(teamSummary.avgScore)} / 100
               </p>
               <p className="mt-1 text-xs text-slate-500">เกณฑ์มาตรฐานทีม ≥80</p>
             </div>
@@ -403,13 +396,18 @@ export default function TeamCommandPage() {
                 <span className="text-xs font-medium text-slate-500">
                   ผ่านเกณฑ์พร้อมลงสนาม
                 </span>
-                <SlidersHorizontal className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
+                <SlidersHorizontal
+                  className="h-4 w-4 text-emerald-600"
+                  strokeWidth={1.75}
+                />
               </div>
               <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {teamSummary.passCount} / {dynamicReps.length} คน
+                {formatNumber(teamSummary.passCount)} /{' '}
+                {formatNumber(dynamicReps.length)} คน
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                ต้องซ้อมเพิ่ม {dynamicReps.length - teamSummary.passCount} คน
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                ต้องซ้อมเพิ่ม{' '}
+                {formatNumber(dynamicReps.length - teamSummary.passCount)} คน
               </p>
             </div>
 
@@ -418,22 +416,35 @@ export default function TeamCommandPage() {
                 <span className="text-xs font-medium text-slate-500">
                   Cloud PBX Call Volume
                 </span>
-                <PhoneCall className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
+                <PhoneCall
+                  className="h-4 w-4 text-slate-400"
+                  strokeWidth={1.75}
+                />
               </div>
               <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {teamSummary.totalCalls} สาย
+                {formatNumber(teamSummary.totalCalls)} สาย
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                บันทึกอัตโนมัติพร้อม MoM ล่าสุด {callFeed.length} สาย ({activePreset.label})
+                บันทึกอัตโนมัติพร้อม MoM ล่าสุด {formatNumber(callFeed.length)}{' '}
+                สาย ({activePreset.label})
               </p>
             </div>
           </section>
+
+          {/* Role-Play Progress & History (filtered by activePreset.id) */}
+          <RoleplayProgressSection
+            roleplayHistory={roleplayHistory}
+            industryId={activePreset.id}
+            industryLabel={activePreset.label}
+            reps={dynamicReps}
+            onStartRoleplay={() => router.push('/roleplay')}
+          />
 
           {/* Main Grid: Team Leaderboard (7 cols) + Recharts Horizontal BarChart Heatmap (5 cols) */}
           <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Team Leaderboard */}
             <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
-              <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-semibold text-slate-900">
                     Team Leaderboard
@@ -454,7 +465,7 @@ export default function TeamCommandPage() {
                   return (
                     <div
                       key={rep.id}
-                      className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition-colors hover:bg-slate-50/70"
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition-colors hover:bg-slate-50/70 sm:px-6"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-blue-700">
@@ -468,7 +479,8 @@ export default function TeamCommandPage() {
                             </span>
                           </p>
                           <p className="text-xs text-slate-500 tabular-nums">
-                            {rep.callsCount} สาย · Win Rate {rep.winRate}% · เฉลี่ย{' '}
+                            {formatNumber(rep.callsCount)} สาย · Win Rate{' '}
+                            {formatNumber(rep.winRate)}% · เฉลี่ย{' '}
                             {formatCompactThb(rep.avgDealValue)}
                           </p>
                         </div>
@@ -477,7 +489,7 @@ export default function TeamCommandPage() {
                       <div className="flex items-center gap-3">
                         <div className="text-right">
                           <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                            {rep.score}/100
+                            {formatNumber(rep.score)}/100
                           </p>
                           <span
                             className={`inline-flex items-center gap-1 text-[11px] font-medium ${
@@ -507,7 +519,7 @@ export default function TeamCommandPage() {
               </div>
             </div>
 
-            {/* Win/Loss Objection Heatmap (Real Recharts Horizontal BarChart) */}
+            {/* Win/Loss Objection Heatmap (Recharts Horizontal BarChart) */}
             <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-5">
               <div className="mb-4 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
@@ -521,7 +533,9 @@ export default function TeamCommandPage() {
                     result="นำเมาส์ชี้บนแท่งกราฟเพื่อดูอัตราชนะเมื่อรับมือได้และแนวทางตอบกลับ"
                   />
                 </div>
-                <span className="text-xs text-slate-400 tabular-nums">รวม 100%</span>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  รวม 100%
+                </span>
               </div>
 
               <div className="h-[250px] w-full min-w-0 overflow-hidden">
@@ -548,24 +562,25 @@ export default function TeamCommandPage() {
                       <YAxis
                         type="category"
                         dataKey="shortLabel"
-                        width={136}
+                        width={120}
                         axisLine={false}
                         tickLine={false}
-                        tick={{ fill: '#475569', fontSize: 11.5 }}
+                        tick={{ fill: '#475569', fontSize: 11 }}
                       />
                       <Tooltip
                         cursor={{ fill: '#F8FAFC' }}
                         content={({ active, payload }) => {
                           if (!active || !payload?.length) return null;
-                          const item = payload[0].payload as (typeof heatmapData)[number];
+                          const item = payload[0]
+                            .payload as (typeof heatmapData)[number];
                           return (
                             <div className="max-w-[260px] rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-lg">
                               <p className="font-semibold text-slate-900">
                                 {item.category}
                               </p>
                               <p className="mt-1 text-slate-600 tabular-nums">
-                                สัดส่วน: {item.percentage}% · Win Rate เมื่อรับมือได้:{' '}
-                                {item.winRateWhenHandled}%
+                                สัดส่วน: {item.percentage}% · Win Rate
+                                เมื่อรับมือได้: {item.winRateWhenHandled}%
                               </p>
                               <p className="mt-1.5 text-[11px] leading-relaxed text-blue-700">
                                 แนวตอบ: {item.sampleRebuttal}
@@ -574,11 +589,21 @@ export default function TeamCommandPage() {
                           );
                         }}
                       />
-                      <Bar dataKey="percentage" radius={[0, 6, 6, 0]} barSize={20}>
+                      <Bar
+                        dataKey="percentage"
+                        radius={[0, 6, 6, 0]}
+                        barSize={20}
+                      >
                         {heatmapData.map((entry, idx) => (
                           <Cell
                             key={entry.id}
-                            fill={idx === 0 ? '#2563EB' : idx === 1 ? '#3B82F6' : '#93C5FD'}
+                            fill={
+                              idx === 0
+                                ? '#2563EB'
+                                : idx === 1
+                                ? '#3B82F6'
+                                : '#93C5FD'
+                            }
                           />
                         ))}
                       </Bar>
@@ -591,9 +616,9 @@ export default function TeamCommandPage() {
             </div>
           </section>
 
-          {/* Live Cloud PBX Call Feed */}
+          {/* Live Cloud PBX Call Feed (Table on md+, Card List on <md) */}
           <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
                 <h2 className="text-sm font-semibold text-slate-900">
@@ -609,7 +634,8 @@ export default function TeamCommandPage() {
               <span className="text-xs text-slate-400">อัปเดตอัตโนมัติ</span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[780px] text-left">
                 <thead>
                   <tr className="border-b border-slate-100 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
@@ -633,11 +659,15 @@ export default function TeamCommandPage() {
                           <p className="text-xs font-semibold text-slate-900 tabular-nums">
                             {call.timestamp}
                           </p>
-                          <p className="text-xs text-slate-500">{call.repName}</p>
+                          <p className="text-xs text-slate-500">
+                            {call.repName}
+                          </p>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-2">
-                            <span className={`h-1.5 w-1.5 rounded-full ${tempInfo.dot}`} />
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${tempInfo.dot}`}
+                            />
                             <p className="max-w-[210px] truncate font-medium text-slate-900">
                               {call.company}
                             </p>
@@ -657,10 +687,12 @@ export default function TeamCommandPage() {
                         <td className="px-4 py-3.5 text-right">
                           <span
                             className={`text-xs font-semibold tabular-nums ${
-                              call.score >= 80 ? 'text-emerald-700' : 'text-amber-700'
+                              call.score >= 80
+                                ? 'text-emerald-700'
+                                : 'text-amber-700'
                             }`}
                           >
-                            {call.score}/100
+                            {formatNumber(call.score)}/100
                           </span>
                         </td>
                         <td className="px-6 py-3.5 text-right">
@@ -670,7 +702,10 @@ export default function TeamCommandPage() {
                               onClick={() => setSelectedCall(call)}
                               className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
                             >
-                              <FileText className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
+                              <FileText
+                                className="h-3.5 w-3.5 text-slate-400"
+                                strokeWidth={1.75}
+                              />
                               ดู MoM
                             </button>
                             <button
@@ -678,7 +713,10 @@ export default function TeamCommandPage() {
                               onClick={() => sendCallToRolePlay(call)}
                               className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
                             >
-                              <Headphones className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              <Headphones
+                                className="h-3.5 w-3.5"
+                                strokeWidth={1.75}
+                              />
                               ซ้อมแก้มือ
                             </button>
                           </div>
@@ -689,16 +727,81 @@ export default function TeamCommandPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Card List (<md) */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {callFeed.map((call) => {
+                const tempInfo = TEMP_META[call.temp];
+                return (
+                  <div key={call.id} className="space-y-2.5 px-4 py-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${tempInfo.dot}`}
+                          />
+                          <p className="truncate text-xs font-semibold text-slate-900">
+                            {call.company}
+                          </p>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                          {call.timestamp} · {call.repName} ·{' '}
+                          {formatDuration(call.durationSec)}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 text-xs font-semibold tabular-nums ${
+                          call.score >= 80
+                            ? 'text-emerald-700'
+                            : 'text-amber-700'
+                        }`}
+                      >
+                        {formatNumber(call.score)}/100
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600">
+                      ข้อโต้แย้ง: {call.keyObjection}
+                    </p>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCall(call)}
+                        className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <FileText
+                          className="h-3.5 w-3.5 text-slate-400"
+                          strokeWidth={1.75}
+                        />
+                        ดู MoM
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => sendCallToRolePlay(call)}
+                        className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white hover:bg-blue-700"
+                      >
+                        <Headphones
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.75}
+                        />
+                        ซ้อมแก้มือ
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </section>
         </>
       ) : (
         /* TAB 2: Dynamic Product Training from System Data (Persona + Extra Spec) */
         <div className="space-y-6">
           {/* Dynamic Source Input Card */}
-          <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-semibold text-slate-900">
                     แหล่งข้อมูลสินค้าสำหรับสร้างบทเรียนและข้อสอบ
                   </h2>
@@ -707,7 +810,8 @@ export default function TeamCommandPage() {
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  ดึงชื่อสินค้า ช่วงราคา USP และข้อโต้แย้งอัตโนมัติจาก Business Persona หรือวางโบรชัวร์เพิ่มเติมด้านล่าง
+                  ดึงชื่อสินค้า ช่วงราคา USP และข้อโต้แย้งอัตโนมัติจาก Business
+                  Persona หรือวางโบรชัวร์เพิ่มเติมด้านล่าง
                 </p>
               </div>
 
@@ -716,7 +820,10 @@ export default function TeamCommandPage() {
                 onClick={() => setOpenDrawer('persona')}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
               >
-                <UserCog className="h-3.5 w-3.5 text-slate-500" strokeWidth={1.75} />
+                <UserCog
+                  className="h-3.5 w-3.5 text-slate-500"
+                  strokeWidth={1.75}
+                />
                 แก้ไข Business Persona
               </button>
             </div>
@@ -726,7 +833,8 @@ export default function TeamCommandPage() {
               <div>
                 <p className="text-[11px] text-slate-400">สินค้า / บริการหลัก</p>
                 <p className="mt-0.5 font-medium text-slate-800">
-                  {persona.productService.trim() || activePreset.persona.productService}
+                  {persona.productService.trim() ||
+                    activePreset.persona.productService}
                 </p>
               </div>
               <div>
@@ -764,19 +872,23 @@ export default function TeamCommandPage() {
             <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
               {generatedNotice ? (
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
+                  <CheckCircle2
+                    className="h-4 w-4 text-emerald-600"
+                    strokeWidth={1.75}
+                  />
                   {generatedNotice}
                 </span>
               ) : (
                 <span className="text-[11px] text-slate-400">
-                  กดปุ่มด้านขวาเพื่ออัปเดตบทเรียน 4 เสาหลักและข้อสอบให้ตรงกับสินค้าล่าสุด
+                  กดปุ่มด้านขวาเพื่ออัปเดตบทเรียน 4
+                  เสาหลักและข้อสอบให้ตรงกับสินค้าล่าสุด
                 </span>
               )}
 
               <button
                 type="button"
                 onClick={handleGenerateTraining}
-                className="inline-flex h-9 items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95"
+                className="inline-flex h-9 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
               >
                 <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} />
                 สร้างบทเรียน & ข้อสอบจากข้อมูลสินค้านี้
@@ -808,14 +920,15 @@ export default function TeamCommandPage() {
           </section>
 
           {/* 3-Question Interactive Certification Quiz */}
-          <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
                   แบบทดสอบรับรองความรู้สินค้า (Product Certification Quiz)
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  ตอบครบ 3 ข้อเพื่อประเมินความพร้อมพร้อมดูคำตอบมาตรฐานสำหรับตอบลูกค้า
+                  ตอบครบ 3
+                  ข้อเพื่อประเมินความพร้อมพร้อมดูคำตอบมาตรฐานสำหรับตอบลูกค้า
                 </p>
               </div>
 
@@ -828,8 +941,8 @@ export default function TeamCommandPage() {
                         : 'bg-amber-50 text-amber-700'
                     }`}
                   >
-                    คะแนน {quizScore.correct}/{quizScore.total} ({quizScore.pct}%) ·{' '}
-                    {quizScore.pct >= 80 ? 'PASS' : 'ทบทวนเพิ่ม'}
+                    คะแนน {quizScore.correct}/{quizScore.total} ({quizScore.pct}%)
+                    · {quizScore.pct >= 80 ? 'PASS' : 'ทบทวนเพิ่ม'}
                   </span>
                   <button
                     type="button"
@@ -930,12 +1043,16 @@ export default function TeamCommandPage() {
               <div className="mt-4 flex justify-end border-t border-slate-100 pt-5">
                 <button
                   type="button"
-                  disabled={Object.keys(answers).length < trainingContent.questions.length}
+                  disabled={
+                    Object.keys(answers).length <
+                    trainingContent.questions.length
+                  }
                   onClick={() => setSubmitted(true)}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:opacity-45"
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-45"
                 >
                   <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
-                  ส่งคำตอบประเมินผล ({Object.keys(answers).length}/{trainingContent.questions.length})
+                  ส่งคำตอบประเมินผล ({Object.keys(answers).length}/
+                  {trainingContent.questions.length})
                 </button>
               </div>
             ) : null}
@@ -943,7 +1060,7 @@ export default function TeamCommandPage() {
         </div>
       )}
 
-      {/* 1-on-1 Coaching Slide-Over Drawer (with 30-60-90 Day Plan & Manager Checklist) */}
+      {/* 1-on-1 Coaching Slide-Over Drawer (uses store coachingChecks) */}
       {coachingRep && repPlan ? (
         <>
           <div
@@ -955,9 +1072,9 @@ export default function TeamCommandPage() {
             role="dialog"
             aria-modal="true"
             aria-label={`โค้ช 1-on-1 ${coachingRep.name}`}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-slate-200 bg-white shadow-2xl sm:w-[440px]"
           >
-            <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
               <div>
                 <p className="text-[11px] font-medium text-blue-600">
                   1-on-1 Coaching & 30–60–90 Plan
@@ -976,24 +1093,24 @@ export default function TeamCommandPage() {
               </button>
             </div>
 
-            <div className="flex-1 divide-y divide-slate-100 overflow-y-auto px-6">
+            <div className="flex-1 divide-y divide-slate-100 overflow-y-auto px-5">
               <div className="grid grid-cols-3 gap-3 py-4">
                 <div>
                   <p className="text-[11px] text-slate-400">คะแนนรวม</p>
                   <p className="mt-0.5 text-lg font-semibold text-slate-900 tabular-nums">
-                    {coachingRep.score}/100
+                    {formatNumber(coachingRep.score)}/100
                   </p>
                 </div>
                 <div>
                   <p className="text-[11px] text-slate-400">Win Rate</p>
                   <p className="mt-0.5 text-lg font-semibold text-slate-900 tabular-nums">
-                    {coachingRep.winRate}%
+                    {formatNumber(coachingRep.winRate)}%
                   </p>
                 </div>
                 <div>
                   <p className="text-[11px] text-slate-400">จำนวนสาย</p>
                   <p className="mt-0.5 text-lg font-semibold text-slate-900 tabular-nums">
-                    {coachingRep.callsCount}
+                    {formatNumber(coachingRep.callsCount)}
                   </p>
                 </div>
               </div>
@@ -1001,7 +1118,10 @@ export default function TeamCommandPage() {
               {/* 30 - 60 - 90 Day Coaching Plan */}
               <div className="py-5">
                 <div className="flex items-center gap-1.5">
-                  <CalendarRange className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+                  <CalendarRange
+                    className="h-4 w-4 text-blue-600"
+                    strokeWidth={1.75}
+                  />
                   <h3 className="text-xs font-semibold text-slate-900">
                     แผนพัฒนา 30 – 60 – 90 วัน
                   </h3>
@@ -1009,9 +1129,21 @@ export default function TeamCommandPage() {
 
                 <div className="mt-3 space-y-3">
                   {[
-                    { tag: '30 วัน: วางรากฐาน', text: repPlan.day30, dot: 'bg-blue-600' },
-                    { tag: '60 วัน: ยกระดับ Win Rate', text: repPlan.day60, dot: 'bg-sky-500' },
-                    { tag: '90 วัน: ปั้นเป็น Top Closer', text: repPlan.day90, dot: 'bg-emerald-500' },
+                    {
+                      tag: '30 วัน: วางรากฐาน',
+                      text: repPlan.day30,
+                      dot: 'bg-blue-600',
+                    },
+                    {
+                      tag: '60 วัน: ยกระดับ Win Rate',
+                      text: repPlan.day60,
+                      dot: 'bg-sky-500',
+                    },
+                    {
+                      tag: '90 วัน: ปั้นเป็น Top Closer',
+                      text: repPlan.day90,
+                      dot: 'bg-emerald-500',
+                    },
                   ].map((phase) => (
                     <div
                       key={phase.tag}
@@ -1031,18 +1163,29 @@ export default function TeamCommandPage() {
                 </div>
               </div>
 
-              {/* Manager 1-on-1 Talking-Point Checklist */}
+              {/* Manager 1-on-1 Talking-Point Checklist (Persisted via SalesOS store) */}
               <div className="py-5">
-                <h3 className="text-xs font-semibold text-slate-900">
-                  Manager 1-on-1 Talking-Point Checklist (จาก AI Observations)
-                </h3>
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-xs font-semibold text-slate-900">
+                    Manager 1-on-1 Talking-Point Checklist
+                  </h3>
+                  <HelpTip
+                    title="เช็กลิสต์การโค้ช 1-on-1"
+                    what="บันทึกหัวข้อที่พูดคุยกับลูกทีมแล้วในรอบสัปดาห์นี้"
+                    when="ติ๊กทีละข้อระหว่างประชุม 1-on-1 กับพนักงานขาย"
+                    result="บันทึกผ่าน SalesOS Workspace และรวมอยู่ในไฟล์สำรองข้อมูล .json อัตโนมัติ"
+                  />
+                </div>
                 <div className="mt-3 space-y-2">
                   {repPlan.managerChecklist.map((point, idx) => {
-                    const isChecked = Boolean(checkedPoints[`${coachingRep.id}-${idx}`]);
+                    const isChecked = Boolean(
+                      coachingChecks[`${coachingRep.id}-${idx}`]
+                    );
                     return (
                       <button
                         key={idx}
                         type="button"
+                        aria-pressed={isChecked}
                         onClick={() => toggleChecklistPoint(coachingRep.id, idx)}
                         className={`flex w-full items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs leading-relaxed transition-colors ${
                           isChecked
@@ -1057,7 +1200,9 @@ export default function TeamCommandPage() {
                               : 'border-slate-300 bg-white'
                           }`}
                         >
-                          {isChecked ? <Check className="h-3 w-3" strokeWidth={2.5} /> : null}
+                          {isChecked ? (
+                            <Check className="h-3 w-3" strokeWidth={2.5} />
+                          ) : null}
                         </span>
                         <span>{point}</span>
                       </button>
@@ -1076,11 +1221,11 @@ export default function TeamCommandPage() {
               </div>
             </div>
 
-            <div className="border-t border-slate-200/80 px-6 py-4">
+            <div className="border-t border-slate-200/80 px-5 py-4">
               <button
                 type="button"
                 onClick={() => sendRepToRolePlay(coachingRep)}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs hover:opacity-95"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
               >
                 <Headphones className="h-4 w-4" strokeWidth={1.75} />
                 ส่งซ้อมโจทย์นี้ใน Role-Play Studio
@@ -1102,9 +1247,9 @@ export default function TeamCommandPage() {
             role="dialog"
             aria-modal="true"
             aria-label={`สรุป MoM ${selectedCall.company}`}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-slate-200 bg-white shadow-2xl sm:w-[440px]"
           >
-            <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-blue-600 tabular-nums">
                   Cloud PBX MoM · {selectedCall.timestamp} ·{' '}
@@ -1118,48 +1263,62 @@ export default function TeamCommandPage() {
                 type="button"
                 onClick={() => setSelectedCall(null)}
                 aria-label="ปิดหน้าต่าง MoM"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </div>
 
-            <div className="flex-1 divide-y divide-slate-100 overflow-y-auto px-6">
+            <div className="flex-1 divide-y divide-slate-100 overflow-y-auto px-5">
               <div className="py-4">
                 <p className="text-xs text-slate-500">
-                  ผู้ดูแล: <strong className="text-slate-800">{selectedCall.repName}</strong>{' '}
-                  · ผู้ติดต่อ: <strong className="text-slate-800">{selectedCall.contactName}</strong>
+                  ผู้ดูแล:{' '}
+                  <strong className="text-slate-800">
+                    {selectedCall.repName}
+                  </strong>{' '}
+                  · ผู้ติดต่อ:{' '}
+                  <strong className="text-slate-800">
+                    {selectedCall.contactName}
+                  </strong>
                 </p>
                 <p className="mt-1 text-xs text-slate-500 tabular-nums">
                   คะแนนสาย:{' '}
-                  <strong className="text-slate-900">{selectedCall.score}/100</strong>
+                  <strong className="text-slate-900">
+                    {formatNumber(selectedCall.score)}/100
+                  </strong>
                 </p>
               </div>
               <div className="py-4">
-                <h3 className="text-xs font-semibold text-slate-900">สรุปการสนทนา</h3>
+                <h3 className="text-xs font-semibold text-slate-900">
+                  สรุปการสนทนา
+                </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
                   {selectedCall.summary}
                 </p>
               </div>
               <div className="py-4">
-                <h3 className="text-xs font-semibold text-slate-900">ข้อโต้แย้งหลัก</h3>
+                <h3 className="text-xs font-semibold text-slate-900">
+                  ข้อโต้แย้งหลัก
+                </h3>
                 <p className="mt-1.5 text-sm font-medium text-rose-700">
                   {selectedCall.keyObjection}
                 </p>
               </div>
               <div className="py-4">
-                <h3 className="text-xs font-semibold text-slate-900">Next Step / MoM Highlight</h3>
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Next Step / MoM Highlight
+                </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
                   {selectedCall.momHighlight}
                 </p>
               </div>
             </div>
 
-            <div className="border-t border-slate-200/80 px-6 py-4">
+            <div className="border-t border-slate-200/80 px-5 py-4">
               <button
                 type="button"
                 onClick={() => sendCallToRolePlay(selectedCall)}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs hover:opacity-95"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
               >
                 <Headphones className="h-4 w-4" strokeWidth={1.75} />
                 ซ้อมแก้มือจากสายนี้ใน Role-Play

@@ -1,5 +1,7 @@
 import { INDUSTRY_PRESETS_PART_1 } from './presets/part1';
 import { INDUSTRY_PRESETS_PART_2 } from './presets/part2';
+import { INDUSTRY_PRESETS_PART_3 } from './presets/part3';
+import { INDUSTRY_PRESETS_PART_4 } from './presets/part4';
 import type {
   BusinessPersona,
   CallFeedItem,
@@ -11,18 +13,20 @@ import type {
 export const INDUSTRY_PRESETS: IndustryPreset[] = [
   ...INDUSTRY_PRESETS_PART_1,
   ...INDUSTRY_PRESETS_PART_2,
+  ...INDUSTRY_PRESETS_PART_3,
+  ...INDUSTRY_PRESETS_PART_4,
 ].sort((a, b) => a.order - b.order);
 
 export const INDUSTRY_CATEGORIES: Array<{
   id: 'all' | IndustryCategory;
   label: string;
 }> = [
-  { id: 'all', label: 'ทั้งหมด (20)' },
-  { id: 'tech_service', label: 'Tech / HR / อบรม' },
-  { id: 'health_beauty', label: 'คลินิก / การแพทย์ / ประกัน' },
+  { id: 'all', label: `ทั้งหมด (${INDUSTRY_PRESETS.length})` },
+  { id: 'tech_service', label: 'Tech / กฎหมาย / การศึกษา / FM' },
+  { id: 'health_beauty', label: 'คลินิก / รพ. / สัตว์เลี้ยง / ประกัน' },
   { id: 'property_auto', label: 'อสังหาฯ / รับเหมา / EV' },
-  { id: 'manufacturing_b2b', label: 'โรงงาน / โซลาร์ / ขนส่ง' },
-  { id: 'commerce_events', label: 'ขายส่ง / เอเจนซี่ / อีเวนต์' },
+  { id: 'manufacturing_b2b', label: 'โรงงาน / เกษตร / ชิปปิ้ง / MRO' },
+  { id: 'commerce_events', label: 'แฟรนไชส์ / โรงแรม / หรู / สื่อ' },
 ];
 
 export function isoDateOffset(offsetDays = 0): string {

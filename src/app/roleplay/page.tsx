@@ -1,14 +1,18 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Film,
   Mic,
   MicOff,
   Play,
   RotateCcw,
+  Save,
   Send,
   Upload,
   Volume2,
@@ -16,10 +20,14 @@ import {
   X,
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
+import { ObjectionCheatSheet } from '@/components/roleplay/ObjectionCheatSheet';
+import { RoleplaySummaryStrip } from '@/components/roleplay/RoleplaySummaryStrip';
+import { formatDuration } from '@/lib/formatters';
 import { sendKieChat } from '@/lib/kieClient';
 import { BUYER_PERSONAS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
 import type {
+  AiMode,
   BusinessPersona,
   BuyerSeniorityId,
   IndustryPreset,
@@ -27,10 +35,17 @@ import type {
 
 type RolePlayMode = 'discovery' | 'cold15' | 'leader_benchmark';
 
+const MODE_LABELS: Record<RolePlayMode, string> = {
+  discovery: 'Discovery',
+  cold15: 'Cold Call 15 วิ',
+  leader_benchmark: 'พรีเซนต์ตามต้นแบบหัวหน้า',
+};
+
 interface ChatTurn {
   id: string;
   role: 'buyer' | 'rep';
   text: string;
+  aiSource?: AiMode;
 }
 
 interface AxisScores {
@@ -61,6 +76,27 @@ interface LeaderCheckpoint {
   label: string;
   scriptHint: string;
   keywords: string[];
+}
+
+function AiSourceBadge({ source }: { source: AiMode }) {
+  const isLive = source === 'kie-ai';
+  return (
+    <span
+      data-ai-source={source}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+        isLive
+          ? 'border-blue-200 bg-blue-50 text-blue-700'
+          : 'border-slate-200 bg-slate-100 text-slate-600'
+      }`}
+    >
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${
+          isLive ? 'bg-blue-600' : 'bg-slate-400'
+        }`}
+      />
+      {isLive ? 'AI (Kie.ai)' : 'Smart Template'}
+    </span>
+  );
 }
 
 function extractKeywords(text: string): string[] {
@@ -137,7 +173,7 @@ function evaluateRepTurn(
   leaderHitCount: number,
   leaderTotalCount: number,
   preset: IndustryPreset
-): { scores: AxisScores; coaching: [string, string] } {
+): { scores: AxisScores; coaching: [string, string]; handledObjection: boolean } {
   const lower = text.toLowerCase();
   const hasQuestion =
     text.includes('?') ||
@@ -178,6 +214,8 @@ function evaluateRepTurn(
     closing: Math.min(100, prev.closing + (hasNextStep ? 16 : 3)),
   };
 
+  const handledObjection = hasRoi || hasEmpathy;
+
   const avg = Math.round(
     (scores.opening + scores.discovery + scores.objection + scores.closing) / 4
   );
@@ -187,6 +225,7 @@ function evaluateRepTurn(
   if (avg >= 85 || allCheckpointsCovered) {
     return {
       scores,
+      handledObjection,
       coaching: [
         `ยอดเยี่ยมมาก ตอบตรง Pain ของกลุ่ม ${preset.label} และย้ำจุดขายหลักของธุรกิจได้ครบถ้วน`,
         `ก้าวถัดไปให้ล็อก Next Step ชัดเจน (${preset.coldEmail.ctaLine.slice(0, 72)})`,
@@ -201,7 +240,7 @@ function evaluateRepTurn(
     const line2 = hasNextStep
       ? 'ปิดท้ายด้วยการชวนนัดขั้นตอนถัดไปได้ตรงจังหวะ พร้อมตอบคำถาม Q&A จากลูกค้าต่อ'
       : `เติมประโยคปิดนัดตามเช็กลิสต์ (${preset.roleplay.checkpoints[3]?.label ?? 'ปิดนัดถัดไป'}) เพื่อดันคะแนนเกิน 80%`;
-    return { scores, coaching: [line1, line2] };
+    return { scores, handledObjection, coaching: [line1, line2] };
   }
 
   let line1 = 'คุมโทนการสื่อสารได้ชัดเจนและตรงประเด็นลูกค้ามากขึ้น';
@@ -219,10 +258,10 @@ function evaluateRepTurn(
     line2 = 'เพิ่มคำถามปลายเปิด 1 ข้อเพื่อให้ลูกค้าเล่าความต้องการจริงลึกขึ้น';
   }
 
-  return { scores, coaching: [line1, line2] };
+  return { scores, handledObjection, coaching: [line1, line2] };
 }
 
-function buildSmartDemoBuyerReply(params: {
+function buildSmartTemplateBuyerReply(params: {
   repText: string;
   buyerLevel: BuyerSeniorityId;
   mode: RolePlayMode;
@@ -301,8 +340,11 @@ export default function RolePlayStudioPage() {
     setRematchContext,
     persona,
     activePreset,
+    aiMode,
     kieSettings,
     kieVerified,
+    roleplayHistory,
+    addRoleplayRecord,
   } = useSalesOS();
 
   const [mode, setMode] = useState<RolePlayMode>('discovery');
@@ -313,15 +355,28 @@ export default function RolePlayStudioPage() {
   const [isListening, setIsListening] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [engineMode, setEngineMode] = useState<'demo' | 'live'>('demo');
+  const [lastAiSource, setLastAiSource] = useState<AiMode>('smart-template');
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [coldTimer, setColdTimer] = useState(15);
   const [coldTimerActive, setColdTimerActive] = useState(false);
+
+  // Session tracking for persistence & LINE summary
+  const sessionStartMsRef = useRef<number | null>(null);
+  const [objectionsHandled, setObjectionsHandled] = useState(0);
+  const [sessionSaved, setSessionSaved] = useState(false);
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   // Leader Benchmark Video state
   const [leaderVideoUrl, setLeaderVideoUrl] = useState<string | null>(null);
   const [leaderVideoName, setLeaderVideoName] = useState<string | null>(null);
   const [demoLeaderLoaded, setDemoLeaderLoaded] = useState(false);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const industryHistory = useMemo(
+    () => roleplayHistory.filter((r) => r.industryId === activePreset.id),
+    [roleplayHistory, activePreset.id]
+  );
 
   const leaderCheckpoints = useMemo(
     () => buildDynamicLeaderCheckpoints(persona, activePreset),
@@ -353,7 +408,12 @@ export default function RolePlayStudioPage() {
   }, [rematchContext, mode, activeBuyer, persona.companyName, activePreset, buyerId]);
 
   const [messages, setMessages] = useState<ChatTurn[]>([
-    { id: 'init-1', role: 'buyer', text: initialOpening },
+    {
+      id: 'init-1',
+      role: 'buyer',
+      text: initialOpening,
+      aiSource: 'smart-template',
+    },
   ]);
   const [scores, setScores] = useState<AxisScores>({
     opening: 68,
@@ -381,11 +441,30 @@ export default function RolePlayStudioPage() {
     }
   }, [rematchContext]);
 
+  // Sync idle badge with configured aiMode before first live reply
   useEffect(() => {
-    setMessages([{ id: `init-${Date.now()}`, role: 'buyer', text: initialOpening }]);
+    if (messages.length <= 1) {
+      setLastAiSource(aiMode);
+    }
+  }, [aiMode, messages.length]);
+
+  useEffect(() => {
+    setMessages([
+      {
+        id: `init-${Date.now()}`,
+        role: 'buyer',
+        text: initialOpening,
+        aiSource: 'smart-template',
+      },
+    ]);
     setScores({ opening: 68, discovery: 64, objection: 62, closing: 60 });
     setColdTimer(15);
     setColdTimerActive(mode === 'cold15');
+    setObjectionsHandled(0);
+    setSessionSaved(false);
+    setSavedBanner(null);
+    setFallbackNotice(null);
+    sessionStartMsRef.current = null;
   }, [initialOpening, mode]);
 
   useEffect(() => {
@@ -400,7 +479,6 @@ export default function RolePlayStudioPage() {
     return () => window.clearInterval(id);
   }, [coldTimerActive, coldTimer, mode]);
 
-  // Scroll ONLY the inner chat container (never outer window!) so topbar & scorecard stay intact
   useEffect(() => {
     const el = chatContainerRef.current;
     if (el) {
@@ -418,6 +496,68 @@ export default function RolePlayStudioPage() {
     [repTurns, leaderCheckpoints]
   );
 
+  const computeOverallScore = useCallback(
+    (axis: AxisScores, similarity: number, turnCount: number) =>
+      mode === 'leader_benchmark' && turnCount > 0
+        ? Math.round(
+            similarity * 0.5 +
+              ((axis.opening + axis.discovery + axis.objection + axis.closing) / 4) *
+                0.5
+          )
+        : Math.round(
+            (axis.opening + axis.discovery + axis.objection + axis.closing) / 4
+          ),
+    [mode]
+  );
+
+  const overallScore = computeOverallScore(
+    scores,
+    leaderMatch.similarity,
+    repTurns.length
+  );
+  const isPass = overallScore >= 80;
+
+  const copyTextSafe = useCallback(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+  }, []);
+
+  const persistCurrentSession = useCallback(
+    (
+      scoreToSave: number,
+      handledCount: number,
+      reasonLabel: string
+    ) => {
+      const durationSec = sessionStartMsRef.current
+        ? Math.max(10, Math.round((Date.now() - sessionStartMsRef.current) / 1000))
+        : Math.max(30, repTurns.length * 35);
+
+      addRoleplayRecord({
+        userId: 'rep-me',
+        industryId: activePreset.id,
+        score: scoreToSave,
+        durationSec,
+        objectionsHandled: handledCount,
+      });
+      setSessionSaved(true);
+      setSavedBanner(
+        `${reasonLabel} (${scoreToSave}/100 · ${formatDuration(durationSec)}) — อัปเดตกราฟแนวโน้มแล้ว`
+      );
+    },
+    [activePreset.id, addRoleplayRecord, repTurns.length]
+  );
+
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -430,7 +570,11 @@ export default function RolePlayStudioPage() {
   };
 
   const speakThai = (text: string) => {
-    if (!ttsEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    if (
+      !ttsEnabled ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
       return;
     }
     window.speechSynthesis.cancel();
@@ -474,6 +618,10 @@ export default function RolePlayStudioPage() {
     const content = (customText ?? input).trim();
     if (!content || sending) return;
 
+    if (sessionStartMsRef.current === null) {
+      sessionStartMsRef.current = Date.now();
+    }
+
     const currentTurnIndex = repTurns.length;
     const repTurn: ChatTurn = {
       id: `rep-${Date.now()}`,
@@ -484,6 +632,7 @@ export default function RolePlayStudioPage() {
     setMessages(nextHistory);
     setInput('');
     setSending(true);
+    setFallbackNotice(null);
     if (mode === 'cold15') setColdTimerActive(false);
 
     const nextRepTexts = [...repTurns, content];
@@ -503,10 +652,19 @@ export default function RolePlayStudioPage() {
     setScores(evaluation.scores);
     setCoaching(evaluation.coaching);
 
-    let buyerReply = '';
-    let usedLive = false;
+    const nextHandled =
+      objectionsHandled + (evaluation.handledObjection ? 1 : 0);
+    setObjectionsHandled(nextHandled);
 
-    if (kieVerified && kieSettings.apiKey.trim() && kieSettings.tier !== 'demo') {
+    let buyerReply = '';
+    let turnAiSource: AiMode = 'smart-template';
+
+    const shouldTryKie =
+      Boolean(kieSettings.apiKey.trim()) &&
+      kieSettings.tier !== 'demo' &&
+      kieVerified;
+
+    if (shouldTryKie) {
       const systemPrompt = [
         `คุณคือลูกค้าสมมติระดับ ${activeBuyer.label} (${activeBuyer.title})`,
         `บุคลิก: ${activeBuyer.traits}`,
@@ -535,13 +693,20 @@ export default function RolePlayStudioPage() {
       const liveRes = await sendKieChat(kieSettings, apiMessages, 260);
       if (liveRes.ok && liveRes.content) {
         buyerReply = liveRes.content;
-        usedLive = true;
+        turnAiSource = 'kie-ai';
+      } else {
+        // Honest fallback: explicitly mark output as Smart Template
+        turnAiSource = 'smart-template';
+        setFallbackNotice(
+          liveRes.error ||
+            'เรียก Kie.ai ไม่สำเร็จในรอบนี้ — ระบบสลับใช้ Smart Template และระบุแหล่งที่มาตามจริง'
+        );
       }
     }
 
     if (!buyerReply) {
-      await new Promise((r) => window.setTimeout(r, 260));
-      buyerReply = buildSmartDemoBuyerReply({
+      await new Promise((r) => window.setTimeout(r, 220));
+      buyerReply = buildSmartTemplateBuyerReply({
         repText: content,
         buyerLevel: buyerId,
         mode,
@@ -550,38 +715,100 @@ export default function RolePlayStudioPage() {
         objectionHint: rematchContext?.objectionToPractice,
         missedCheckpointLabel: firstMissed?.label,
       });
+      turnAiSource = 'smart-template';
     }
 
-    setEngineMode(usedLive ? 'live' : 'demo');
+    setLastAiSource(turnAiSource);
     setMessages((prev) => [
       ...prev,
-      { id: `buyer-${Date.now()}`, role: 'buyer', text: buyerReply },
+      {
+        id: `buyer-${Date.now()}`,
+        role: 'buyer',
+        text: buyerReply,
+        aiSource: turnAiSource,
+      },
     ]);
     speakThai(buyerReply);
     setSending(false);
+
+    // Auto-persist when user completes a closing turn
+    const reachedClosing =
+      (mode === 'leader_benchmark' && currentTurnIndex >= 3) ||
+      (mode !== 'leader_benchmark' && currentTurnIndex >= 4);
+    if (reachedClosing && !sessionSaved) {
+      const computedScore = computeOverallScore(
+        evaluation.scores,
+        nextSimilarity.similarity,
+        nextRepTexts.length
+      );
+      persistCurrentSession(
+        computedScore,
+        nextHandled,
+        'จบเซสชันและบันทึกผลอัตโนมัติแล้ว'
+      );
+    }
+  };
+
+  const handleManualFinishSave = () => {
+    if (repTurns.length === 0) return;
+    persistCurrentSession(
+      overallScore,
+      objectionsHandled,
+      'บันทึกผลเซสชันเรียบร้อยแล้ว'
+    );
+  };
+
+  const handleCopyShareSummary = async () => {
+    const durationSec = sessionStartMsRef.current
+      ? Math.max(10, Math.round((Date.now() - sessionStartMsRef.current) / 1000))
+      : Math.max(0, repTurns.length * 35);
+    const sourceLabel =
+      lastAiSource === 'kie-ai' ? 'AI (Kie.ai)' : 'Smart Template';
+    const lines = [
+      `สรุปผลซ้อม Role-Play (${activePreset.label})`,
+      `โหมด: ${MODE_LABELS[mode]} | บทบาทลูกค้า: ${activeBuyer.label}`,
+      `คะแนนรวม: ${overallScore}/100 (${isPass ? 'PASS ผ่านเกณฑ์' : 'NEEDS DRILL ซ้อมเพิ่ม'})`,
+      `รายละเอียด 4 แกน: Opening ${scores.opening} / Discovery ${scores.discovery} / Objection ${scores.objection} / Closing ${scores.closing}`,
+      `จำนวนรอบที่ตอบ: ${repTurns.length} รอบ | รับมือข้อโต้แย้ง: ${objectionsHandled} ครั้ง | เวลา: ${formatDuration(durationSec)}`,
+      `คำแนะนำโค้ช 1: ${coaching[0]}`,
+      `คำแนะนำโค้ช 2: ${coaching[1]}`,
+      `แหล่งโต้ตอบ: ${sourceLabel}`,
+    ];
+    await copyTextSafe(lines.join('\n'));
+    setCopiedSummary(true);
+    window.setTimeout(() => setCopiedSummary(false), 1800);
   };
 
   const handleRestart = () => {
-    setMessages([{ id: `init-${Date.now()}`, role: 'buyer', text: initialOpening }]);
+    setMessages([
+      {
+        id: `init-${Date.now()}`,
+        role: 'buyer',
+        text: initialOpening,
+        aiSource: 'smart-template',
+      },
+    ]);
     setScores({ opening: 68, discovery: 64, objection: 62, closing: 60 });
     setColdTimer(15);
     setColdTimerActive(mode === 'cold15');
+    setObjectionsHandled(0);
+    setSessionSaved(false);
+    setSavedBanner(null);
+    setFallbackNotice(null);
+    setLastAiSource(aiMode);
+    sessionStartMsRef.current = null;
   };
 
-  const overallScore =
-    mode === 'leader_benchmark' && repTurns.length > 0
-      ? Math.round(
-          leaderMatch.similarity * 0.5 +
-            ((scores.opening + scores.discovery + scores.objection + scores.closing) / 4) *
-              0.5
-        )
-      : Math.round(
-          (scores.opening + scores.discovery + scores.objection + scores.closing) / 4
-        );
-  const isPass = overallScore >= 80;
-
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
+      {/* Top Summary Strip + Sparkline (filtered by activePreset.id, up to 15 runs) */}
+      <RoleplaySummaryStrip
+        records={industryHistory}
+        industryLabel={activePreset.label}
+        currentScore={overallScore}
+        hasActiveTurns={repTurns.length > 0}
+      />
+
       {/* Rematch Handoff Banner */}
       {rematchContext ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-5 py-3.5">
@@ -604,14 +831,42 @@ export default function RolePlayStudioPage() {
         </div>
       ) : null}
 
+      {/* Session Saved Confirmation */}
+      {savedBanner ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-2.5 text-xs font-medium text-emerald-800"
+        >
+          <CheckCircle2
+            className="h-4 w-4 shrink-0 text-emerald-600"
+            strokeWidth={1.75}
+          />
+          {savedBanner}
+        </div>
+      ) : null}
+
+      {/* Honest Fallback Notice if Kie.ai failed */}
+      {fallbackNotice ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs font-medium text-amber-900"
+        >
+          <AlertCircle
+            className="h-4 w-4 shrink-0 text-amber-600"
+            strokeWidth={1.75}
+          />
+          {fallbackNotice}
+        </div>
+      ) : null}
+
       {/* Split Screen: Left Console (8 cols) + Right Scorecard (4 cols) */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: Simulation Console */}
-        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-8">
+        <section className="flex min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-8">
           {/* Controls Header */}
-          <div className="space-y-3 border-b border-slate-100 px-5 py-4">
+          <div className="space-y-3 border-b border-slate-100 px-4 py-4 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
+              <div className="inline-flex max-w-full flex-wrap rounded-xl bg-slate-100 p-1">
                 {(
                   [
                     { id: 'discovery', label: 'Discovery' },
@@ -623,7 +878,7 @@ export default function RolePlayStudioPage() {
                     key={m.id}
                     type="button"
                     onClick={() => setMode(m.id)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${
                       mode === m.id
                         ? 'bg-white text-blue-700 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
@@ -634,7 +889,7 @@ export default function RolePlayStudioPage() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {mode === 'cold15' ? (
                   <span
                     className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums ${
@@ -647,6 +902,13 @@ export default function RolePlayStudioPage() {
                     00:{String(coldTimer).padStart(2, '0')}
                   </span>
                 ) : null}
+
+                <ObjectionCheatSheet
+                  persona={persona}
+                  activePreset={activePreset}
+                  onCopyText={copyTextSafe}
+                  onInsertReply={(text) => setInput(text)}
+                />
 
                 <button
                   type="button"
@@ -677,14 +939,14 @@ export default function RolePlayStudioPage() {
 
                 <HelpTip
                   title="ตั้งค่าห้องซ้อม Role-Play"
-                  what="สลับโหมด Discovery, Cold Call 15 วิ หรือ พรีเซนต์ตามต้นแบบหัวหน้า (ดึงจุดเช็กลิสต์จาก Business Persona อัตโนมัติ)"
-                  when="ใช้ซ้อมพูดพรีเซนต์เทียบคลิปหัวหน้าหรือฝึกโต้ตอบข้อโต้แย้งก่อนออกพบลูกค้า"
-                  result="วัดคะแนน Pitch Similarity เทียบหัวหน้า พร้อม AI ยิงคำถาม Q&A ต่อเนื่องไม่ซ้ำรอบ"
+                  what="สลับโหมด Discovery, Cold Call 15 วิ หรือ พรีเซนต์ตามต้นแบบหัวหน้า พร้อมเปิดตัวช่วยตอบข้อโต้แย้ง"
+                  when="ใช้ซ้อมพูดพรีเซนต์หรือฝึกโต้ตอบข้อโต้แย้งก่อนออกพบลูกค้า"
+                  result="วัดคะแนน 4 แกนแบบเรียลไทม์และบันทึกประวัติลงกราฟพัฒนาการเมื่อจบเซสชัน"
                 />
               </div>
             </div>
 
-            {/* 4 Buyer Seniority Pills */}
+            {/* 4 Buyer Seniority Pills + Honest AI Source Badge */}
             <div className="flex flex-wrap items-center gap-1.5">
               {BUYER_PERSONAS.map((b) => (
                 <button
@@ -700,15 +962,21 @@ export default function RolePlayStudioPage() {
                   {b.label}
                 </button>
               ))}
-              <span className="ml-auto text-[11px] text-slate-400">
-                {engineMode === 'live' ? 'Kie.ai Live' : 'Smart Thai Demo'}
-              </span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <AiSourceBadge source={lastAiSource} />
+                <HelpTip
+                  title="แหล่งที่มาของคำตอบลูกค้า"
+                  what="แสดงว่าคำตอบของลูกค้าในรอบล่าสุดสร้างจาก Smart Template สำเร็จรูป หรือเรียก AI (Kie.ai) จริง"
+                  when="ตรวจสอบได้ตลอดระหว่างซ้อม หากเชื่อมต่อ Kie.ai ไม่สำเร็จระบบจะแสดงเป็น Smart Template ตามจริง"
+                  result="ช่วยให้ทราบชัดเจนว่าข้อความโต้ตอบรอบนั้นใช้ระบบใดอยู่"
+                />
+              </div>
             </div>
           </div>
 
           {/* Leader Benchmark Reference Video & Dynamic Persona Checkpoints */}
           {mode === 'leader_benchmark' ? (
-            <div className="border-b border-slate-100 bg-slate-50/60 px-5 py-4">
+            <div className="border-b border-slate-100 bg-slate-50/60 px-4 py-4 sm:px-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Film className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
@@ -730,7 +998,10 @@ export default function RolePlayStudioPage() {
                     onClick={() => videoInputRef.current?.click()}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    <Upload className="h-3.5 w-3.5 text-slate-500" strokeWidth={1.75} />
+                    <Upload
+                      className="h-3.5 w-3.5 text-slate-500"
+                      strokeWidth={1.75}
+                    />
                     อัปโหลดคลิป (.mp4/.webm)
                   </button>
                   <button
@@ -739,7 +1010,7 @@ export default function RolePlayStudioPage() {
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
                   >
                     <Play className="h-3 w-3" strokeWidth={2} />
-                    โหลดต้นแบบพรีเซนต์หัวหน้า (Demo)
+                    โหลดต้นแบบพรีเซนต์หัวหน้า
                   </button>
                 </div>
               </div>
@@ -761,10 +1032,12 @@ export default function RolePlayStudioPage() {
                 <div className="mt-3">
                   <div className="mb-2 flex items-center justify-between text-[11px] text-slate-500">
                     <span>
-                      ต้นแบบ ({persona.companyName.trim() || 'Crystal Sales OS'}) — 4 จุดสำคัญที่ต้องพูดให้ครบ
+                      ต้นแบบ ({persona.companyName.trim() || 'Crystal Sales OS'}) —
+                      4 จุดสำคัญที่ต้องพูดให้ครบ
                     </span>
                     <span className="font-semibold text-blue-700 tabular-nums">
-                      ครอบคลุม {leaderMatch.hitIds.length}/{leaderCheckpoints.length} จุด
+                      ครอบคลุม {leaderMatch.hitIds.length}/{leaderCheckpoints.length}{' '}
+                      จุด
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -803,16 +1076,17 @@ export default function RolePlayStudioPage() {
                 </div>
               ) : (
                 <p className="mt-2.5 text-xs text-slate-500">
-                  อัปโหลดวิดีโอต้นแบบของหัวหน้าทีม หรือกด โหลดต้นแบบพรีเซนต์หัวหน้า (Demo) เพื่อดูเช็กลิสต์ที่สร้างจาก Business Persona ของคุณ
+                  อัปโหลดวิดีโอต้นแบบของหัวหน้าทีม หรือกด โหลดต้นแบบพรีเซนต์หัวหน้า
+                  เพื่อดูเช็กลิสต์ที่สร้างจาก Business Persona ของคุณ
                 </p>
               )}
             </div>
           ) : null}
 
-          {/* Inner-Scrolled Chat Thread (Never scrolls outer window!) */}
+          {/* Inner-Scrolled Chat Thread */}
           <div
             ref={chatContainerRef}
-            className="min-h-[280px] max-h-[400px] flex-1 space-y-3.5 overflow-y-auto px-5 py-5"
+            className="min-h-[280px] max-h-[400px] flex-1 space-y-3.5 overflow-y-auto px-4 py-5 sm:px-5"
           >
             {messages.map((msg) => (
               <div
@@ -822,19 +1096,34 @@ export default function RolePlayStudioPage() {
                 }`}
               >
                 <div
-                  className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[82%] ${
                     msg.role === 'rep'
                       ? 'bg-blue-600 text-white'
                       : 'border border-slate-200/80 bg-slate-50 text-slate-800'
                   }`}
                 >
-                  <p
-                    className={`mb-1 text-[11px] font-medium ${
-                      msg.role === 'rep' ? 'text-blue-100' : 'text-slate-400'
-                    }`}
-                  >
-                    {msg.role === 'rep' ? 'คุณ (Sales Rep)' : activeBuyer.label}
-                  </p>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`text-[11px] font-medium ${
+                        msg.role === 'rep' ? 'text-blue-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {msg.role === 'rep' ? 'คุณ (Sales Rep)' : activeBuyer.label}
+                    </span>
+                    {msg.role === 'buyer' && msg.aiSource ? (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                          msg.aiSource === 'kie-ai'
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'bg-slate-200/80 text-slate-600'
+                        }`}
+                      >
+                        {msg.aiSource === 'kie-ai'
+                          ? 'AI (Kie.ai)'
+                          : 'Smart Template'}
+                      </span>
+                    ) : null}
+                  </div>
                   <p>{msg.text}</p>
                 </div>
               </div>
@@ -842,7 +1131,7 @@ export default function RolePlayStudioPage() {
           </div>
 
           {/* Quick Replies + Composer */}
-          <div className="border-t border-slate-100 bg-white px-5 py-4">
+          <div className="rounded-b-2xl border-t border-slate-100 bg-white px-4 py-4 sm:px-5">
             <div className="mb-3 flex flex-wrap gap-1.5">
               {mode === 'leader_benchmark' ? (
                 <button
@@ -902,13 +1191,13 @@ export default function RolePlayStudioPage() {
                     ? 'กดไมค์พูดหรือพิมพ์บทพรีเซนต์ตามต้นแบบหัวหน้า...'
                     : 'พิมพ์หรือพูดคำตอบของคุณเพื่อรับมือลูกค้า...'
                 }
-                className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
               />
 
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:opacity-45"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-45"
               >
                 <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
                 ส่ง
@@ -917,10 +1206,10 @@ export default function RolePlayStudioPage() {
           </div>
         </section>
 
-        {/* Right: Live 4-Axis Scorecard + Pitch Similarity vs Leader + 2-Line Coaching */}
-        <aside className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-4">
+        {/* Right: Live 4-Axis Scorecard + Session Persistence + LINE Share */}
+        <aside className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-4">
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-sm font-semibold text-slate-900">
                   Live Scorecard
@@ -954,6 +1243,9 @@ export default function RolePlayStudioPage() {
                 {overallScore}
               </span>
               <span className="text-sm text-slate-400">/ 100</span>
+              <span className="ml-auto text-xs text-slate-500 tabular-nums">
+                ตอบแล้ว {repTurns.length} รอบ
+              </span>
             </div>
 
             {/* Pitch Similarity vs Leader Bar */}
@@ -970,7 +1262,9 @@ export default function RolePlayStudioPage() {
                 <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-blue-100/70">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      leaderMatch.similarity >= 80 ? 'bg-emerald-500' : 'bg-blue-600'
+                      leaderMatch.similarity >= 80
+                        ? 'bg-emerald-500'
+                        : 'bg-blue-600'
                     }`}
                     style={{ width: `${leaderMatch.similarity}%` }}
                   />
@@ -1010,7 +1304,7 @@ export default function RolePlayStudioPage() {
             </div>
           </div>
 
-          {/* Concise 2-Line Coaching + Buyer Context */}
+          {/* Concise 2-Line Coaching + Save & Share Actions */}
           <div className="mt-6 space-y-4 border-t border-slate-100 pt-5">
             <div>
               <h3 className="text-xs font-semibold text-slate-900">
@@ -1031,6 +1325,56 @@ export default function RolePlayStudioPage() {
               <p className="mt-1 text-xs leading-relaxed text-slate-600">
                 {activeBuyer.focusAreas.join(' · ')}
               </p>
+            </div>
+
+            {/* Session Finish & LINE Share Actions */}
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={repTurns.length === 0}
+                  onClick={handleManualFinishSave}
+                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {sessionSaved ? 'บันทึกผลรอบล่าสุดเพิ่ม' : 'จบและบันทึกเซสชัน'}
+                </button>
+                <HelpTip
+                  title="บันทึกผลเซสชัน Role-Play"
+                  what="บันทึกคะแนน เวลาที่ใช้ และจำนวนข้อโต้แย้งที่รับมือได้เข้าประวัติพัฒนาการ (เก็บสูงสุด 15 รอบต่ออุตสาหกรรม)"
+                  when="กดเมื่อซ้อมเสร็จ หรือระบบจะบันทึกอัตโนมัติเมื่อซ้อมถึงรอบปิดการสนทนา"
+                  result="คะแนนใหม่จะปรากฏในแถบกราฟด้านบนและในหน้าพัฒนาทีม (/team) ทันที"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareSummary()}
+                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  {copiedSummary ? (
+                    <>
+                      <Check
+                        className="h-3.5 w-3.5 text-emerald-600"
+                        strokeWidth={2}
+                      />
+                      คัดลอกสรุปส่งต่อแล้ว
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      คัดลอกสรุปส่งต่อ
+                    </>
+                  )}
+                </button>
+                <HelpTip
+                  title="คัดลอกสรุปส่งต่อ (เหมาะสำหรับ LINE)"
+                  what="สร้างข้อความภาษาไทยล้วนไม่มีโค้ด Markdown สรุปคะแนน 4 แกนและคำแนะนำโค้ช"
+                  when="ใช้ส่งรายงานผลซ้อมให้หัวหน้าทีมหรือกลุ่มขายใน LINE"
+                  result="คัดลอกลงคลิปบอร์ดพร้อมวางส่งต่อได้ทันที"
+                />
+              </div>
             </div>
           </div>
         </aside>

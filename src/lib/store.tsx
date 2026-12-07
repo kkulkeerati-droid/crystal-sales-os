@@ -6,56 +6,74 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import { INITIAL_DEALS } from './mock-data';
+import {
+  buildWorkspaceBackup,
+  prepareBackupImport,
+  validateBackup as validateWorkspaceBackup,
+} from './backup';
+import { STAGE_LABELS } from './formatters';
 import {
   INDUSTRY_PRESETS,
   buildDealsFromPreset,
   resolveActivePreset,
 } from './industryPresets';
-import type {
-  BusinessPersona,
-  Deal,
-  DrawerType,
-  IndustryPreset,
-  KieSettings,
-  LeadTemp,
-  PackageTier,
-  RolePlayRematch,
+import { resolveAiMode } from './kieClient';
+import {
+  DEFAULT_KIE_SETTINGS,
+  EMPTY_PERSONA,
+  MAX_DEAL_ACTIVITIES,
+  appendRoleplayRecordCapped,
+  applyDealActivityLog,
+  applyDealStageMove,
+  migrateCoachingChecks,
+  migrateDeals,
+  runMigrations,
+  type PersistedWorkspaceV2,
+} from './migrations';
+import { INITIAL_DEALS, INITIAL_ROLEPLAY_HISTORY } from './mock-data';
+import {
+  CSO_STORAGE_KEYS,
+  LEGACY_STORAGE_KEYS,
+  isStorageUnavailable,
+  onStorageAvailabilityChange,
+  probeStorage,
+  safeGet,
+  safeRemove,
+  safeSet,
+} from './storage';
+import {
+  SCHEMA_VERSION,
+  type ActivityKind,
+  type AiMode,
+  type BackupValidationResult,
+  type BusinessPersona,
+  type Deal,
+  type DealStage,
+  type DrawerType,
+  type IndustryPreset,
+  type KieSettings,
+  type KieSettingsPublic,
+  type LeadTemp,
+  type LossReason,
+  type PackageTier,
+  type RolePlayRematch,
+  type RoleplayRecord,
+  type WorkspaceBackupV1,
 } from './types';
 
-export const EMPTY_PERSONA: BusinessPersona = {
-  presetId: '',
-  companyName: '',
-  industry: '',
-  productService: '',
-  targetCustomer: '',
-  priceRange: '',
-  uniqueValue: '',
-  commonObjections: '',
-  salesTone: '',
-};
-
-export const DEFAULT_KIE_SETTINGS: KieSettings = {
-  apiKey: '',
-  model: 'gpt-4o-mini',
-  baseUrl: 'https://api.kie.ai/v1',
-  tier: 'demo',
-};
-
-const STORAGE_KEYS = {
-  persona: 'crystal_sales_os_persona_v1',
-  deals: 'crystal_sales_os_deals_v1',
-  kie: 'crystal_sales_os_kie_v1',
-  kieVerified: 'crystal_sales_os_kie_verified_v1',
-  tier: 'crystal_sales_os_package_tier_v1',
-} as const;
+export { DEFAULT_KIE_SETTINGS, EMPTY_PERSONA };
 
 function todayIsoDate(offsetDays = 0): string {
-  const d = new Date();
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function escapeCsvCell(value: string | number | undefined): string {
@@ -95,8 +113,18 @@ export interface UpsertDealInput extends Partial<Deal> {
   company: string;
 }
 
+export type SetKieSettingsAction = (
+  patchOrUpdater:
+    | Partial<KieSettings>
+    | ((prev: KieSettings) => Partial<KieSettings> | KieSettings)
+) => void;
+
 export interface SalesOSContextValue {
   hydrated: boolean;
+  storageBlocked: boolean;
+  storageUnavailable: boolean;
+  aiMode: AiMode;
+
   persona: BusinessPersona;
   activePreset: IndustryPreset;
   setPersona: React.Dispatch<React.SetStateAction<BusinessPersona>>;
@@ -108,17 +136,39 @@ export interface SalesOSContextValue {
 
   deals: Deal[];
   upsertDeal: (input: UpsertDealInput) => Deal;
+  updateDeal: (id: string, patch: Partial<Deal>) => void;
+  moveDealStage: (
+    id: string,
+    stage: DealStage,
+    loss?: { reason: LossReason; note?: string }
+  ) => boolean;
+  logActivity: (id: string, kind: ActivityKind, text: string) => void;
   markDealContacted: (dealId: string) => void;
   importCsvDeals: (csvText: string) => { added: number; errors: number };
   exportMktAudienceCsv: (tempFilter?: LeadTemp | 'all') => string;
 
   rematchContext: RolePlayRematch | null;
-  setRematchContext: React.Dispatch<React.SetStateAction<RolePlayRematch | null>>;
+  setRematchContext: React.Dispatch<
+    React.SetStateAction<RolePlayRematch | null>
+  >;
+
+  roleplayHistory: RoleplayRecord[];
+  addRoleplayRecord: (r: Omit<RoleplayRecord, 'id' | 'at'>) => RoleplayRecord;
+
+  coachingChecks: Record<string, boolean>;
+  setCoachingChecks: React.Dispatch<
+    React.SetStateAction<Record<string, boolean>>
+  >;
 
   kieSettings: KieSettings;
-  setKieSettings: React.Dispatch<React.SetStateAction<KieSettings>>;
+  setKieSettings: SetKieSettingsAction;
   kieVerified: boolean;
   setKieVerified: React.Dispatch<React.SetStateAction<boolean>>;
+  clearApiKey: () => void;
+
+  exportBackup: () => WorkspaceBackupV1;
+  validateBackup: (raw: unknown) => BackupValidationResult;
+  importBackup: (backup: WorkspaceBackupV1) => void;
 
   openDrawer: DrawerType;
   setOpenDrawer: React.Dispatch<React.SetStateAction<DrawerType>>;
@@ -131,103 +181,169 @@ const SalesOSContext = createContext<SalesOSContextValue | null>(null);
 
 export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
+  const [storageBlocked, setStorageBlocked] = useState(false);
   const [persona, setPersona] = useState<BusinessPersona>(EMPTY_PERSONA);
-  const [deals, setDeals] = useState<Deal[]>(INITIAL_DEALS);
+  const [deals, setDealsState] = useState<Deal[]>(INITIAL_DEALS);
+  const dealsRef = useRef<Deal[]>(INITIAL_DEALS);
   const [rematchContext, setRematchContext] = useState<RolePlayRematch | null>(
     null
   );
-  const [kieSettings, setKieSettings] =
-    useState<KieSettings>(DEFAULT_KIE_SETTINGS);
+  const [roleplayHistory, setRoleplayHistory] = useState<RoleplayRecord[]>(
+    INITIAL_ROLEPLAY_HISTORY
+  );
+  const [coachingChecks, setCoachingChecks] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [kieSettings, setKieSettingsState] = useState<KieSettings>(
+    DEFAULT_KIE_SETTINGS
+  );
   const [kieVerified, setKieVerified] = useState<boolean>(false);
   const [openDrawer, setOpenDrawer] = useState<DrawerType>('none');
   const [packageTier, setPackageTier] = useState<PackageTier>('full');
 
-  // Safe client-only hydration from localStorage
+  const setDeals = useCallback(
+    (updater: Deal[] | ((prev: Deal[]) => Deal[])) => {
+      setDealsState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        dealsRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
+  // Client-only hydration & V1 -> V2 migration
   useEffect(() => {
+    const unsubscribe = onStorageAvailabilityChange((unavailable) => {
+      setStorageBlocked(unavailable);
+    });
+
+    const localOk = probeStorage('local');
+    const sessionOk = probeStorage('session');
+    if (!localOk || !sessionOk || isStorageUnavailable()) {
+      setStorageBlocked(true);
+    }
+
     try {
-      const savedPersona = window.localStorage.getItem(STORAGE_KEYS.persona);
-      if (savedPersona) {
-        const parsed = JSON.parse(savedPersona) as Partial<BusinessPersona>;
-        setPersona({ ...EMPTY_PERSONA, ...parsed });
-      }
-
-      const savedDeals = window.localStorage.getItem(STORAGE_KEYS.deals);
-      if (savedDeals) {
-        const parsedDeals = JSON.parse(savedDeals) as Deal[];
-        if (Array.isArray(parsedDeals) && parsedDeals.length > 0) {
-          setDeals(parsedDeals);
-        }
-      }
-
-      const savedKie = window.localStorage.getItem(STORAGE_KEYS.kie);
-      if (savedKie) {
-        const parsedKie = JSON.parse(savedKie) as Partial<KieSettings>;
-        setKieSettings({ ...DEFAULT_KIE_SETTINGS, ...parsedKie });
-      }
-
-      const savedKieVerified = window.localStorage.getItem(STORAGE_KEYS.kieVerified);
-      if (savedKieVerified === 'true') {
-        setKieVerified(true);
-      }
-
-      const savedTier = window.localStorage.getItem(STORAGE_KEYS.tier);
-      if (savedTier === 'core' || savedTier === 'full') {
-        setPackageTier(savedTier);
-      }
+      const boot = runMigrations(new Date());
+      setPersona(boot.workspace.persona);
+      setDeals(boot.workspace.deals);
+      setPackageTier(boot.workspace.packageTier);
+      setCoachingChecks(boot.workspace.coachingChecks);
+      setRoleplayHistory(boot.workspace.roleplayHistory);
+      setKieSettingsState(boot.kieSettings);
+      setKieVerified(boot.kieVerified);
     } catch {
-      // Ignore corrupted localStorage entries and keep clean defaults
+      // Keep clean defaults if unexpected boot failure occurs
     } finally {
+      setStorageBlocked(isStorageUnavailable());
       setHydrated(true);
     }
-  }, []);
 
+    return unsubscribe;
+  }, [setDeals]);
+
+  // Persist workspace (NEVER includes kieSettings or apiKey)
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.persona, JSON.stringify(persona));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [hydrated, persona]);
+    const payload: PersistedWorkspaceV2 = {
+      schemaVersion: SCHEMA_VERSION,
+      persona,
+      deals,
+      packageTier,
+      coachingChecks,
+      roleplayHistory,
+    };
+    safeSet('local', CSO_STORAGE_KEYS.workspace, JSON.stringify(payload));
+    safeSet(
+      'local',
+      LEGACY_STORAGE_KEYS.coachingChecks,
+      JSON.stringify(coachingChecks)
+    );
+  }, [
+    hydrated,
+    persona,
+    deals,
+    packageTier,
+    coachingChecks,
+    roleplayHistory,
+  ]);
 
+  // Persist KieSettings strictly separating public metadata from session/persisted apiKey
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.deals, JSON.stringify(deals));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [hydrated, deals]);
+    const trimmedKey = kieSettings.apiKey.trim();
+    const shouldRemember = Boolean(kieSettings.rememberKey && trimmedKey);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.kie, JSON.stringify(kieSettings));
-    } catch {
-      // Ignore storage quota errors
+    const publicMeta: KieSettingsPublic = {
+      baseUrl: kieSettings.baseUrl || DEFAULT_KIE_SETTINGS.baseUrl,
+      model: kieSettings.model || DEFAULT_KIE_SETTINGS.model,
+      tier: kieSettings.tier || 'demo',
+      rememberKey: shouldRemember,
+    };
+
+    safeSet('local', CSO_STORAGE_KEYS.kiePublic, JSON.stringify(publicMeta));
+    safeRemove('local', LEGACY_STORAGE_KEYS.kie);
+    safeRemove('local', LEGACY_STORAGE_KEYS.kieVerified);
+
+    if (trimmedKey) {
+      safeSet('session', CSO_STORAGE_KEYS.kieSessionKey, trimmedKey);
+      if (shouldRemember) {
+        safeSet('local', CSO_STORAGE_KEYS.kiePersistKey, trimmedKey);
+      } else {
+        safeRemove('local', CSO_STORAGE_KEYS.kiePersistKey);
+      }
+    } else {
+      safeRemove('session', CSO_STORAGE_KEYS.kieSessionKey);
+      safeRemove('local', CSO_STORAGE_KEYS.kiePersistKey);
     }
   }, [hydrated, kieSettings]);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.kieVerified,
-        kieVerified ? 'true' : 'false'
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [hydrated, kieVerified]);
+  const setKieSettings: SetKieSettingsAction = useCallback((patchOrUpdater) => {
+    setKieSettingsState((prev) => {
+      const patch =
+        typeof patchOrUpdater === 'function'
+          ? patchOrUpdater(prev)
+          : patchOrUpdater;
+      return {
+        ...prev,
+        ...patch,
+        rememberKey:
+          patch.rememberKey !== undefined
+            ? Boolean(patch.rememberKey)
+            : prev.rememberKey,
+      };
+    });
+  }, []);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.tier, packageTier);
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [hydrated, packageTier]);
+  const clearApiKey = useCallback(() => {
+    safeRemove('session', CSO_STORAGE_KEYS.kieSessionKey);
+    safeRemove('local', CSO_STORAGE_KEYS.kiePersistKey);
+    safeRemove('local', LEGACY_STORAGE_KEYS.kie);
+    safeRemove('local', LEGACY_STORAGE_KEYS.kieVerified);
+
+    setKieVerified(false);
+    setKieSettingsState((prev) => {
+      const publicMeta: KieSettingsPublic = {
+        baseUrl: prev.baseUrl || DEFAULT_KIE_SETTINGS.baseUrl,
+        model: prev.model || DEFAULT_KIE_SETTINGS.model,
+        tier: 'demo',
+        rememberKey: false,
+      };
+      safeSet('local', CSO_STORAGE_KEYS.kiePublic, JSON.stringify(publicMeta));
+      return {
+        ...prev,
+        apiKey: '',
+        tier: 'demo',
+        rememberKey: false,
+      };
+    });
+  }, []);
+
+  const aiMode = useMemo<AiMode>(
+    () => resolveAiMode(kieSettings, kieVerified),
+    [kieSettings, kieVerified]
+  );
 
   const activePreset = useMemo(() => resolveActivePreset(persona), [persona]);
 
@@ -238,27 +354,32 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const applyPreset = useCallback((presetId: string, syncSampleDeals = true) => {
-    const found = INDUSTRY_PRESETS.find((p) => p.id === presetId);
-    if (!found) return;
-    setPersona({ ...found.persona, presetId: found.id });
-    if (syncSampleDeals) {
-      const nextSeedDeals = buildDealsFromPreset(found);
-      setDeals((prev) => {
-        const customDeals = prev.filter(
-          (d) => !d.id.startsWith('deal-0') && !d.id.startsWith('preset-')
-        );
-        return [...customDeals, ...nextSeedDeals];
-      });
-    }
-  }, []);
+  const applyPreset = useCallback(
+    (presetId: string, syncSampleDeals = true) => {
+      const found = INDUSTRY_PRESETS.find((p) => p.id === presetId);
+      if (!found) return;
+      setPersona({ ...found.persona, presetId: found.id });
+      if (syncSampleDeals) {
+        const nowIso = new Date().toISOString();
+        const nextSeedDeals = migrateDeals(buildDealsFromPreset(found), nowIso);
+        setDeals((prev) => {
+          const customDeals = prev.filter(
+            (d) => !d.id.startsWith('deal-0') && !d.id.startsWith('preset-')
+          );
+          return [...customDeals, ...nextSeedDeals];
+        });
+      }
+    },
+    [setDeals]
+  );
 
   const loadPresetDeals = useCallback(
     (presetId?: string) => {
       const target = presetId
         ? INDUSTRY_PRESETS.find((p) => p.id === presetId) ?? activePreset
         : activePreset;
-      const nextSeedDeals = buildDealsFromPreset(target);
+      const nowIso = new Date().toISOString();
+      const nextSeedDeals = migrateDeals(buildDealsFromPreset(target), nowIso);
       setDeals((prev) => {
         const customDeals = prev.filter(
           (d) => !d.id.startsWith('deal-0') && !d.id.startsWith('preset-')
@@ -266,7 +387,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         return [...customDeals, ...nextSeedDeals];
       });
     },
-    [activePreset]
+    [activePreset, setDeals]
   );
 
   const clearPersona = useCallback(() => {
@@ -290,9 +411,11 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
 
   const upsertDeal = useCallback(
     (input: UpsertDealInput): Deal => {
+      const nowIso = new Date().toISOString();
       const today = todayIsoDate(0);
       const nextDate = todayIsoDate(3);
-      const brandLabel = persona.companyName.trim() || activePreset.persona.companyName;
+      const brandLabel =
+        persona.companyName.trim() || activePreset.persona.companyName;
 
       const normalized: Deal = {
         id: input.id ?? `deal-${Date.now()}`,
@@ -315,7 +438,8 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         painPoints: input.painPoints?.length
           ? input.painPoints
           : [activePreset.coldEmail.hookPainFallback],
-        objection: input.objection?.trim() || activePreset.roleplay.sampleObjection,
+        objection:
+          input.objection?.trim() || activePreset.roleplay.sampleObjection,
         preMeetingBrief:
           input.preMeetingBrief?.trim() ||
           `สรุปจากระบบ ${brandLabel} แนะนำเน้น ${activePreset.persona.uniqueValue}`,
@@ -327,13 +451,35 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         rebuttal:
           input.rebuttal?.trim() || activePreset.roleplay.quickReplies[0],
         notes: input.notes,
+        bant: input.bant ?? {
+          budget: false,
+          authority: false,
+          need: false,
+          timeline: false,
+        },
+        ...(input.lossReason ? { lossReason: input.lossReason } : {}),
+        ...(input.lossNote ? { lossNote: input.lossNote } : {}),
+        ...(input.discountPct !== undefined
+          ? { discountPct: input.discountPct }
+          : {}),
+        ...(input.floorValue !== undefined
+          ? { floorValue: input.floorValue }
+          : {}),
+        createdAt: input.createdAt ?? nowIso,
+        updatedAt: nowIso,
+        activities: (input.activities ?? []).slice(0, MAX_DEAL_ACTIVITIES),
       };
 
       setDeals((prev) => {
         const idx = prev.findIndex((d) => d.id === normalized.id);
         if (idx >= 0) {
           const next = [...prev];
-          next[idx] = { ...prev[idx], ...input, id: normalized.id };
+          next[idx] = {
+            ...prev[idx],
+            ...input,
+            id: normalized.id,
+            updatedAt: nowIso,
+          };
           return next;
         }
         return [normalized, ...prev];
@@ -341,25 +487,106 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
 
       return normalized;
     },
-    [activePreset, persona.companyName]
+    [activePreset, persona.companyName, setDeals]
   );
 
-  const markDealContacted = useCallback((dealId: string) => {
-    const today = todayIsoDate(0);
-    const nextDate = todayIsoDate(3);
-    setDeals((prev) =>
-      prev.map((d) =>
-        d.id === dealId
-          ? {
-              ...d,
-              lastContactDate: today,
-              nextFollowUpDate: nextDate,
-              isOverdue: false,
-            }
-          : d
-      )
-    );
-  }, []);
+  const updateDeal = useCallback(
+    (id: string, patch: Partial<Deal>) => {
+      if (!id) return;
+      const nowIso = new Date().toISOString();
+      setDeals((prev) =>
+        prev.map((d) => {
+          if (d.id !== id) return d;
+          const sanitizedPatch = { ...patch };
+          // Prevent bypassing mandatory lossReason when moving to lost
+          if (
+            sanitizedPatch.stage === 'lost' &&
+            !sanitizedPatch.lossReason &&
+            !d.lossReason
+          ) {
+            delete sanitizedPatch.stage;
+          }
+          return {
+            ...d,
+            ...sanitizedPatch,
+            id: d.id,
+            updatedAt: nowIso,
+          };
+        })
+      );
+    },
+    [setDeals]
+  );
+
+  const moveDealStage = useCallback(
+    (
+      id: string,
+      stage: DealStage,
+      loss?: { reason: LossReason; note?: string }
+    ): boolean => {
+      if (stage === 'lost' && (!loss || !loss.reason)) {
+        return false;
+      }
+      const exists = dealsRef.current.some((d) => d.id === id);
+      if (!exists) {
+        return false;
+      }
+      const nowIso = new Date().toISOString();
+      setDeals((prev) => {
+        const res = applyDealStageMove(
+          prev,
+          id,
+          stage,
+          loss,
+          nowIso,
+          STAGE_LABELS
+        );
+        return res.ok ? res.nextDeals : prev;
+      });
+      return true;
+    },
+    [setDeals]
+  );
+
+  const logActivity = useCallback(
+    (id: string, kind: ActivityKind, text: string) => {
+      if (!id || !text.trim()) return;
+      const nowIso = new Date().toISOString();
+      setDeals((prev) => applyDealActivityLog(prev, id, kind, text, nowIso));
+    },
+    [setDeals]
+  );
+
+  const markDealContacted = useCallback(
+    (dealId: string) => {
+      const nowIso = new Date().toISOString();
+      const today = todayIsoDate(0);
+      const nextDate = todayIsoDate(3);
+      setDeals((prev) =>
+        prev.map((d) => {
+          if (d.id !== dealId) return d;
+          const prevActivities = Array.isArray(d.activities) ? d.activities : [];
+          return {
+            ...d,
+            lastContactDate: today,
+            nextFollowUpDate: nextDate,
+            isOverdue: false,
+            updatedAt: nowIso,
+            activities: [
+              {
+                id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                at: nowIso,
+                kind: 'followup' as const,
+                text: `บันทึกการติดต่อลูกค้าและเลื่อนนัดติดตามถัดไปเป็น ${nextDate}`,
+              },
+              ...prevActivities,
+            ].slice(0, MAX_DEAL_ACTIVITIES),
+          };
+        })
+      );
+    },
+    [setDeals]
+  );
 
   const importCsvDeals = useCallback(
     (csvText: string): { added: number; errors: number } => {
@@ -373,10 +600,10 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       let added = 0;
       let errors = 0;
       const newDeals: Deal[] = [];
+      const nowIso = new Date().toISOString();
 
       lines.forEach((line, idx) => {
         const cols = parseCsvLine(line);
-        // Skip header row
         if (
           idx === 0 &&
           (cols[0]?.toLowerCase().includes('company') ||
@@ -396,7 +623,9 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
           rawTemp === 'hot' || rawTemp === 'warm' || rawTemp === 'cold'
             ? rawTemp
             : 'warm';
-        const rawValue = Number((cols[7] || cols[3] || '180000').replace(/[^0-9.]/g, ''));
+        const rawValue = Number(
+          (cols[7] || cols[3] || '180000').replace(/[^0-9.]/g, '')
+        );
 
         newDeals.push({
           id: `deal-csv-${Date.now()}-${idx}`,
@@ -407,7 +636,10 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
           email: cols[4] || '-',
           temp,
           stage: 'new',
-          value: Number.isFinite(rawValue) && rawValue > 0 ? rawValue : activePreset.defaultDealValue,
+          value:
+            Number.isFinite(rawValue) && rawValue > 0
+              ? rawValue
+              : activePreset.defaultDealValue,
           owner: cols[8] || 'ทีมขาย',
           lastContactDate: todayIsoDate(0),
           nextFollowUpDate: todayIsoDate(2),
@@ -422,6 +654,15 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
             direct: activePreset.coldEmail.ctaLine,
           },
           rebuttal: activePreset.roleplay.quickReplies[0],
+          bant: {
+            budget: false,
+            authority: false,
+            need: false,
+            timeline: false,
+          },
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          activities: [],
         });
         added += 1;
       });
@@ -432,7 +673,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
 
       return { added, errors };
     },
-    [activePreset, persona.companyName, persona.productService]
+    [activePreset, persona.companyName, persona.productService, setDeals]
   );
 
   const exportMktAudienceCsv = useCallback(
@@ -470,15 +711,96 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         ].join(',')
       );
 
-      // UTF-8 BOM for clean Thai display in Excel
       return `\uFEFF${headers.join(',')}\n${rows.join('\n')}`;
     },
     [deals]
   );
 
+  const addRoleplayRecord = useCallback(
+    (input: Omit<RoleplayRecord, 'id' | 'at'>): RoleplayRecord => {
+      const nowIso = new Date().toISOString();
+      let createdRecord: RoleplayRecord = {
+        id: `rp-${Date.now()}`,
+        at: nowIso,
+        userId: input.userId.trim() || 'rep-default',
+        industryId: input.industryId.trim() || activePreset.id,
+        score: Math.max(0, Math.min(100, Math.round(input.score || 0))),
+      };
+
+      setRoleplayHistory((prev) => {
+        const res = appendRoleplayRecordCapped(
+          prev,
+          {
+            ...input,
+            industryId: input.industryId.trim() || activePreset.id,
+          },
+          nowIso
+        );
+        createdRecord = res.record;
+        return res.nextHistory;
+      });
+
+      return createdRecord;
+    },
+    [activePreset.id]
+  );
+
+  const exportBackup = useCallback((): WorkspaceBackupV1 => {
+    let latestChecks = coachingChecks;
+    const rawLegacyChecks = safeGet('local', LEGACY_STORAGE_KEYS.coachingChecks);
+    if (rawLegacyChecks) {
+      try {
+        latestChecks = {
+          ...migrateCoachingChecks(JSON.parse(rawLegacyChecks)),
+          ...coachingChecks,
+        };
+      } catch {
+        // Keep current in-memory coachingChecks
+      }
+    }
+
+    return buildWorkspaceBackup(
+      {
+        persona,
+        deals,
+        packageTier,
+        coachingChecks: latestChecks,
+        roleplayHistory,
+      },
+      new Date()
+    );
+  }, [persona, deals, packageTier, coachingChecks, roleplayHistory]);
+
+  const validateBackup = useCallback(
+    (raw: unknown): BackupValidationResult => validateWorkspaceBackup(raw),
+    []
+  );
+
+  const importBackup = useCallback(
+    (backup: WorkspaceBackupV1) => {
+      // Re-validate before mutating state; NEVER touches kieSettings or kieVerified
+      const validation = validateWorkspaceBackup(backup);
+      if (!validation.ok) return;
+
+      const imported = prepareBackupImport(
+        validation.backup,
+        new Date().toISOString()
+      );
+      setPersona(imported.persona);
+      setDeals(imported.deals);
+      setPackageTier(imported.packageTier);
+      setCoachingChecks(imported.coachingChecks);
+      setRoleplayHistory(imported.roleplayHistory);
+    },
+    [setDeals]
+  );
+
   const value = useMemo<SalesOSContextValue>(
     () => ({
       hydrated,
+      storageBlocked,
+      storageUnavailable: storageBlocked,
+      aiMode,
       persona,
       activePreset,
       setPersona,
@@ -489,15 +811,26 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       completenessPct,
       deals,
       upsertDeal,
+      updateDeal,
+      moveDealStage,
+      logActivity,
       markDealContacted,
       importCsvDeals,
       exportMktAudienceCsv,
       rematchContext,
       setRematchContext,
+      roleplayHistory,
+      addRoleplayRecord,
+      coachingChecks,
+      setCoachingChecks,
       kieSettings,
       setKieSettings,
       kieVerified,
       setKieVerified,
+      clearApiKey,
+      exportBackup,
+      validateBackup,
+      importBackup,
       openDrawer,
       setOpenDrawer,
       packageTier,
@@ -505,6 +838,8 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       hydrated,
+      storageBlocked,
+      aiMode,
       persona,
       activePreset,
       updatePersonaField,
@@ -514,12 +849,23 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       completenessPct,
       deals,
       upsertDeal,
+      updateDeal,
+      moveDealStage,
+      logActivity,
       markDealContacted,
       importCsvDeals,
       exportMktAudienceCsv,
       rematchContext,
+      roleplayHistory,
+      addRoleplayRecord,
+      coachingChecks,
       kieSettings,
+      setKieSettings,
       kieVerified,
+      clearApiKey,
+      exportBackup,
+      validateBackup,
+      importBackup,
       openDrawer,
       packageTier,
     ]

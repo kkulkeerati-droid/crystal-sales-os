@@ -5,6 +5,7 @@ import type {
   Deal,
   ObjectionStat,
   PersonaPreset,
+  RoleplayRecord,
   TeamRep,
   WeeklyStat,
 } from './types';
@@ -43,6 +44,17 @@ export const INITIAL_DEALS: Deal[] = [
     rebuttal:
       'เข้าใจเลยครับว่าทีมภาคสนามงานยุ่ง เราจึงออกแบบระบบให้บันทึกผ่านเสียง 15 วินาทีหลังวางสาย และมีทีม Customer Success ช่วยโอน Excel เดิมให้ทั้งหมดใน 48 ชม.',
     notes: 'นัดเซ็นสัญญาภายในสัปดาห์หน้าหากเคลียร์เงื่อนไข SLA สำเร็จ',
+    bant: { budget: true, authority: true, need: true, timeline: true },
+    createdAt: '2026-11-18T09:00:00.000Z',
+    updatedAt: '2026-12-03T10:30:00.000Z',
+    activities: [
+      {
+        id: 'act-seed-01',
+        at: '2026-12-03T10:30:00.000Z',
+        kind: 'followup',
+        text: 'ทบทวนแผน Onboarding 14 วัน และส่งเอกสาร SLA ให้ฝ่ายปฏิบัติการ',
+      },
+    ],
   },
   {
     id: 'deal-02',
@@ -76,6 +88,17 @@ export const INITIAL_DEALS: Deal[] = [
     },
     rebuttal:
       'ค่าบริการเฉลี่ยวันละประมาณ 870 บาท เทียบกับมูลค่าเคสเฉลี่ยของคลินิกที่ 45,000 บาท ระบบช่วยกู้เคสตกหล่นเพียงเดือนละ 1 รายก็สร้างกำไรสุทธิเพิ่มกว่า 4 เท่าแล้วค่ะ',
+    bant: { budget: true, authority: true, need: true, timeline: false },
+    createdAt: '2026-11-24T09:00:00.000Z',
+    updatedAt: '2026-12-04T11:15:00.000Z',
+    activities: [
+      {
+        id: 'act-seed-02',
+        at: '2026-12-04T11:15:00.000Z',
+        kind: 'note',
+        text: 'ส่งตารางเทียบ ROI ต่อเคสให้คุณหมอพิจารณาหลังเลิกคลินิก',
+      },
+    ],
   },
   {
     id: 'deal-03',
@@ -109,6 +132,19 @@ export const INITIAL_DEALS: Deal[] = [
     },
     rebuttal:
       'นโยบายบริษัทไม่สามารถลดราคา 15% ได้เนื่องจากรวมค่า Dedicated Support แล้ว แต่เราสามารถอนุมัติเครดิตเทอม 45 วันและแถม Custom Report สำหรับบอร์ดมูลค่า 80,000 บาทให้ฟรีครับ',
+    bant: { budget: true, authority: true, need: true, timeline: true },
+    discountPct: 5,
+    floorValue: 560000,
+    createdAt: '2026-11-15T09:00:00.000Z',
+    updatedAt: '2026-12-02T14:00:00.000Z',
+    activities: [
+      {
+        id: 'act-seed-03',
+        at: '2026-12-02T14:00:00.000Z',
+        kind: 'stage_change',
+        text: 'เข้าสู่ขั้นเจรจาเงื่อนไขจัดซื้อ เสนอแถม Workshop 2 วันแทนส่วนลด 15%',
+      },
+    ],
   },
   {
     id: 'deal-04',
@@ -142,6 +178,10 @@ export const INITIAL_DEALS: Deal[] = [
     },
     rebuttal:
       'สามารถเริ่มเตรียมข้อมูลและทดลองระบบช่วงปลายปีนี้ได้เลยครับ เพื่อให้งบ Q1 อนุมัติปุ๊บ ทีมใหม่ที่รับเข้ามา 6 คนพร้อมใช้งานตั้งแต่วันแรก',
+    bant: { budget: false, authority: true, need: true, timeline: false },
+    createdAt: '2026-11-26T09:00:00.000Z',
+    updatedAt: '2026-12-01T15:20:00.000Z',
+    activities: [],
   },
   {
     id: 'deal-05',
@@ -175,6 +215,10 @@ export const INITIAL_DEALS: Deal[] = [
     },
     rebuttal:
       'หน้าจอทั้งหมดออกแบบเป็นภาษาไทย 100% พร้อมปุ่ม "?" อธิบายทุกขั้นตอน แอดมินที่ใช้ LINE เป็นก็สามารถใช้งานได้คล่องภายใน 15 นาทีค่ะ',
+    bant: { budget: true, authority: false, need: true, timeline: true },
+    createdAt: '2026-11-20T09:00:00.000Z',
+    updatedAt: '2026-11-28T10:00:00.000Z',
+    activities: [],
   },
   {
     id: 'deal-06',
@@ -208,6 +252,10 @@ export const INITIAL_DEALS: Deal[] = [
     },
     rebuttal:
       'ต่างจาก CRM ทั่วไปตรงที่เซลส์ไม่ต้องมานั่งพิมพ์ทีละช่อง แค่กดอัดเสียงสรุปหลังจบสาย ระบบจะสร้าง MoM และอัปเดตสถานะดีลให้เสร็จในคลิกเดียวครับ',
+    bant: { budget: false, authority: true, need: true, timeline: true },
+    createdAt: '2026-11-29T09:00:00.000Z',
+    updatedAt: '2026-12-03T16:10:00.000Z',
+    activities: [],
   },
   {
     id: 'deal-07',
@@ -240,6 +288,10 @@ export const INITIAL_DEALS: Deal[] = [
     },
     rebuttal:
       'ทีมเล็ก 5 คนยิ่งต้องระวังครับ เพราะหากคนใดคนหนึ่งติดงานหรือลางาน ดีลมูลค่าหลักแสนที่ค้างในไลน์ส่วนตัวจะไม่มีใครตามต่อได้ทัน',
+    bant: { budget: false, authority: true, need: false, timeline: false },
+    createdAt: '2026-11-20T09:00:00.000Z',
+    updatedAt: '2026-11-21T09:00:00.000Z',
+    activities: [],
   },
   {
     id: 'deal-08',
@@ -272,6 +324,10 @@ export const INITIAL_DEALS: Deal[] = [
     },
     rebuttal:
       'ไม่เป็นไรเลยครับ เก็บข้อมูลชุดนี้ไว้เทียบตอนวางแผนปีหน้าได้เลย หากต้องการตัวเลข Benchmark ของกลุ่มโรงงานแจ้งมินส่งเพิ่มให้ได้ครับ',
+    bant: { budget: false, authority: false, need: true, timeline: false },
+    createdAt: '2026-11-24T09:00:00.000Z',
+    updatedAt: '2026-11-25T09:00:00.000Z',
+    activities: [],
   },
 ];
 
@@ -485,5 +541,89 @@ export const BUYER_PERSONAS: BuyerPersona[] = [
     focusAreas: ['ความง่ายของหน้าจอ', 'การเชื่อมต่อ LINE/มือถือ', 'เวลาที่ต้องใช้ต่อวัน'],
     openingLine:
       'ปกติหนูต้องตอบแชทลูกค้าวันละร้อยกว่าคน ถ้าต้องมานั่งคีย์ข้อมูลเพิ่มอีกกลัวจะทำไม่ทันค่ะ',
+  },
+];
+
+export const INITIAL_ROLEPLAY_HISTORY: RoleplayRecord[] = [
+  {
+    id: 'rp-seed-nat-1',
+    at: '2026-12-01T09:30:00.000Z',
+    userId: 'rep-nat',
+    industryId: 'b2b-saas',
+    score: 78,
+    durationSec: 210,
+    objectionsHandled: 2,
+  },
+  {
+    id: 'rp-seed-nat-2',
+    at: '2026-12-03T10:15:00.000Z',
+    userId: 'rep-nat',
+    industryId: 'b2b-saas',
+    score: 82,
+    durationSec: 235,
+    objectionsHandled: 3,
+  },
+  {
+    id: 'rp-seed-nat-3',
+    at: '2026-12-05T11:00:00.000Z',
+    userId: 'rep-nat',
+    industryId: 'b2b-saas',
+    score: 86,
+    durationSec: 198,
+    objectionsHandled: 3,
+  },
+  {
+    id: 'rp-seed-praew-1',
+    at: '2026-12-02T14:00:00.000Z',
+    userId: 'rep-praew',
+    industryId: 'b2b-saas',
+    score: 71,
+    durationSec: 245,
+    objectionsHandled: 2,
+  },
+  {
+    id: 'rp-seed-praew-2',
+    at: '2026-12-05T15:30:00.000Z',
+    userId: 'rep-praew',
+    industryId: 'b2b-saas',
+    score: 76,
+    durationSec: 220,
+    objectionsHandled: 2,
+  },
+  {
+    id: 'rp-seed-boss-1',
+    at: '2026-12-02T16:10:00.000Z',
+    userId: 'rep-boss',
+    industryId: 'b2b-saas',
+    score: 65,
+    durationSec: 290,
+    objectionsHandled: 1,
+  },
+  {
+    id: 'rp-seed-boss-2',
+    at: '2026-12-06T09:45:00.000Z',
+    userId: 'rep-boss',
+    industryId: 'b2b-saas',
+    score: 70,
+    durationSec: 260,
+    objectionsHandled: 2,
+  },
+  {
+    id: 'rp-seed-min-1',
+    at: '2026-12-01T13:20:00.000Z',
+    userId: 'rep-min',
+    industryId: 'b2b-saas',
+    score: 58,
+    durationSec: 180,
+    objectionsHandled: 1,
+  },
+  {
+    id: 'rp-seed-min-2',
+    at: '2026-12-04T13:45:00.000Z',
+    userId: 'rep-min',
+    industryId: 'b2b-saas',
+    score: 63,
+    durationSec: 195,
+    objectionsHandled: 2,
   },
 ];
