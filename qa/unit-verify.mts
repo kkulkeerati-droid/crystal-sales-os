@@ -17,6 +17,7 @@ import {
   runMigrations,
   migrateDeal,
   applyDealStageMove,
+  sanitizeDealPatchForLossGuard,
 } from '../src/lib/migrations';
 import {
   CSO_STORAGE_KEYS,
@@ -311,7 +312,10 @@ test('fable-ssrf-upstream-allowlist', () => {
   assert.equal(resolveTrustedUpstreamUrl('https://169.254.169.254/latest', { usingServerEnvKey: false }).ok, false, 'Must block metadata IP');
   assert.equal(resolveTrustedUpstreamUrl('https://user:pass@api.kie.ai/v1', { usingServerEnvKey: false }).ok, false, 'Must block URL credentials');
   assert.equal(resolveTrustedUpstreamUrl('https://api.kie.ai:8443/v1', { usingServerEnvKey: false }).ok, false, 'Must block non-443 port');
-  return 'Strict HTTPS allowlist + server-env-key pin to api.kie.ai PASS';
+  const oaDefault = resolveTrustedUpstreamUrl(undefined, { usingServerEnvKey: true, expectedServerHost: 'api.openai.com' });
+  assert.equal(oaDefault.ok && oaDefault.baseUrl, 'https://api.openai.com/v1');
+  assert.equal(resolveTrustedUpstreamUrl('https://api.kie.ai/v1', { usingServerEnvKey: true, expectedServerHost: 'api.openai.com' }).ok, false, 'Must prevent sending OpenAI key to api.kie.ai');
+  return 'Strict HTTPS allowlist + server-env-key pin to matching provider PASS';
 });
 
 // 10. Fable Fix: Audio Upload Size & MIME Validation
@@ -375,7 +379,13 @@ test('fable-local-date-and-duration', () => {
   assert.equal(formatDuration(-1), 'ไม่ทราบความยาว');
   assert.equal(formatDuration(0), '00:00');
   assert.equal(formatDuration(65), '01:05');
-  return 'Local calendar date preserves local day + unknown duration shows ไม่ทราบความยาว';
+
+  const lostDeal = { id: 'd-lost', stage: 'lost', lossReason: 'price' } as Deal;
+  const wipedAttempt = sanitizeDealPatchForLossGuard(lostDeal, { stage: 'lost', lossReason: undefined });
+  assert.equal('lossReason' in wipedAttempt, false, 'Must not wipe existing lossReason when staying lost');
+  const reopened = sanitizeDealPatchForLossGuard(lostDeal, { stage: 'proposal', lossReason: undefined });
+  assert.equal(reopened.stage, 'proposal');
+  return 'Local calendar date, formatDuration(null), & sanitizeDealPatchForLossGuard PASS';
 });
 
 let failed = 0;

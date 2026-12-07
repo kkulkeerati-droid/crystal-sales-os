@@ -546,6 +546,32 @@ export function applyDealStageMove(
   return { ok: true, nextDeals };
 }
 
+/**
+ * Ensures partial updates to a Deal (updateDeal / upsertDeal) cannot move a deal
+ * into 'lost' without a lossReason or wipe an existing lossReason on a lost deal.
+ */
+export function sanitizeDealPatchForLossGuard<T extends Partial<Deal>>(
+  existing: Deal,
+  patch: T
+): T {
+  const sanitized = { ...patch };
+  const effectiveStage = sanitized.stage ?? existing.stage;
+
+  if (
+    effectiveStage === 'lost' &&
+    'lossReason' in sanitized &&
+    !sanitized.lossReason
+  ) {
+    delete sanitized.lossReason;
+  }
+
+  const nextLossReason = sanitized.lossReason ?? existing.lossReason;
+  if (effectiveStage === 'lost' && !nextLossReason) {
+    delete sanitized.stage;
+  }
+  return sanitized;
+}
+
 function migrateKieSettingsStorage(): {
   kieSettings: KieSettings;
   kieVerified: boolean;

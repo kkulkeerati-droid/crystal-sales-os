@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
   try {
     const upstream = await fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,

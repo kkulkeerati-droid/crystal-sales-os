@@ -32,6 +32,7 @@ import {
   migrateCoachingChecks,
   migrateDeals,
   runMigrations,
+  sanitizeDealPatchForLossGuard,
   type PersistedWorkspaceV2,
 } from './migrations';
 import { INITIAL_DEALS, INITIAL_ROLEPLAY_HISTORY } from './mock-data';
@@ -67,22 +68,6 @@ import {
 } from './types';
 
 export { DEFAULT_KIE_SETTINGS, EMPTY_PERSONA };
-
-function sanitizeDealPatchForLossGuard<T extends Partial<Deal>>(
-  existing: Deal,
-  patch: T
-): T {
-  const sanitized = { ...patch };
-  // Prevent bypassing mandatory lossReason when moving to lost
-  if (
-    sanitized.stage === 'lost' &&
-    !sanitized.lossReason &&
-    !existing.lossReason
-  ) {
-    delete sanitized.stage;
-  }
-  return sanitized;
-}
 
 function escapeCsvCell(value: string | number | undefined): string {
   const str = String(value ?? '');
@@ -538,6 +523,9 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       const current = dealsRef.current.find((d) => d.id === dealId);
       if (current?.quoteNo) {
         return current.quoteNo;
+      }
+      if (!current) {
+        return formatQuoteNo(safeDate, 1);
       }
 
       const existingPending = pendingQuoteNosRef.current.get(dealId);

@@ -297,11 +297,10 @@ export default function RecordMomPage() {
     setErrorMsg(null);
     setBlockedUploadFilename(null);
 
-    const estSec = Math.max(15, Math.round(trimmed.length / 10));
     const generated = await generateHonestMom({
       transcript: trimmed,
       sourceLabel: 'ข้อความแชท / บันทึกที่วาง',
-      durationSec: estSec,
+      durationSec: null,
       meetingType,
       persona,
       preset: activePreset,

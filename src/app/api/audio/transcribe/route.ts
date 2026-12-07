@@ -75,10 +75,11 @@ function buildExplicitDemoResponse(
 export async function POST(req: NextRequest) {
   const contentType = req.headers.get('content-type') || '';
   const headerKey = req.headers.get('x-kie-api-key')?.trim();
-  const apiKey =
-    headerKey ||
-    process.env.KIE_API_KEY?.trim() ||
-    process.env.OPENAI_API_KEY?.trim();
+  const envKieKey = process.env.KIE_API_KEY?.trim();
+  const envOpenAiKey = process.env.OPENAI_API_KEY?.trim();
+  const apiKey = headerKey || envKieKey || envOpenAiKey;
+  const expectedServerHost: 'api.kie.ai' | 'api.openai.com' =
+    !headerKey && !envKieKey && envOpenAiKey ? 'api.openai.com' : 'api.kie.ai';
 
   let filename = 'recording.webm';
   let durationSec: number | null = null;
@@ -174,7 +175,7 @@ export async function POST(req: NextRequest) {
 
   const upstreamCheck = resolveTrustedUpstreamUrl(
     req.headers.get('x-kie-base-url'),
-    { usingServerEnvKey: !headerKey }
+    { usingServerEnvKey: !headerKey, expectedServerHost }
   );
   if (!upstreamCheck.ok) {
     return NextResponse.json(
@@ -208,6 +209,7 @@ export async function POST(req: NextRequest) {
 
     const res = await fetch(`${upstreamCheck.baseUrl}/audio/transcriptions`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${apiKey}`,
       },

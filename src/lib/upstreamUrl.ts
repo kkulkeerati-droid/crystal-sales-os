@@ -15,11 +15,19 @@ export type TrustedUpstreamResult =
  */
 export function resolveTrustedUpstreamUrl(
   rawUrl: string | null | undefined,
-  options: { usingServerEnvKey: boolean }
+  options: {
+    usingServerEnvKey: boolean;
+    expectedServerHost?: 'api.kie.ai' | 'api.openai.com';
+  }
 ): TrustedUpstreamResult {
+  const pinnedHost = options.expectedServerHost ?? 'api.kie.ai';
+  const defaultUrl =
+    pinnedHost === 'api.openai.com'
+      ? 'https://api.openai.com/v1'
+      : DEFAULT_UPSTREAM_BASE_URL;
   const trimmed = rawUrl?.trim();
   if (!trimmed) {
-    return { ok: true, baseUrl: DEFAULT_UPSTREAM_BASE_URL };
+    return { ok: true, baseUrl: defaultUrl };
   }
 
   let parsed: URL;
@@ -76,7 +84,7 @@ export function resolveTrustedUpstreamUrl(
 
   if (
     options.usingServerEnvKey &&
-    (hostname !== 'api.kie.ai' ||
+    (hostname !== pinnedHost ||
       (normalizedPath !== '' && normalizedPath !== '/v1'))
   ) {
     return {
