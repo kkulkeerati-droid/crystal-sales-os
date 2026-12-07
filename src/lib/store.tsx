@@ -14,13 +14,14 @@ import {
   prepareBackupImport,
   validateBackup as validateWorkspaceBackup,
 } from './backup';
-import { STAGE_LABELS } from './formatters';
+import { STAGE_LABELS, localTodayIsoDate } from './formatters';
 import {
   INDUSTRY_PRESETS,
   buildDealsFromPreset,
   resolveActivePreset,
 } from './industryPresets';
 import { resolveAiMode } from './kieClient';
+import { allocateQuoteNumber, formatQuoteNo } from './pricing';
 import {
   DEFAULT_KIE_SETTINGS,
   EMPTY_PERSONA,
@@ -37,6 +38,7 @@ import { INITIAL_DEALS, INITIAL_ROLEPLAY_HISTORY } from './mock-data';
 import {
   CSO_STORAGE_KEYS,
   LEGACY_STORAGE_KEYS,
+  clearKeysWithPrefix,
   isStorageUnavailable,
   onStorageAvailabilityChange,
   probeStorage,
@@ -66,14 +68,20 @@ import {
 
 export { DEFAULT_KIE_SETTINGS, EMPTY_PERSONA };
 
-function todayIsoDate(offsetDays = 0): string {
-  const now = new Date();
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  d.setDate(d.getDate() + offsetDays);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+function sanitizeDealPatchForLossGuard<T extends Partial<Deal>>(
+  existing: Deal,
+  patch: T
+): T {
+  const sanitized = { ...patch };
+  // Prevent bypassing mandatory lossReason when moving to lost
+  if (
+    sanitized.stage === 'lost' &&
+    !sanitized.lossReason &&
+    !existing.lossReason
+  ) {
+    delete sanitized.stage;
+  }
+  return sanitized;
 }
 
 function escapeCsvCell(value: string | number | undefined): string {
@@ -137,6 +145,7 @@ export interface SalesOSContextValue {
   deals: Deal[];
   upsertDeal: (input: UpsertDealInput) => Deal;
   updateDeal: (id: string, patch: Partial<Deal>) => void;
+  assignDealQuoteNo: (dealId: string, now?: Date) => string;
   moveDealStage: (
     id: string,
     stage: DealStage,
@@ -211,6 +220,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+  const pendingQuoteNosRef = useRef<Map<string, string>>(new Map());
 
   // Client-only hydration & V1 -> V2 migration
   useEffect(() => {
@@ -321,6 +331,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     safeRemove('local', CSO_STORAGE_KEYS.kiePersistKey);
     safeRemove('local', LEGACY_STORAGE_KEYS.kie);
     safeRemove('local', LEGACY_STORAGE_KEYS.kieVerified);
+    clearKeysWithPrefix('local', CSO_STORAGE_KEYS.corruptPrefix);
 
     setKieVerified(false);
     setKieSettingsState((prev) => {
@@ -412,10 +423,15 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   const upsertDeal = useCallback(
     (input: UpsertDealInput): Deal => {
       const nowIso = new Date().toISOString();
-      const today = todayIsoDate(0);
-      const nextDate = todayIsoDate(3);
+      const today = localTodayIsoDate(0);
+      const nextDate = localTodayIsoDate(3);
       const brandLabel =
         persona.companyName.trim() || activePreset.persona.companyName;
+      const requestedStage = input.stage ?? 'discovery';
+      const safeNewStage: DealStage =
+        requestedStage === 'lost' && !input.lossReason
+          ? 'discovery'
+          : requestedStage;
 
       const normalized: Deal = {
         id: input.id ?? `deal-${Date.now()}`,
@@ -425,7 +441,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         phone: input.phone?.trim() || '-',
         email: input.email?.trim() || '-',
         temp: input.temp ?? 'warm',
-        stage: input.stage ?? 'discovery',
+        stage: safeNewStage,
         value:
           typeof input.value === 'number' && !Number.isNaN(input.value)
             ? input.value
@@ -457,6 +473,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
           need: false,
           timeline: false,
         },
+        ...(input.quoteNo ? { quoteNo: input.quoteNo } : {}),
         ...(input.lossReason ? { lossReason: input.lossReason } : {}),
         ...(input.lossNote ? { lossNote: input.lossNote } : {}),
         ...(input.discountPct !== undefined
@@ -473,10 +490,12 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setDeals((prev) => {
         const idx = prev.findIndex((d) => d.id === normalized.id);
         if (idx >= 0) {
+          const existing = prev[idx];
+          const sanitized = sanitizeDealPatchForLossGuard(existing, input);
           const next = [...prev];
           next[idx] = {
-            ...prev[idx],
-            ...input,
+            ...existing,
+            ...sanitized,
             id: normalized.id,
             updatedAt: nowIso,
           };
@@ -497,15 +516,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setDeals((prev) =>
         prev.map((d) => {
           if (d.id !== id) return d;
-          const sanitizedPatch = { ...patch };
-          // Prevent bypassing mandatory lossReason when moving to lost
-          if (
-            sanitizedPatch.stage === 'lost' &&
-            !sanitizedPatch.lossReason &&
-            !d.lossReason
-          ) {
-            delete sanitizedPatch.stage;
-          }
+          const sanitizedPatch = sanitizeDealPatchForLossGuard(d, patch);
           return {
             ...d,
             ...sanitizedPatch,
@@ -514,6 +525,55 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
           };
         })
       );
+    },
+    [setDeals]
+  );
+
+  const assignDealQuoteNo = useCallback(
+    (dealId: string, now: Date = new Date()): string => {
+      const safeDate =
+        now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+      if (!dealId) return formatQuoteNo(safeDate, 1);
+
+      const current = dealsRef.current.find((d) => d.id === dealId);
+      if (current?.quoteNo) {
+        return current.quoteNo;
+      }
+
+      const existingPending = pendingQuoteNosRef.current.get(dealId);
+      if (existingPending) {
+        return existingPending;
+      }
+
+      const year = safeDate.getFullYear();
+      const seqKey = `${CSO_STORAGE_KEYS.quoteSeqPrefix}${year}`;
+      const rawStored = safeGet('local', seqKey);
+      const persistedSeq = rawStored ? Number.parseInt(rawStored, 10) : 0;
+
+      const { quoteNo, seq } = allocateQuoteNumber(
+        [
+          ...dealsRef.current.map((d) => d.quoteNo),
+          ...Array.from(pendingQuoteNosRef.current.values()),
+        ],
+        safeDate,
+        persistedSeq
+      );
+
+      pendingQuoteNosRef.current.set(dealId, quoteNo);
+      safeSet('local', seqKey, String(seq));
+
+      if (current) {
+        const nowIso = new Date().toISOString();
+        setDeals((prev) =>
+          prev.map((d) =>
+            d.id === dealId && !d.quoteNo
+              ? { ...d, quoteNo, updatedAt: nowIso }
+              : d
+          )
+        );
+      }
+
+      return quoteNo;
     },
     [setDeals]
   );
@@ -560,8 +620,8 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   const markDealContacted = useCallback(
     (dealId: string) => {
       const nowIso = new Date().toISOString();
-      const today = todayIsoDate(0);
-      const nextDate = todayIsoDate(3);
+      const today = localTodayIsoDate(0);
+      const nextDate = localTodayIsoDate(3);
       setDeals((prev) =>
         prev.map((d) => {
           if (d.id !== dealId) return d;
@@ -641,8 +701,8 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
               ? rawValue
               : activePreset.defaultDealValue,
           owner: cols[8] || 'ทีมขาย',
-          lastContactDate: todayIsoDate(0),
-          nextFollowUpDate: todayIsoDate(2),
+          lastContactDate: localTodayIsoDate(0),
+          nextFollowUpDate: localTodayIsoDate(2),
           isOverdue: false,
           source: cols[9] || 'CSV Import',
           painPoints: [activePreset.coldEmail.hookPainFallback],
@@ -786,6 +846,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         validation.backup,
         new Date().toISOString()
       );
+      pendingQuoteNosRef.current.clear();
       setPersona(imported.persona);
       setDeals(imported.deals);
       setPackageTier(imported.packageTier);
@@ -812,6 +873,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       deals,
       upsertDeal,
       updateDeal,
+      assignDealQuoteNo,
       moveDealStage,
       logActivity,
       markDealContacted,
@@ -850,6 +912,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       deals,
       upsertDeal,
       updateDeal,
+      assignDealQuoteNo,
       moveDealStage,
       logActivity,
       markDealContacted,

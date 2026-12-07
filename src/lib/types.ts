@@ -60,6 +60,7 @@ export interface DealV2Fields {
   lossNote?: string;
   discountPct?: number;
   floorValue?: number;
+  quoteNo?: string;
   createdAt?: string;
   updatedAt?: string;
   activities?: DealActivity[];

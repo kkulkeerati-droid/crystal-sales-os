@@ -42,8 +42,15 @@ import { useSalesOS } from '@/lib/store';
 import type { AiMode, Deal } from '@/lib/types';
 
 export default function ProposalsPage() {
-  const { deals, persona, activePreset, updateDeal, kieSettings } =
-    useSalesOS();
+  const {
+    hydrated,
+    deals,
+    persona,
+    activePreset,
+    updateDeal,
+    assignDealQuoteNo,
+    kieSettings,
+  } = useSalesOS();
 
   const [selectedDealId, setSelectedDealId] = useState<string>(
     deals[0]?.id ?? ''
@@ -202,15 +209,14 @@ export default function ProposalsPage() {
     [guard, activeTier?.price, activePreset, persona]
   );
 
-  const dealIndex = useMemo(() => {
-    if (!selectedDeal) return 1;
-    const idx = deals.findIndex((d) => d.id === selectedDeal.id);
-    return idx >= 0 ? idx + 1 : 1;
-  }, [deals, selectedDeal]);
+  useEffect(() => {
+    if (!hydrated || !selectedDeal || selectedDeal.quoteNo) return;
+    assignDealQuoteNo(selectedDeal.id, docDate);
+  }, [hydrated, selectedDeal, docDate, assignDealQuoteNo]);
 
   const quotationNo = useMemo(
-    () => formatQuoteNo(docDate, dealIndex),
-    [docDate, dealIndex]
+    () => selectedDeal?.quoteNo || formatQuoteNo(docDate, 1),
+    [selectedDeal?.quoteNo, docDate]
   );
 
   const templateSummary = useMemo(() => {

@@ -10,6 +10,44 @@ export function formatQuoteNo(now: Date = new Date(), seq = 1): string {
   return `QT-${year}-${padded}`;
 }
 
+/**
+ * Allocates the next non-colliding sequential quotation number for a calendar year.
+ * Scanning both existing deal quote numbers and any persisted year counter prevents
+ * duplicates across CSV imports, presets, and new deals prepended at index 0.
+ */
+export function allocateQuoteNumber(
+  existingQuoteNos: Iterable<string | undefined>,
+  now: Date = new Date(),
+  persistedLastSeq = 0
+): { quoteNo: string; seq: number; year: number } {
+  const safeDate =
+    now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const year = safeDate.getFullYear();
+  const prefix = `QT-${year}-`;
+
+  let maxSeq =
+    typeof persistedLastSeq === 'number' &&
+    Number.isFinite(persistedLastSeq) &&
+    persistedLastSeq > 0
+      ? Math.floor(persistedLastSeq)
+      : 0;
+
+  for (const quote of existingQuoteNos) {
+    if (!quote || !quote.startsWith(prefix)) continue;
+    const rawNum = Number.parseInt(quote.slice(prefix.length), 10);
+    if (Number.isFinite(rawNum) && rawNum > maxSeq) {
+      maxSeq = rawNum;
+    }
+  }
+
+  const nextSeq = maxSeq + 1;
+  return {
+    quoteNo: formatQuoteNo(safeDate, nextSeq),
+    seq: nextSeq,
+    year,
+  };
+}
+
 export function defaultValidUntil(now: Date = new Date(), days = 30): string {
   const safeDate =
     now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();

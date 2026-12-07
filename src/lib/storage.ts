@@ -6,6 +6,7 @@ export const CSO_STORAGE_KEYS = {
   kiePersistKey: 'cso.kie.apiKey.persist',
   kiePublic: 'cso.kie.public',
   corruptPrefix: 'cso.workspace.corrupt.',
+  quoteSeqPrefix: 'cso.quote.seq.',
 } as const;
 
 export const LEGACY_STORAGE_KEYS = {
@@ -144,6 +145,13 @@ export function listKeys(kind: StorageKind): string[] {
     }
   }
   return Array.from(keys);
+}
+
+export function clearKeysWithPrefix(kind: StorageKind, prefix: string): void {
+  const keys = listKeys(kind).filter((key) => key.startsWith(prefix));
+  for (const key of keys) {
+    safeRemove(kind, key);
+  }
 }
 
 export function resetMemoryStorageForTests(): void {

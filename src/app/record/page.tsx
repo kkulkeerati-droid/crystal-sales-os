@@ -210,7 +210,7 @@ export default function RecordMomPage() {
   const requestServerAudioTranscription = async (
     file: File | Blob,
     filename: string,
-    durationSec: number
+    durationSec: number | null
   ): Promise<{ ok: true; transcript: string } | { ok: false; error: string }> => {
     if (isStaticExportBuild()) {
       return {
@@ -222,7 +222,13 @@ export default function RecordMomPage() {
 
     const formData = new FormData();
     formData.append('file', file, filename);
-    formData.append('durationSec', String(durationSec));
+    if (
+      typeof durationSec === 'number' &&
+      Number.isFinite(durationSec) &&
+      durationSec > 0
+    ) {
+      formData.append('durationSec', String(durationSec));
+    }
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 28_000);
@@ -340,7 +346,7 @@ export default function RecordMomPage() {
     setProcessing(true);
 
     const probedDuration = await probeAudioDuration(file);
-    const finalDuration = probedDuration ?? 45;
+    const finalDuration = probedDuration;
 
     const transcription = await requestServerAudioTranscription(
       file,

@@ -1,3 +1,4 @@
+import { localTodayIsoDate } from './formatters';
 import { INDUSTRY_PRESETS_PART_1 } from './presets/part1';
 import { INDUSTRY_PRESETS_PART_2 } from './presets/part2';
 import { INDUSTRY_PRESETS_PART_3 } from './presets/part3';
@@ -30,9 +31,7 @@ export const INDUSTRY_CATEGORIES: Array<{
 ];
 
 export function isoDateOffset(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
+  return localTodayIsoDate(offsetDays);
 }
 
 export function resolveActivePreset(persona: BusinessPersona): IndustryPreset {

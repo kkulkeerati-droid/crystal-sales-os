@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { validateAudioUpload } from '@/lib/audioUpload';
+import { resolveTrustedUpstreamUrl } from '@/lib/upstreamUrl';
 
 interface DemoMomPayload {
   summary: string;
@@ -17,20 +19,16 @@ function redactSecret(text: string, secret?: string): string {
   return text.split(secret).join('[REDACTED]');
 }
 
-function normalizeUpstreamBaseUrl(raw?: string | null): string {
-  const fallback = 'https://api.kie.ai/v1';
-  const trimmed = raw?.trim();
-  if (!trimmed) return fallback;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return fallback;
-    return parsed.toString().replace(/\/+$/, '');
-  } catch {
-    return fallback;
-  }
-}
-
-function buildExplicitDemoResponse(filename?: string, durationSec = 15) {
+function buildExplicitDemoResponse(
+  filename?: string,
+  durationSec: number | null = 15
+) {
+  const safeDuration =
+    typeof durationSec === 'number' &&
+    Number.isFinite(durationSec) &&
+    durationSec > 0
+      ? durationSec
+      : 15;
   const transcript =
     'เซลส์: สวัสดีครับคุณกิตติพงษ์ วันนี้ขออัปเดตเรื่องระบบบริหารทีมขายที่เราคุยกันไว้สัปดาห์ก่อนนะครับ\n' +
     'ลูกค้า: ครับ ตอนนี้ทีมขาย 15 คนยังบันทึกข้อมูลใน Excel กับไลน์กลุ่มอยู่เลย ทำให้ตอนประชุมวันจันทร์ผมไม่เห็นตัวเลข Real-time\n' +
@@ -68,7 +66,7 @@ function buildExplicitDemoResponse(filename?: string, durationSec = 15) {
     aiSource: 'smart-template' as const,
     language: 'th',
     filename: filename || 'sample-demo-call.webm',
-    durationSec,
+    durationSec: safeDuration,
     transcript,
     mom,
   };
@@ -76,13 +74,14 @@ function buildExplicitDemoResponse(filename?: string, durationSec = 15) {
 
 export async function POST(req: NextRequest) {
   const contentType = req.headers.get('content-type') || '';
+  const headerKey = req.headers.get('x-kie-api-key')?.trim();
   const apiKey =
-    req.headers.get('x-kie-api-key')?.trim() ||
+    headerKey ||
     process.env.KIE_API_KEY?.trim() ||
     process.env.OPENAI_API_KEY?.trim();
 
   let filename = 'recording.webm';
-  let durationSec = 42;
+  let durationSec: number | null = null;
   let forceDemo = false;
   let audioFile: File | null = null;
 
@@ -133,8 +132,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Only explicit demo requests receive sample demo data
+  // Only explicit non-production demo requests receive sample demo data
   if (forceDemo) {
+    if (process.env.NODE_ENV === 'production') {
+      const msg =
+        'โหมดสาธิตสำหรับ Endpoint นี้ถูกปิดใช้งานในสภาพแวดล้อม Production';
+      return NextResponse.json(
+        { ok: false, code: 'DEMO_MODE_DISABLED', error: msg, message: msg },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(buildExplicitDemoResponse(filename, durationSec));
   }
 
@@ -145,6 +152,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { ok: false, code: 'MISSING_AUDIO_FILE', error: msg, message: msg },
       { status: 422 }
+    );
+  }
+
+  const uploadCheck = validateAudioUpload({
+    name: audioFile.name || filename,
+    size: audioFile.size,
+    type: audioFile.type,
+  });
+  if (!uploadCheck.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: uploadCheck.code,
+        error: uploadCheck.error,
+        message: uploadCheck.error,
+      },
+      { status: uploadCheck.status }
+    );
+  }
+
+  const upstreamCheck = resolveTrustedUpstreamUrl(
+    req.headers.get('x-kie-base-url'),
+    { usingServerEnvKey: !headerKey }
+  );
+  if (!upstreamCheck.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: upstreamCheck.code,
+        error: upstreamCheck.error,
+        message: upstreamCheck.error,
+      },
+      { status: upstreamCheck.status }
     );
   }
 
@@ -166,9 +206,7 @@ export async function POST(req: NextRequest) {
     upstreamForm.append('model', 'whisper-1');
     upstreamForm.append('language', 'th');
 
-    const baseUrl = normalizeUpstreamBaseUrl(req.headers.get('x-kie-base-url'));
-
-    const res = await fetch(`${baseUrl}/audio/transcriptions`, {
+    const res = await fetch(`${upstreamCheck.baseUrl}/audio/transcriptions`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

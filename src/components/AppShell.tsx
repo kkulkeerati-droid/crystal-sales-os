@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { INDUSTRY_CATEGORIES, INDUSTRY_PRESETS } from '@/lib/industryPresets';
+import { localTodayIsoDate } from '@/lib/formatters';
 import { useSalesOS } from '@/lib/store';
 import type { BusinessPersona, Deal, IndustryCategory } from '@/lib/types';
 import {
@@ -333,7 +334,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Compute notification buckets cleanly using dynamic today date
   const { overdueDeals, todayDeals, coldDeals, badgeCount } = useMemo(() => {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = localTodayIsoDate(0);
     const overdue: Deal[] = [];
     const today: Deal[] = [];
     const cold: Deal[] = [];

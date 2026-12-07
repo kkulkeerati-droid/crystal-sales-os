@@ -1,4 +1,5 @@
 import { INITIAL_DEALS, INITIAL_ROLEPLAY_HISTORY } from './mock-data';
+import { localTodayIsoDate } from './formatters';
 import {
   CSO_STORAGE_KEYS,
   LEGACY_STORAGE_KEYS,
@@ -110,6 +111,16 @@ function isValidIsoTimestamp(val: unknown): val is string {
   return !Number.isNaN(Date.parse(val));
 }
 
+const CORRUPT_SECRET_JSON_RE =
+  /("?(?:api.?key|authorization|bearer|token|secret)"?\s*:\s*)"[^"]*"/gi;
+const CORRUPT_SECRET_TOKEN_RE = /\b(sk-[a-zA-Z0-9_-]{8,}|kie_[a-zA-Z0-9_-]{8,})/g;
+
+function redactCorruptPayload(rawPayload: string): string {
+  return rawPayload
+    .replace(CORRUPT_SECRET_JSON_RE, '$1"[REDACTED]"')
+    .replace(CORRUPT_SECRET_TOKEN_RE, '[REDACTED]');
+}
+
 function saveCorruptSnapshot(
   rawPayload: string,
   nowMs: number,
@@ -118,7 +129,7 @@ function saveCorruptSnapshot(
   const key = `${CSO_STORAGE_KEYS.corruptPrefix}${nowMs}${
     suffix ? `.${suffix}` : ''
   }`;
-  safeSet('local', key, rawPayload);
+  safeSet('local', key, redactCorruptPayload(rawPayload));
   return key;
 }
 
@@ -172,7 +183,7 @@ export function migrateDeal(
   const company = typeof raw.company === 'string' ? raw.company.trim() : '';
   if (!company) return null;
 
-  const todayDate = nowIso.slice(0, 10);
+  const todayDate = localTodayIsoDate(0, new Date(nowIso));
   const id = isNonEmptyString(raw.id) ? raw.id.trim() : `deal-mig-${index + 1}`;
 
   let stage: DealStage = 'new';
@@ -225,11 +236,17 @@ export function migrateDeal(
         .map((p) => p.trim())
     : [];
 
-  const lossReason =
+  const parsedLossReason =
     typeof raw.lossReason === 'string' &&
     (VALID_LOSS_REASONS as readonly string[]).includes(raw.lossReason)
       ? (raw.lossReason as LossReason)
       : undefined;
+  const lossReason: LossReason | undefined =
+    stage === 'lost' ? (parsedLossReason ?? 'other') : parsedLossReason;
+
+  const quoteNo = isNonEmptyString(raw.quoteNo)
+    ? raw.quoteNo.trim()
+    : undefined;
 
   const lossNote = isNonEmptyString(raw.lossNote)
     ? raw.lossNote.trim()
@@ -286,6 +303,7 @@ export function migrateDeal(
     rebuttal: isNonEmptyString(raw.rebuttal) ? raw.rebuttal.trim() : '',
     ...(mergedNotes !== undefined ? { notes: mergedNotes } : {}),
     bant: migrateBant(raw.bant),
+    ...(quoteNo !== undefined ? { quoteNo } : {}),
     ...(lossReason !== undefined ? { lossReason } : {}),
     ...(lossNote !== undefined ? { lossNote } : {}),
     ...(discountPct !== undefined ? { discountPct } : {}),
@@ -528,10 +546,10 @@ export function applyDealStageMove(
   return { ok: true, nextDeals };
 }
 
-function migrateKieSettingsStorage(
-  nowMs: number,
-  corruptKeysSaved: string[]
-): { kieSettings: KieSettings; kieVerified: boolean } {
+function migrateKieSettingsStorage(): {
+  kieSettings: KieSettings;
+  kieVerified: boolean;
+} {
   let publicMeta: KieSettingsPublic = {
     baseUrl: DEFAULT_KIE_SETTINGS.baseUrl,
     model: DEFAULT_KIE_SETTINGS.model,
@@ -566,7 +584,7 @@ function migrateKieSettingsStorage(
         };
       }
     } catch {
-      corruptKeysSaved.push(saveCorruptSnapshot(rawPublic, nowMs, 'kiePublic'));
+      // Never persist potentially sensitive key settings into localStorage corrupt snapshots
       safeRemove('local', CSO_STORAGE_KEYS.kiePublic);
     }
   }
@@ -605,22 +623,11 @@ function migrateKieSettingsStorage(
             'session',
             CSO_STORAGE_KEYS.kieSessionKey
           );
-          if (verifiedSessionKey === legacyKey) {
-            safeRemove('local', LEGACY_STORAGE_KEYS.kie);
-          } else {
-            // Keep in-memory AND overwrite legacy localStorage entry without apiKey
+          if (verifiedSessionKey !== legacyKey) {
             inMemoryFallbackKey = legacyKey;
-            safeSet(
-              'local',
-              LEGACY_STORAGE_KEYS.kie,
-              JSON.stringify({
-                model: publicMeta.model,
-                baseUrl: publicMeta.baseUrl,
-                tier: publicMeta.tier,
-              })
-            );
-            safeRemove('local', LEGACY_STORAGE_KEYS.kie);
           }
+          // Always strip secret from localStorage even if sessionStorage is restricted
+          safeRemove('local', LEGACY_STORAGE_KEYS.kie);
         } else {
           safeRemove('local', LEGACY_STORAGE_KEYS.kie);
         }
@@ -628,7 +635,7 @@ function migrateKieSettingsStorage(
         safeRemove('local', LEGACY_STORAGE_KEYS.kie);
       }
     } catch {
-      corruptKeysSaved.push(saveCorruptSnapshot(rawLegacyKie, nowMs, 'kie'));
+      // Never persist legacy key payloads into localStorage corrupt snapshots
       safeRemove('local', LEGACY_STORAGE_KEYS.kie);
     }
   }
@@ -701,10 +708,7 @@ export function runMigrations(now: Date = new Date()): MigrationBootResult {
   const corruptKeysSaved: string[] = [];
 
   // 1. Migrate Kie settings & enforce strict apiKey storage separation first
-  const { kieSettings, kieVerified } = migrateKieSettingsStorage(
-    nowMs,
-    corruptKeysSaved
-  );
+  const { kieSettings, kieVerified } = migrateKieSettingsStorage();
 
   // 2. Check V2 cso.workspace first
   const rawWorkspace = safeGet('local', CSO_STORAGE_KEYS.workspace);

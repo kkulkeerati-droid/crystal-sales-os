@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { INDUSTRY_PRESETS } from '../src/lib/industryPresets';
 import { weightedForecast, dealAgeDays, dealAgingStatus } from '../src/lib/forecast';
-import { marginGuard, formatQuoteNo, defaultValidUntil } from '../src/lib/pricing';
+import { marginGuard, formatQuoteNo, allocateQuoteNumber, defaultValidUntil } from '../src/lib/pricing';
+import { localTodayIsoDate, formatDuration } from '../src/lib/formatters';
+import { resolveTrustedUpstreamUrl } from '../src/lib/upstreamUrl';
+import { validateAudioUpload, MAX_AUDIO_UPLOAD_BYTES } from '../src/lib/audioUpload';
 import {
   validateBackup,
   stripSecrets,
@@ -18,6 +21,7 @@ import {
 import {
   CSO_STORAGE_KEYS,
   LEGACY_STORAGE_KEYS,
+  clearKeysWithPrefix,
   resetMemoryStorageForTests,
 } from '../src/lib/storage';
 import { SCHEMA_VERSION, type Deal } from '../src/lib/types';
@@ -287,10 +291,91 @@ test('legacy-migration-idempotent', () => {
   assert.ok(corruptKey.startsWith(CSO_STORAGE_KEYS.corruptPrefix));
   assert.equal(local.getItem(corruptKey), '{corrupt json!!!');
 
-  // Verify migrateDeal sets defaults safely
-  const m = migrateDeal({ company: 'Test', stage: 'weird' }, '2026-12-07T00:00:00.000Z');
-  assert.ok(m && m.stage === 'new' && m.bant?.budget === false && Array.isArray(m.activities));
-  return 'Legacy key migrated local->session & scrubbed; unknown stage->new+note; idempotent; corrupt snapshot saved';
+  // Verify migrateDeal sets defaults safely + preserves quoteNo + forces lossReason on lost
+  const m = migrateDeal({ company: 'Test', stage: 'weird', quoteNo: 'QT-2026-0042' }, '2026-12-07T00:00:00.000Z');
+  assert.ok(m && m.stage === 'new' && m.quoteNo === 'QT-2026-0042' && m.bant?.budget === false && Array.isArray(m.activities));
+  const mLost = migrateDeal({ company: 'Lost Co', stage: 'lost' }, '2026-12-07T12:00:00.000Z');
+  assert.equal(mLost?.stage, 'lost');
+  assert.equal(mLost?.lossReason, 'other', 'Lost stage migration missing lossReason fallback');
+  return 'Legacy key migrated local->session & scrubbed; unknown stage->new+note; idempotent; corrupt snapshot & loss guard';
+});
+
+// 9. Fable Fix: SSRF & Env-Key Exfiltration Guard
+test('fable-ssrf-upstream-allowlist', () => {
+  assert.equal(resolveTrustedUpstreamUrl(undefined, { usingServerEnvKey: true }).ok, true);
+  assert.equal(resolveTrustedUpstreamUrl('https://api.kie.ai/v1/', { usingServerEnvKey: true }).ok, true);
+  assert.equal(resolveTrustedUpstreamUrl('https://api.openai.com/v1', { usingServerEnvKey: true }).ok, false, 'Must block custom host with server env key');
+  assert.equal(resolveTrustedUpstreamUrl('https://api.openai.com/v1', { usingServerEnvKey: false }).ok, true, 'Allow openai host with BYOK key');
+  assert.equal(resolveTrustedUpstreamUrl('http://api.kie.ai/v1', { usingServerEnvKey: false }).ok, false, 'Must block HTTP');
+  assert.equal(resolveTrustedUpstreamUrl('https://evil.attacker.com/v1', { usingServerEnvKey: false }).ok, false, 'Must block arbitrary HTTPS');
+  assert.equal(resolveTrustedUpstreamUrl('https://169.254.169.254/latest', { usingServerEnvKey: false }).ok, false, 'Must block metadata IP');
+  assert.equal(resolveTrustedUpstreamUrl('https://user:pass@api.kie.ai/v1', { usingServerEnvKey: false }).ok, false, 'Must block URL credentials');
+  assert.equal(resolveTrustedUpstreamUrl('https://api.kie.ai:8443/v1', { usingServerEnvKey: false }).ok, false, 'Must block non-443 port');
+  return 'Strict HTTPS allowlist + server-env-key pin to api.kie.ai PASS';
+});
+
+// 10. Fable Fix: Audio Upload Size & MIME Validation
+test('fable-audio-upload-validation', () => {
+  assert.equal(validateAudioUpload({ name: 'call.mp3', size: 1024, type: 'audio/mpeg' }).ok, true);
+  assert.equal(validateAudioUpload({ name: 'voice.webm', size: 2048, type: 'video/webm' }).ok, true);
+  const tooBig = validateAudioUpload({ name: 'huge.mp3', size: MAX_AUDIO_UPLOAD_BYTES + 1, type: 'audio/mpeg' });
+  assert.equal(tooBig.ok, false);
+  if (!tooBig.ok) assert.equal(tooBig.status, 413);
+  const badType = validateAudioUpload({ name: 'payload.html', size: 500, type: 'text/html' });
+  assert.equal(badType.ok, false);
+  if (!badType.ok) assert.equal(badType.status, 415);
+  return 'Size limit (25MB -> 413) + audio MIME/ext check (-> 415) PASS';
+});
+
+// 11. Fable Fix: Corrupt Secret Redaction + Never Save Corrupt Kie + clearKeysWithPrefix
+test('fable-corrupt-secret-redaction', () => {
+  const local = makeMockStorage();
+  const session = makeMockStorage();
+  (globalThis as unknown as { window: Record<string, unknown> }).window = {
+    localStorage: local,
+    sessionStorage: session,
+  };
+  resetMemoryStorageForTests();
+
+  const leakedToken = 'sk-proj-TOPSECRET123456';
+  local.setItem(LEGACY_STORAGE_KEYS.kie, `{ "apiKey": "${leakedToken}", broken`);
+  local.setItem(CSO_STORAGE_KEYS.kiePublic, `{ broken-public `);
+  local.setItem(CSO_STORAGE_KEYS.workspace, `{"apiKey":"${leakedToken}","bad":`);
+
+  const boot = runMigrations(new Date('2026-12-07T08:00:00Z'));
+  const dump = JSON.stringify(local._dump());
+  assert.equal(dump.includes(leakedToken), false, 'Corrupt snapshot leaked raw secret!');
+  assert.ok(boot.corruptKeysSaved.every((k) => !k.endsWith('.kie') && !k.endsWith('.kiePublic')), 'Corrupt key storage saved snapshot!');
+
+  clearKeysWithPrefix('local', CSO_STORAGE_KEYS.corruptPrefix);
+  const afterSweep = JSON.stringify(local._dump());
+  assert.equal(afterSweep.includes(CSO_STORAGE_KEYS.corruptPrefix), false, 'clearKeysWithPrefix failed to purge corrupt keys');
+  return 'Corrupt kie never snapshot, secrets redacted in workspace corrupt snapshot, clearKeysWithPrefix PASS';
+});
+
+// 12. Fable Fix: Stable Sequential Quotation Allocation
+test('fable-stable-quote-allocation', () => {
+  const yr2026 = new Date(2026, 6, 15);
+  const a1 = allocateQuoteNumber([], yr2026, 0);
+  assert.equal(a1.quoteNo, 'QT-2026-0001');
+  const a2 = allocateQuoteNumber(['QT-2026-0001', 'QT-2025-0099'], yr2026, a1.seq);
+  assert.equal(a2.quoteNo, 'QT-2026-0002');
+  const a3 = allocateQuoteNumber(['QT-2026-0002'], yr2026, 5);
+  assert.equal(a3.quoteNo, 'QT-2026-0006', 'Must respect persisted sequence counter above existing deals');
+  return `${a1.quoteNo} -> ${a2.quoteNo} -> ${a3.quoteNo} (ignores 2025, monotonically increasing)`;
+});
+
+// 13. Fable Fix: Local ISO Date + Honest Duration Formatting
+test('fable-local-date-and-duration', () => {
+  const localMorning = new Date(2026, 11, 7, 0, 30, 0);
+  assert.equal(localTodayIsoDate(0, localMorning), '2026-12-07');
+  assert.equal(localTodayIsoDate(3, localMorning), '2026-12-10');
+  assert.equal(formatDuration(null), 'ไม่ทราบความยาว');
+  assert.equal(formatDuration(undefined), 'ไม่ทราบความยาว');
+  assert.equal(formatDuration(-1), 'ไม่ทราบความยาว');
+  assert.equal(formatDuration(0), '00:00');
+  assert.equal(formatDuration(65), '01:05');
+  return 'Local calendar date preserves local day + unknown duration shows ไม่ทราบความยาว';
 });
 
 let failed = 0;

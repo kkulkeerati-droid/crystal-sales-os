@@ -72,7 +72,7 @@ export interface AnalyzeTranscriptParams {
   transcript: string;
   sourceLabel: string;
   fileSizeBytes?: number;
-  durationSec: number;
+  durationSec: number | null;
   meetingType: MeetingType;
   persona: BusinessPersona;
   preset: IndustryPreset;
@@ -144,12 +144,16 @@ export function analyzeSmartTemplateMom(
       lower
     );
   const lengthBonus = Math.min(12, Math.floor(cleanText.length / 45));
+  const durationBonus =
+    typeof durationSec === 'number' && durationSec > 0
+      ? Math.min(10, Math.floor(durationSec / 8))
+      : 0;
 
   const opening = Math.min(
     98,
     62 +
       (hasGreeting ? 16 : 4) +
-      Math.min(10, Math.floor(durationSec / 8)) +
+      durationBonus +
       (lengthBonus > 6 ? 6 : 2)
   );
   const discovery = Math.min(
@@ -253,7 +257,12 @@ export function analyzeSmartTemplateMom(
     aiSource: params.aiSource ?? 'smart-template',
     sourceLabel,
     fileSizeLabel: formatFileSize(fileSizeBytes),
-    durationSec: Math.max(1, durationSec),
+    durationSec:
+      typeof durationSec === 'number' &&
+      Number.isFinite(durationSec) &&
+      durationSec > 0
+        ? Math.round(durationSec)
+        : null,
     transcript: cleanText,
     isSampleDemo,
     fallbackNotice: params.fallbackNotice,

@@ -103,8 +103,39 @@ export function formatCompactThb(value: number): string {
   return `฿${formatNumber(safe)}`;
 }
 
-export function formatDuration(seconds: number): string {
-  const safe = Math.max(0, Math.floor(safeNumeric(seconds)));
+export function localTodayIsoDate(
+  offsetDays = 0,
+  baseDate: Date = new Date()
+): string {
+  const safeBase =
+    baseDate instanceof Date && !Number.isNaN(baseDate.getTime())
+      ? baseDate
+      : new Date();
+  const d = new Date(
+    safeBase.getFullYear(),
+    safeBase.getMonth(),
+    safeBase.getDate()
+  );
+  if (Number.isFinite(offsetDays) && offsetDays !== 0) {
+    d.setDate(d.getDate() + Math.trunc(offsetDays));
+  }
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function formatDuration(seconds?: number | null): string {
+  if (
+    seconds === null ||
+    seconds === undefined ||
+    typeof seconds !== 'number' ||
+    !Number.isFinite(seconds) ||
+    seconds < 0
+  ) {
+    return 'ไม่ทราบความยาว';
+  }
+  const safe = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;

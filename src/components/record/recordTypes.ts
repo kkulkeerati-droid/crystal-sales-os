@@ -47,7 +47,7 @@ export interface MomPayload {
 export interface MomAnalysisResult extends AiSourced {
   sourceLabel: string;
   fileSizeLabel?: string;
-  durationSec: number;
+  durationSec: number | null;
   transcript: string;
   isSampleDemo: boolean;
   fallbackNotice?: string;

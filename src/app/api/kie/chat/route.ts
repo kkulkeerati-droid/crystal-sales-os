@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveTrustedUpstreamUrl } from '@/lib/upstreamUrl';
 
 interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -11,19 +12,6 @@ interface KieChatRequestBody {
   temperature?: number;
   max_tokens?: number;
   baseUrl?: string;
-}
-
-const DEFAULT_KIE_BASE_URL = 'https://api.kie.ai/v1';
-
-function resolveSafeBaseUrl(rawUrl?: string): string {
-  if (!rawUrl || !rawUrl.trim()) return DEFAULT_KIE_BASE_URL;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'https:') return DEFAULT_KIE_BASE_URL;
-    return parsed.toString().replace(/\/+$/, '');
-  } catch {
-    return DEFAULT_KIE_BASE_URL;
-  }
 }
 
 export async function POST(req: NextRequest) {
@@ -53,6 +41,21 @@ export async function POST(req: NextRequest) {
   const headerKey = req.headers.get('x-kie-api-key')?.trim();
   const apiKey = headerKey || process.env.KIE_API_KEY?.trim();
 
+  const upstreamCheck = resolveTrustedUpstreamUrl(
+    body.baseUrl ?? req.headers.get('x-kie-base-url'),
+    { usingServerEnvKey: !headerKey }
+  );
+  if (!upstreamCheck.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: upstreamCheck.code,
+        error: upstreamCheck.error,
+      },
+      { status: upstreamCheck.status }
+    );
+  }
+
   if (!apiKey) {
     return NextResponse.json(
       {
@@ -64,8 +67,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const baseUrl = resolveSafeBaseUrl(body.baseUrl);
-  const endpoint = `${baseUrl}/chat/completions`;
+  const endpoint = `${upstreamCheck.baseUrl}/chat/completions`;
 
   try {
     const upstream = await fetch(endpoint, {
