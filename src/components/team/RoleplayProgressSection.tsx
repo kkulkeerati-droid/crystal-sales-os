@@ -8,11 +8,12 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import { AgentBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
+import { formatBangkokDate } from '@/lib/agents/winloss';
 import {
   formatDuration,
   formatNumber,
-  formatThaiDate,
 } from '@/lib/formatters';
 import type { RoleplayRecord, TeamRep } from '@/lib/types';
 
@@ -121,7 +122,6 @@ export function RoleplayProgressSection({
 
     const rows: UserProgressRow[] = [];
     grouped.forEach((records, userId) => {
-      // Oldest -> newest for trend comparison
       const chrono = [...records].sort(
         (a, b) => Date.parse(a.at) - Date.parse(b.at)
       );
@@ -168,7 +168,7 @@ export function RoleplayProgressSection({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <History
               className="h-4 w-4 shrink-0 text-blue-600"
               strokeWidth={1.75}
@@ -176,8 +176,9 @@ export function RoleplayProgressSection({
             <h2 className="text-sm font-semibold text-slate-900">
               Role-Play Progress & History ({industryLabel})
             </h2>
+            <AgentBadge agent="A10" variant="inline" />
             <HelpTip
-              title="ความก้าวหน้าและประวัติ Role-Play"
+              title="ความก้าวหน้าและประวัติ Role-Play (A10)"
               what="สรุปคะแนนเฉลี่ย จำนวนเซสชัน และแนวโน้มเทียบช่วงก่อนหน้าของแต่ละผู้ขายในอุตสาหกรรมที่เลือก"
               when="ใช้ติดตามว่าทีมพัฒนาขึ้นหลังซ้อมแก้มือหรือไม่ โดยข้อมูลทั้งหมดเก็บในเครื่องนี้ (เบราว์เซอร์นี้) เท่านั้น ไม่ซิงก์ข้ามอุปกรณ์"
               result="หากต้องการย้ายข้อมูลไปเครื่องอื่น สามารถส่งออกไฟล์สำรอง .json ได้จากเมนูตั้งค่า"
@@ -185,7 +186,7 @@ export function RoleplayProgressSection({
           </div>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
             กรองตามอุตสาหกรรมปัจจุบัน · ทั้งหมด {formatNumber(filteredRecords.length)}{' '}
-            เซสชัน (เก็บเฉพาะในเครื่องนี้เท่านั้น)
+            เซสชัน (เวลาประเทศไทย Asia/Bangkok · เก็บเฉพาะในเครื่องนี้)
           </p>
         </div>
 
@@ -265,7 +266,7 @@ export function RoleplayProgressSection({
                       <TrendBadge delta={row.delta} />
                     </td>
                     <td className="px-6 py-3.5 text-right text-xs text-slate-500 tabular-nums">
-                      {formatThaiDate(row.latestAt)}
+                      {formatBangkokDate(row.latestAt)}
                     </td>
                   </tr>
                 ))}
@@ -308,7 +309,7 @@ export function RoleplayProgressSection({
                     </strong>
                   </span>
                   <span className="text-[11px] text-slate-500">
-                    {formatThaiDate(row.latestAt)}
+                    {formatBangkokDate(row.latestAt)}
                   </span>
                 </div>
               </div>
@@ -333,7 +334,7 @@ export function RoleplayProgressSection({
                         {meta.displayName}
                       </p>
                       <p className="text-[11px] text-slate-400 tabular-nums">
-                        {formatThaiDate(rec.at)}
+                        {formatBangkokDate(rec.at)}
                         {rec.durationSec
                           ? ` · ${formatDuration(rec.durationSec)}`
                           : ''}

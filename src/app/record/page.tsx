@@ -1,10 +1,14 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Database,
   FileAudio,
   FileText,
   Info,
@@ -16,10 +20,15 @@ import {
   Square,
   Upload,
 } from 'lucide-react';
+import { AgentBadge, AgentHeader } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
-import { MomResultPanel } from '@/components/record/MomResultPanel';
+import {
+  MomResultPanel,
+  type SavedDataHubConfirmation,
+} from '@/components/record/MomResultPanel';
 import { PdpaConsentBanner } from '@/components/record/PdpaConsentBanner';
 import {
+  extractA4SignalsFromMom,
   generateHonestMom,
   probeAudioDuration,
 } from '@/components/record/momAnalyzer';
@@ -31,7 +40,9 @@ import {
   type SpeechRecognitionLike,
 } from '@/components/record/recordTypes';
 import { buildDemoTranscriptForPersona } from '@/components/record/sampleDemo';
-import { formatDuration, formatNumber } from '@/lib/formatters';
+import { buildMeetingRecordPayload } from '@/lib/agents/recorder';
+import { formatDuration, formatNumber, formatThaiDate } from '@/lib/formatters';
+import { TEAM_REPS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
 import {
   canTranscribeUploadedAudio,
@@ -39,7 +50,14 @@ import {
   isStaticExportBuild,
   resolveTranscriptionMode,
 } from '@/lib/transcription';
-import type { LeadTemp, TranscriptionMode } from '@/lib/types';
+import type {
+  LeadTemp,
+  MeetingObjection,
+  MeetingSkills,
+  ObjectionCategory,
+  StuckQuestion,
+  TranscriptionMode,
+} from '@/lib/types';
 
 const MODE_LABELS: Record<TranscriptionMode, string> = {
   'server-whisper': 'โหมดถอดเสียงเซิร์ฟเวอร์',
@@ -51,9 +69,12 @@ export default function RecordMomPage() {
   const router = useRouter();
   const {
     hydrated,
+    deals,
+    meetingRecords,
     persona,
     activePreset,
     upsertDeal,
+    addMeetingRecord,
     setRematchContext,
     kieSettings,
   } = useSalesOS();
@@ -66,6 +87,11 @@ export default function RecordMomPage() {
 
   const [pdpaConsented, setPdpaConsented] = useState(false);
   const [meetingType, setMeetingType] = useState<MeetingType>('first_meeting');
+  const [selectedRepId, setSelectedRepId] = useState<string>(
+    TEAM_REPS[0]?.id ?? 'rep-nat'
+  );
+  const [selectedDealId, setSelectedDealId] = useState<string>('');
+  const [showHubRecords, setShowHubRecords] = useState(false);
 
   // Text tab state
   const [pastedText, setPastedText] = useState('');
@@ -94,7 +120,18 @@ export default function RecordMomPage() {
   );
   const [editableTranscript, setEditableTranscript] = useState('');
   const [showTranscript, setShowTranscript] = useState(false);
-  const [savedDealId, setSavedDealId] = useState<string | null>(null);
+  const [structuredObjections, setStructuredObjections] = useState<
+    MeetingObjection[]
+  >([]);
+  const [stuckQuestions, setStuckQuestions] = useState<StuckQuestion[]>([]);
+  const [meetingSkills, setMeetingSkills] = useState<MeetingSkills>({
+    discovery: 70,
+    objection: 70,
+    closing: 70,
+    rapport: 70,
+  });
+  const [savedHubResult, setSavedHubResult] =
+    useState<SavedDataHubConfirmation | null>(null);
 
   // Hardware & timer refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -160,6 +197,16 @@ export default function RecordMomPage() {
     };
   }, [hydrated, kieSettings.apiKey]);
 
+  // Sync optional ?dealId= shortcut from /prep or /crm on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const dealParam = params.get('dealId');
+    if (dealParam && deals.some((d) => d.id === dealParam)) {
+      setSelectedDealId(dealParam);
+    }
+  }, [deals]);
+
   // Cleanup active mic/timers on unmount
   useEffect(() => {
     return () => {
@@ -184,13 +231,18 @@ export default function RecordMomPage() {
   };
 
   const applyMomResult = (data: MomAnalysisResult) => {
+    const signals = extractA4SignalsFromMom(data, presetRef.current);
     setResult(data);
-    setCompany(data.mom.company);
-    setContactName(data.mom.contactName);
+    const linked = deals.find((d) => d.id === selectedDealId);
+    setCompany(linked?.company || data.mom.company);
+    setContactName(linked?.contactName || data.mom.contactName);
     setTemp(data.mom.recommendedTemp);
-    setEstimatedValue(data.mom.estimatedValue);
+    setEstimatedValue(linked?.value ?? data.mom.estimatedValue);
     setEditableTranscript(data.transcript);
-    setSavedDealId(null);
+    setStructuredObjections(signals.objections);
+    setStuckQuestions(signals.stuckQuestions);
+    setMeetingSkills(signals.skills);
+    setSavedHubResult(null);
     setErrorMsg(null);
   };
 
@@ -336,7 +388,7 @@ export default function RecordMomPage() {
     // STRICT HONESTY (§1.4 & §4.1): Never fabricate MoM when server transcription is unavailable
     if (!canTranscribeUploadedAudio(transcriptionMode)) {
       setResult(null);
-      setSavedDealId(null);
+      setSavedHubResult(null);
       setBlockedUploadFilename(file.name);
       return;
     }
@@ -356,7 +408,7 @@ export default function RecordMomPage() {
     if (!transcription.ok) {
       setProcessing(false);
       setResult(null);
-      setSavedDealId(null);
+      setSavedHubResult(null);
       setErrorMsg(transcription.error);
       return;
     }
@@ -376,7 +428,7 @@ export default function RecordMomPage() {
     setProcessing(false);
     if (!generated) {
       setResult(null);
-      setSavedDealId(null);
+      setSavedHubResult(null);
       setErrorMsg(
         'ไม่พบข้อความเสียงพูดที่นำมาสรุปได้ กรุณาวางข้อความในแท็บวางข้อความแทน'
       );
@@ -415,7 +467,7 @@ export default function RecordMomPage() {
       } else {
         setProcessing(false);
         setResult(null);
-        setSavedDealId(null);
+        setSavedHubResult(null);
         setErrorMsg(whisperRes.error);
         return;
       }
@@ -425,7 +477,7 @@ export default function RecordMomPage() {
     } else {
       setProcessing(false);
       setResult(null);
-      setSavedDealId(null);
+      setSavedHubResult(null);
       setErrorMsg(
         'ระบบตรวจไม่พบข้อความเสียงพูดจากไมโครโฟน ระบบจะไม่สร้างบันทึกจำลอง กรุณาลองพูดใหม่อีกครั้ง หรือใช้แท็บวางแชท LINE / ข้อความแทน'
       );
@@ -447,7 +499,7 @@ export default function RecordMomPage() {
     setProcessing(false);
     if (!generated) {
       setResult(null);
-      setSavedDealId(null);
+      setSavedHubResult(null);
       setErrorMsg(
         'ไม่สามารถสรุปข้อความจากไมค์สดได้ กรุณาใช้แท็บวางแชท LINE / ข้อความแทน'
       );
@@ -479,7 +531,7 @@ export default function RecordMomPage() {
 
     if (!hasGetUserMedia || (!hasSpeechApi && !canUseServerAudio)) {
       setResult(null);
-      setSavedDealId(null);
+      setSavedHubResult(null);
       setErrorMsg(
         'เบราว์เซอร์นี้ไม่รองรับการถอดเสียงจากไมค์สด (เช่น เปิดในแอป LINE/Facebook หรือ Safari รุ่นเก่า) กรุณาเปลี่ยนไปใช้แท็บวางแชท LINE / ข้อความแทน'
       );
@@ -544,7 +596,7 @@ export default function RecordMomPage() {
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
       setResult(null);
-      setSavedDealId(null);
+      setSavedHubResult(null);
       setErrorMsg(
         'ไม่สามารถเข้าถึงไมโครโฟนได้ (สิทธิ์ถูกปฏิเสธหรือไม่พบไมโครโฟน) กรุณาอนุญาตสิทธิ์ไมค์ในเบราว์เซอร์ หรือไปที่แท็บวางแชท LINE / ข้อความแทน'
       );
@@ -628,37 +680,110 @@ export default function RecordMomPage() {
     }
   };
 
-  const handleSaveToCrm = () => {
+  const handleSaveToDataHub = () => {
     if (!result) return;
-    const saved = upsertDeal({
-      company: company.trim() || result.mom.company,
-      contactName: contactName.trim() || result.mom.contactName,
-      temp,
-      value: estimatedValue,
-      stage: activeMeetingCfg.targetStage,
-      source:
-        meetingType === 'first_meeting'
-          ? 'First Meeting MoM'
-          : 'Proposal Meeting MoM',
-      painPoints: result.mom.painPoints,
-      objection:
-        result.mom.objections[0] || activePreset.roleplay.sampleObjection,
-      preMeetingBrief: result.mom.summary,
+    const targetRep =
+      TEAM_REPS.find((r) => r.id === selectedRepId) ?? TEAM_REPS[0];
+    const cleanCompany = company.trim() || result.mom.company;
+    const cleanContact = contactName.trim() || result.mom.contactName;
+
+    let targetDealId = selectedDealId;
+    if (!targetDealId || !deals.some((d) => d.id === targetDealId)) {
+      const created = upsertDeal({
+        company: cleanCompany,
+        contactName: cleanContact,
+        temp: 'warm',
+        value: estimatedValue,
+        stage: meetingType === 'first_meeting' ? 'new' : 'discovery',
+        owner: targetRep ? `${targetRep.name} (${targetRep.role})` : 'ทีมขาย',
+        source:
+          meetingType === 'first_meeting'
+            ? 'First Meeting MoM (A4)'
+            : 'Proposal Meeting MoM (A4)',
+        painPoints: result.mom.painPoints,
+        objection:
+          structuredObjections[0]?.text ||
+          result.mom.objections[0] ||
+          activePreset.roleplay.sampleObjection,
+        preMeetingBrief: result.mom.summary,
+      });
+      targetDealId = created.id;
+      setSelectedDealId(created.id);
+    }
+
+    const payload = buildMeetingRecordPayload({
+      result,
+      dealId: targetDealId,
+      repId: targetRep?.id ?? 'rep-nat',
+      stage: meetingType === 'first_meeting' ? 'first' : 'proposal',
+      estimatedValue,
+      contactName: cleanContact,
+      objectionsOverride: structuredObjections,
+      stuckQuestionsOverride: stuckQuestions,
+      skillsOverride: meetingSkills,
+      preset: activePreset,
     });
-    setSavedDealId(saved.id);
+
+    const { record, draft } = addMeetingRecord(payload);
+    setSavedHubResult({
+      recordId: record.id,
+      draftId: draft.id,
+      dealId: targetDealId,
+      companyName: cleanCompany,
+    });
   };
+
+  const handleObjectionCategoryChange = (
+    index: number,
+    category: ObjectionCategory
+  ) => {
+    setStructuredObjections((prev) =>
+      prev.map((obj, idx) => (idx === index ? { ...obj, category } : obj))
+    );
+  };
+
+  const handleToggleStuckAnswered = (index: number) => {
+    setStuckQuestions((prev) =>
+      prev.map((sq, idx) =>
+        idx === index ? { ...sq, answered: !sq.answered } : sq
+      )
+    );
+  };
+
+  const handleAddStuckQuestion = (question: string) => {
+    setStuckQuestions((prev) => [
+      ...prev,
+      { question: question.trim(), answered: false },
+    ]);
+  };
+
+  const handleRemoveStuckQuestion = (index: number) => {
+    setStuckQuestions((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const dealMap = useMemo(
+    () => new Map(deals.map((d) => [d.id, d])),
+    [deals]
+  );
+
+  const repMap = useMemo(
+    () => new Map(TEAM_REPS.map((r) => [r.id, r])),
+    []
+  );
 
   const handleRematchRolePlay = () => {
     if (!result) return;
     setRematchContext({
-      dealId: savedDealId ?? undefined,
+      dealId: savedHubResult?.dealId || selectedDealId || undefined,
       company: company.trim() || result.mom.company,
       contactName: contactName.trim() || result.mom.contactName,
       buyerLevel:
         meetingType === 'proposal_meeting' ? 'procurement' : 'manager',
       scenario: result.mom.summary,
       objectionToPractice:
-        result.mom.objections[0] || activePreset.roleplay.sampleObjection,
+        structuredObjections[0]?.text ||
+        result.mom.objections[0] ||
+        activePreset.roleplay.sampleObjection,
       source: 'record',
     });
     router.push('/roleplay');
@@ -702,7 +827,7 @@ export default function RecordMomPage() {
                   type="button"
                   onClick={() => {
                     setMeetingType(opt.id);
-                    setSavedDealId(null);
+                    setSavedHubResult(null);
                   }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     meetingType === opt.id
@@ -768,6 +893,72 @@ export default function RecordMomPage() {
                 when="ใช้เมื่อต้องการทดลองดูตัวอย่างผลลัพธ์ก่อนใช้งานกับข้อมูลลูกค้าจริง"
                 result="สร้างตัวอย่าง MoM ที่ติดป้าย ข้อมูลตัวอย่าง ชัดเจน แยกจากไฟล์เสียงจริงของผู้ใช้ 100%"
               />
+            </div>
+          </div>
+        </div>
+
+        {/* A4 Central Hub Metadata Strip: Agent Header + Rep Selector + Link Existing Deal */}
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/40 px-4 py-3.5 sm:px-6">
+          <AgentHeader
+            agent="A4"
+            rightSlot={
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 tabular-nums">
+                <Database className="h-3 w-3 text-blue-600" strokeWidth={1.75} />
+                คลังบันทึกประชุม A4: {formatNumber(meetingRecords.length)} รายการ
+              </span>
+            }
+          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="record-rep-select"
+                className="mb-1 block text-[11px] font-medium text-slate-600"
+              >
+                พนักงานขายที่เข้าประชุม (Rep)
+              </label>
+              <select
+                id="record-rep-select"
+                value={selectedRepId}
+                onChange={(e) => setSelectedRepId(e.target.value)}
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                {TEAM_REPS.map((rep) => (
+                  <option key={rep.id} value={rep.id}>
+                    {rep.name} ({rep.role}) — คะแนนเฉลี่ย {rep.score}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="record-deal-select"
+                className="mb-1 block text-[11px] font-medium text-slate-600"
+              >
+                ผูกกับดีลใน CRM (สร้างใหม่ได้อัตโนมัติ)
+              </label>
+              <select
+                id="record-deal-select"
+                value={selectedDealId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedDealId(nextId);
+                  setSavedHubResult(null);
+                  const found = deals.find((d) => d.id === nextId);
+                  if (found) {
+                    setCompany(found.company);
+                    setContactName(found.contactName);
+                    setEstimatedValue(found.value);
+                  }
+                }}
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="">-- สร้างดีลใหม่ใน CRM อัตโนมัติ --</option>
+                {deals.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.company} — {d.contactName}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </div>
@@ -1113,8 +1304,15 @@ export default function RecordMomPage() {
           onToggleTranscript={() => setShowTranscript((v) => !v)}
           onReanalyze={() => void handleReanalyzeEditableTranscript()}
           processing={processing}
-          savedDealId={savedDealId}
-          onSaveToCrm={handleSaveToCrm}
+          objections={structuredObjections}
+          onObjectionCategoryChange={handleObjectionCategoryChange}
+          stuckQuestions={stuckQuestions}
+          onToggleStuckAnswered={handleToggleStuckAnswered}
+          onAddStuckQuestion={handleAddStuckQuestion}
+          onRemoveStuckQuestion={handleRemoveStuckQuestion}
+          skills={meetingSkills}
+          savedHubResult={savedHubResult}
+          onSaveToDataHub={handleSaveToDataHub}
           onRematchRolePlay={handleRematchRolePlay}
         />
       ) : (
@@ -1130,6 +1328,99 @@ export default function RecordMomPage() {
           </p>
         </div>
       )}
+
+      {/* 4. Collapsible A4 Data Hub Records List */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <button
+          type="button"
+          aria-expanded={showHubRecords}
+          onClick={() => setShowHubRecords((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-slate-50/70"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <AgentBadge agent="A4" />
+            <span className="text-sm font-semibold text-slate-900">
+              ประวัติบันทึกประชุมใน Data Hub ({formatNumber(meetingRecords.length)} รายการ)
+            </span>
+            <span className="text-xs text-slate-500">
+              ข้อมูลจริงที่เชื่อมต่อไปยัง A5–A10
+            </span>
+          </div>
+          {showHubRecords ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
+          )}
+        </button>
+
+        {showHubRecords ? (
+          <div className="divide-y divide-slate-100 border-t border-slate-100">
+            {meetingRecords.length === 0 ? (
+              <p className="px-5 py-6 text-center text-xs text-slate-500">
+                ยังไม่มีบันทึกประชุมใน Data Hub
+              </p>
+            ) : (
+              meetingRecords.slice(0, 12).map((rec) => {
+                const deal = dealMap.get(rec.dealId);
+                const rep = repMap.get(rec.repId);
+                const avgSkill = Math.round(
+                  (rec.skills.discovery +
+                    rec.skills.objection +
+                    rec.skills.closing +
+                    rec.skills.rapport) /
+                    4
+                );
+                return (
+                  <div
+                    key={rec.id}
+                    className="flex flex-col gap-2 px-5 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                            rec.stage === 'proposal'
+                              ? 'bg-blue-50 text-blue-700'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {rec.stage === 'proposal'
+                            ? 'Proposal Meeting'
+                            : 'First Meeting'}
+                        </span>
+                        <span className="font-semibold text-slate-900">
+                          {deal?.company || `ดีล ${rec.dealId}`}
+                        </span>
+                        <span className="text-slate-500">
+                          · {rep ? `${rep.name} (${rep.role})` : rec.repId}
+                        </span>
+                      </div>
+                      <p className="line-clamp-2 text-slate-600">
+                        {rec.mom.summary}
+                      </p>
+                      <p className="text-[11px] text-slate-400 tabular-nums">
+                        {formatThaiDate(rec.recordedAt, { includeTime: true })} ·{' '}
+                        ข้อโต้แย้ง {rec.objections.length} ข้อ · คำถามติด{' '}
+                        {rec.stuckQuestions.length} ข้อ · คะแนนเฉลี่ย {avgSkill}/100
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {deal ? (
+                        <Link
+                          href={`/crm?dealId=${encodeURIComponent(deal.id)}`}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          ดูดีล / A5
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }

@@ -3,19 +3,40 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Copy, CornerDownLeft, Search, X } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
-import { buildObjectionCheatSheet } from '@/lib/objections';
-import type { BusinessPersona, IndustryPreset } from '@/lib/types';
+import { buildRoleplayScenariosFromHub } from '@/lib/agents/roleplay';
+import {
+  buildObjectionCheatSheet,
+  type ObjectionCheatItem,
+} from '@/lib/objections';
+import type {
+  BusinessPersona,
+  CoachingPlan,
+  Deal,
+  IndustryPreset,
+  MeetingRecord,
+} from '@/lib/types';
 
 export interface ObjectionCheatSheetProps {
   persona: BusinessPersona;
   activePreset: IndustryPreset;
+  meetingRecords?: MeetingRecord[];
+  coachingPlans?: CoachingPlan[];
+  deals?: Deal[];
   onCopyText: (text: string) => Promise<void>;
   onInsertReply?: (text: string) => void;
+}
+
+interface ExtendedCheatItem extends Omit<ObjectionCheatItem, 'source'> {
+  source: 'a4' | 'persona' | 'preset';
+  recordId?: string;
 }
 
 export function ObjectionCheatSheet({
   persona,
   activePreset,
+  meetingRecords = [],
+  coachingPlans = [],
+  deals = [],
   onCopyText,
   onInsertReply,
 }: ObjectionCheatSheetProps) {
@@ -25,10 +46,31 @@ export function ObjectionCheatSheet({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
-  const items = useMemo(
-    () => buildObjectionCheatSheet(persona, activePreset),
-    [persona, activePreset]
-  );
+  const items = useMemo<ExtendedCheatItem[]>(() => {
+    const baseItems: ExtendedCheatItem[] = buildObjectionCheatSheet(
+      persona,
+      activePreset
+    );
+
+    if (meetingRecords.length === 0) return baseItems;
+
+    const hubScenarios = buildRoleplayScenariosFromHub({
+      meetingRecords,
+      coachingPlans,
+      deals,
+      activePreset,
+    }).slice(0, 4);
+
+    const a4Items: ExtendedCheatItem[] = hubScenarios.map((sc) => ({
+      id: `cheat-${sc.id}`,
+      category: sc.objectionToPractice,
+      rebuttal: sc.rebuttalCoachHint,
+      source: 'a4',
+      recordId: sc.recordId,
+    }));
+
+    return [...a4Items, ...baseItems];
+  }, [persona, activePreset, meetingRecords, coachingPlans, deals]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -91,7 +133,7 @@ export function ObjectionCheatSheet({
       </button>
       <HelpTip
         title="ตัวช่วยตอบข้อโต้แย้ง (Live Cheat Sheet)"
-        what="รวมข้อโต้แย้งยอดฮิตของอุตสาหกรรมนี้และจาก Business Persona พร้อมแนวทางตอบกลับสั้น ๆ"
+        what="รวมข้อโต้แย้งจากบันทึกประชุมจริง A4 (ปกปิดชื่อตาม PDPA) ร่วมกับข้อโต้แย้งยอดฮิตของอุตสาหกรรมและ Business Persona"
         when="เปิดดูได้ทันทีระหว่างซ้อม Role-Play เมื่อติดคำถามยากจากลูกค้า"
         result="กดคัดลอกคำตอบใน 1 คลิก หรือกดใส่ลงช่องพิมพ์เพื่อปรับใช้ตอบทันที"
       />
@@ -118,7 +160,7 @@ export function ObjectionCheatSheet({
                   ตัวช่วยตอบข้อโต้แย้ง · {activePreset.label}
                 </p>
                 <p className="text-[11px] text-slate-500 tabular-nums">
-                  พร้อมใช้งาน {items.length} แนวทางตอบกลับ
+                  พร้อมใช้งาน {items.length} แนวทางตอบกลับ (รวม A4 Hub)
                 </p>
               </div>
               <button
@@ -159,7 +201,7 @@ export function ObjectionCheatSheet({
                 filtered.map((item) => (
                   <div key={item.id} className="py-3">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <p className="text-xs font-semibold text-slate-900">
+                      <p className="text-xs font-semibold leading-snug text-slate-900">
                         {item.category}
                       </p>
                       <div className="flex items-center gap-1">
@@ -168,8 +210,18 @@ export function ObjectionCheatSheet({
                             Win {item.winRateWhenHandled}%
                           </span>
                         ) : null}
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                          {item.source === 'persona' ? 'Persona' : 'Preset'}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            item.source === 'a4'
+                              ? 'bg-amber-50 text-amber-800'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {item.source === 'a4'
+                            ? `A4 Hub (${item.recordId ?? ''})`
+                            : item.source === 'persona'
+                            ? 'Persona'
+                            : 'Preset'}
                         </span>
                       </div>
                     </div>

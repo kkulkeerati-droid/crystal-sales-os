@@ -6,14 +6,13 @@ import { usePathname } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowUpRight,
+  BarChart3,
   Bell,
   Briefcase,
-  Building2,
   CalendarPlus,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  Compass,
   Copy,
   Cpu,
   FileText,
@@ -23,33 +22,37 @@ import {
   LayoutDashboard,
   Lock,
   Mic,
-  RotateCcw,
-  Search,
   Settings,
   UserCog,
   Users,
   X,
 } from 'lucide-react';
-import { INDUSTRY_CATEGORIES, INDUSTRY_PRESETS } from '@/lib/industryPresets';
-import { localTodayIsoDate } from '@/lib/formatters';
-import { useSalesOS } from '@/lib/store';
-import type { BusinessPersona, Deal, IndustryCategory } from '@/lib/types';
+import { AgentBadge } from './AgentBadge';
+import { HelpTip } from './HelpTip';
+import { InAppBrowserBanner } from './shell/InAppBrowserBanner';
+import { OnboardingWizard } from './shell/OnboardingWizard';
+import { SettingsBackupModal } from './shell/SettingsBackupModal';
+import { useDialogFocus } from './shell/useDialogFocus';
 import {
   downloadDealIcs,
   formatCompactThb,
   formatNoticeMessage,
+  localTodayIsoDate,
 } from '@/lib/formatters';
-import { HelpTip } from './HelpTip';
-import { InAppBrowserBanner } from './shell/InAppBrowserBanner';
-import { SettingsBackupModal } from './shell/SettingsBackupModal';
-import { useDialogFocus } from './shell/useDialogFocus';
+import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
+import { useSalesOS } from '@/lib/store';
+import type { AgentId, AgentStageGroup, Deal } from '@/lib/types';
 
 interface NavItem {
   href: string;
   label: string;
   mobileLabel: string;
   title: string;
-  group: 'core' | 'ontop';
+  stageGroup: AgentStageGroup;
+  isOnTop?: boolean;
+  agent?: AgentId;
+  secondaryAgent?: AgentId;
+  monoTag?: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   help: {
     what: string;
@@ -59,81 +62,37 @@ interface NavItem {
   guideSteps: string[];
 }
 
+const NAV_GROUPS: Array<{
+  id: AgentStageGroup;
+  label: string;
+  badge?: string;
+}> = [
+  { id: 'command', label: 'COMMAND' },
+  { id: 'first', label: 'FIRST MEETING' },
+  { id: 'proposal', label: 'PROPOSAL' },
+  { id: 'conclusion', label: 'CONCLUSION' },
+  { id: 'development', label: 'DEVELOPMENT', badge: 'ADD-ON' },
+];
+
 const NAV_ITEMS: NavItem[] = [
   {
     href: '/',
     label: 'Dashboard & Report',
     mobileLabel: 'ภาพรวม',
     title: 'Dashboard & Report',
-    group: 'core',
+    stageGroup: 'command',
+    agent: 'A1',
     icon: LayoutDashboard,
     help: {
-      what: 'หน้าสรุปตัวเลข Pipeline, วิเคราะห์สาเหตุปิดไม่ได้ (คน/สินค้า/ราคา) และสรุป Master Brief ลงชีท',
+      what: 'หน้าสรุปตัวเลข Pipeline, ประสิทธิภาพทีมรายบุคคล และประเด็นควรปรับที่มีหลักฐานจากบันทึกประชุม A4',
       when: 'เปิดดูช่วงเช้าและก่อนประชุมอัปเดตยอดประจำสัปดาห์',
       result: 'เห็นมูลค่าดีลพร้อมปิด จุดรั่วของทีม และส่งออก CSV ให้ทีม MKT หรือ Master Sheet ได้ใน 1 คลิก',
     },
     guideSteps: [
       'ตรวจ 4 การ์ด KPI ด้านบนและกราฟ Pipeline Velocity (รายสัปดาห์ / รายเดือน)',
-      'ดูการ์ดวิเคราะห์สาเหตุปิดไม่ได้ (คน vs สินค้า vs ราคา) เพื่อรู้ทันทีว่าต้องแก้ที่จุดไหน',
-      'กดปุ่ม สรุป Master Brief + ข้อมูลเว็บลงชีท เพื่อส่งออกไฟล์ CSV รวมประวัติลูกค้าทุกดีล',
+      'ดูแผง "ควรปรับ" และสาเหตุปิดไม่ได้ที่อ้างอิงหลักฐานจากบันทึกประชุมจริง (A4 Hub)',
+      'กดปุ่ม สรุป Master Brief ลงชีท เพื่อส่งออกไฟล์ CSV รวมประวัติลูกค้าทุกดีล',
       'ใช้ Funnel Breakdown กด Export CSV ส่งรายชื่อ Hot / Warm / Cold ให้ทีม MKT ได้ทันที',
-    ],
-  },
-  {
-    href: '/crm',
-    label: 'หาลีด & Pipeline CRM',
-    mobileLabel: 'CRM',
-    title: 'Pipeline CRM',
-    group: 'core',
-    icon: Briefcase,
-    help: {
-      what: 'ตารางจัดการดีล, สร้าง Cold Email 3 ขั้นตอน และดูคำแนะนำสินค้า + Case Study รายดีล',
-      when: 'ใช้คัดกรองลูกค้า เตรียม Cold Email หรืออ่าน Brief ก่อนโทรติดตาม',
-      result: 'คลิกแถวลูกค้าเพื่อเปิดแถบ Inspector อ่าน Product Suggestion, ข้อความ 3 โทน และบทตอบข้อโต้แย้ง',
-    },
-    guideSteps: [
-      'กดปุ่ม Cold Email เพื่อสร้างชุดอีเมลเปิดการขาย 3 ขั้นตอนที่ปรับตาม Business Persona อัตโนมัติ',
-      'กรองดีลด้วยแท็บ ทั้งหมด / Hot / Warm / Cold หรือนำเข้าไฟล์ CSV รายชื่อ Lead ใหม่',
-      'คลิกแถวลูกค้าเพื่อเปิด Slide-Over Inspector ดู Pre-Meeting Brief และ Product Suggestion & Case Study',
-      'เลือกโทนข้อความ Next Best Action คัดลอกส่งลูกค้า หรือส่งข้อโต้แย้งไปซ้อมใน Role-Play',
-    ],
-  },
-  {
-    href: '/record',
-    label: 'ประชุม & อัปเดต CRM',
-    mobileLabel: 'อัดเสียง',
-    title: 'Record & MoM',
-    group: 'core',
-    icon: Mic,
-    help: {
-      what: 'บันทึกเสียงหรืออัปโหลดไฟล์ประชุม แยกโหมด First Meeting และ Proposal Meeting พร้อมสรุป MoM + จุดที่ Sale ต้องปรับ',
-      when: 'ใช้ทันทีหลังจบสายหรือประชุมกับลูกค้า เพื่ออัปเดต CRM อัตโนมัติ',
-      result: 'ได้รายงาน MoM, หัวข้อ Develop สิ่งที่ Sale ต้องปรับ และอัปเดต Stage ลง CRM ใน 1 คลิก',
-    },
-    guideSteps: [
-      'เลือกประเภทการประชุม: First Meeting (สำรวจปัญหา) หรือ Proposal Meeting (เสนอราคา & ปิดดีล)',
-      'กด เริ่มอัดเสียงสด, อัปโหลดไฟล์เสียง หรือกด ทดลองสายตัวอย่าง 15 วินาที',
-      'ตรวจสอบสรุป MoM, จุดที่ Sale ต้องปรับ (Develop) และคะแนนสายที่ระบบวิเคราะห์ให้',
-      'กด บันทึกเข้า Pipeline CRM (อัปเดต Stage อัตโนมัติ) หรือกด ซ้อมแก้มือใน Role-Play',
-    ],
-  },
-  {
-    href: '/proposals',
-    label: 'AI Proposal',
-    mobileLabel: 'Proposal',
-    title: 'AI Proposal & Deal Room',
-    group: 'core',
-    icon: FileText,
-    help: {
-      what: 'ห้องสร้างข้อเสนอโครงการ (B2B Proposal) และใบเสนอราคา 3 แพ็กเกจพร้อมคำนวณ VAT 7% และจุดคุ้มทุน ROI อัตโนมัติ',
-      when: 'ใช้หลังจบรอบ First Meeting หรือก่อนเข้าประชุมเสนอราคา (Proposal Meeting)',
-      result: 'ดึงข้อมูลจาก CRM + Persona มาสร้างเอกสารพร้อมสั่ง Print/PDF, คัดลอกข้อความ หรือสร้างข้อความส่ง LINE/Email',
-    },
-    guideSteps: [
-      'เลือกดีลลูกค้าจาก Pipeline CRM ด้านบนเพื่อให้ระบบดึง Pain Points และมูลค่าดีลมาเติมให้อัตโนมัติ',
-      'คลิกเทียบแพ็กเกจ Standard / Recommended / Enterprise พร้อมคำนวณ VAT 7% และสิทธิ์หักภาษี 200%',
-      'ตรวจส่วน Objection Pre-Emption ที่ช่วยปิดข้อกังวลล่วงหน้าก่อนลูกค้าถาม',
-      'กด Print / Export PDF หรือสร้างข้อความส่งพร้อมใบเสนอราคาทาง LINE / Email ได้ใน 1 คลิก',
     ],
   },
   {
@@ -141,130 +100,164 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Workflow X-Ray',
     mobileLabel: 'X-Ray',
     title: 'AI Workflow X-Ray',
-    group: 'core',
+    stageGroup: 'command',
+    monoTag: 'X-Ray',
     icon: Cpu,
     help: {
-      what: 'เครื่องมือสแกนคอขวดองค์กรและออกแบบแผนผัง Multi-Agent Workflow แบบอินเทอร์แอ็กทีฟ พร้อมคำนวณ ROI และชั่วโมงที่ประหยัดได้',
-      when: 'ใช้ตอนวิเคราะห์งานทีม (Discovery / Workshop) เพื่อแยกชัดเจนว่าส่วนไหนใช้ AI Agent, Automation หรือคนตัดสินใจ',
-      result: 'ได้แผนผัง 3 เลนแบบเรียลไทม์, ตัวเลข ROI คืนทุน และส่งออก Blueprint (.md/.json) หรือส่งเข้า CRM ได้ทันที',
+      what: 'ผังไหลข้อมูลจริงจาก A4 -> A5-A10 พร้อมเครื่องมือสแกนคอขวดและคำนวณ ROI รายสัปดาห์',
+      when: 'ใช้ตรวจภาพรวมการเชื่อมต่อ 10 Agents และคำนวณจุดคุ้มทุนของทีมขาย',
+      result: 'เห็นจำนวนรายการจริงในแต่ละ Agent, ตัวเลข ROI คืนทุน และส่งออก Blueprint (.md/.json) ได้ทันที',
     },
     guideSteps: [
-      'เลือกกลุ่มธุรกิจ/บทบาท, ปรับขนาดทีม (1–50 คน) และเลือกคอขวดที่กำลังเจออยู่ตอนนี้',
-      'ดูตัวเลข ROI สดด้านบน (ชั่วโมงที่ประหยัด/สัปดาห์, มูลค่าประหยัด/เดือน และจำนวนวันคืนทุน)',
-      'ตรวจสอบแผนผัง Multi-Agent 3 เลน: AI Agent (คิดเองได้) · Automation (เชื่อม API) · Human Decision',
-      'กด Export Markdown / JSON เพื่อส่งให้ลูกค้า หรือกด ส่ง Workflow เข้า CRM & Team เพื่อสร้างดีลติดตามต่อ',
+      'ตรวจผังการไหลข้อมูล A4 Recorder Hub -> A5-A10 พร้อมตัวเลขรายการจริงในระบบ',
+      'เลือกกลุ่มธุรกิจ ปรับขนาดทีม (1-500 คน) และเลือกคอขวดที่กำลังเจออยู่ตอนนี้',
+      'ดูตัวเลข ROI สดด้านบน (ชั่วโมงที่ประหยัด/สัปดาห์, มูลค่าประหยัด/เดือน และวันคืนทุน)',
+      'กด Export Markdown / JSON เพื่อส่งให้ลูกค้า หรือส่ง Workflow เข้า CRM & Team',
     ],
   },
   {
-    href: '/roleplay',
-    label: 'Role-Play Studio',
-    mobileLabel: 'ซ้อมขาย',
-    title: 'Role-Play Studio',
-    group: 'ontop',
-    icon: Headphones,
+    href: '/prep',
+    label: 'เตรียมก่อนพบ & จับคู่',
+    mobileLabel: 'ก่อนพบ',
+    title: 'Pre-Meeting Research & Match',
+    stageGroup: 'first',
+    agent: 'A2',
+    secondaryAgent: 'A3',
+    icon: Compass,
     help: {
-      what: 'ห้องซ้อมการขายและ Cold Call 15 วินาทีกับลูกค้า AI ที่ปรับระดับตำแหน่งได้ 4 ระดับ',
-      when: 'ใช้ซ้อมก่อนเข้าพบลูกค้ารายใหญ่ หรือซ้อมแก้มือจากข้อโต้แย้งที่พลาดในสายจริง',
-      result: 'ได้คะแนนประเมิน 4 แกนแบบเรียลไทม์ (เกณฑ์ผ่าน 80+) พร้อมคำแนะนำโค้ชแบบกระชับ 2 บรรทัด',
+      what: 'สร้าง Pre-Meeting Brief 1 หน้าก่อนพบลูกค้า (A2) และจับคู่สินค้ากับ Case Study จากคลัง KB (A3)',
+      when: 'ใช้ก่อนเข้าประชุม First Meeting 15 นาทีเพื่อเตรียมคำถามและเคสอ้างอิงให้ตรงประเด็น',
+      result: 'ได้ Brief แยกป้าย Source/Confidence ชัดเจน สามารถคัดลอก พิมพ์ หรือผูกเก็บไว้กับ Deal ใน CRM ได้ทันที',
     },
     guideSteps: [
-      'เลือกโหมด Discovery Call หรือ Cold Call 15 วินาที และเลือกระดับลูกค้า (C-Level / Manager / จัดซื้อ / Staff)',
-      'พิมพ์คำตอบหรือกดปุ่มไมโครโฟนเพื่อพูดภาษาไทยโต้ตอบ และเปิดสวิตช์เสียงลูกค้า (TTS) ได้ตามต้องการ',
-      'ติดตามคะแนน 4 แกนด้านขวา (Opening, Discovery, Objection, Closing) ให้แตะ 80+ เพื่อผ่านเกณฑ์',
-      'หากตั้งค่า Kie.ai API Key ในเมนูตั้งค่า ระบบจะเชื่อมต่อโมเดลสดอัตโนมัติ หรือใช้ Smart Template ได้ทันที',
+      'กรอกชื่อบริษัทลูกค้า URL และโน้ตหรือข้อความจากเว็บลูกค้าในแท็บ Research (A2)',
+      'ตรวจผล Brief 5 ส่วนพร้อมป้ายแหล่งข้อมูล (URL / ข้อความที่วาง / สมมติฐานต้องยืนยัน)',
+      'กดปุ่ม ผูกกับ Deal เพื่อบันทึก Brief ลงใน Pipeline CRM หรือสั่ง Copy / Print',
+      'สลับไปแท็บ Match (A3) เพื่อดูสินค้าและ Case Study ที่จับคู่กับ Pain Point ของลูกค้าพร้อมเหตุผล 1 บรรทัด',
+    ],
+  },
+  {
+    href: '/record',
+    label: 'บันทึกประชุม (Hub)',
+    mobileLabel: 'อัดเสียง',
+    title: 'Record & MoM Hub',
+    stageGroup: 'first',
+    agent: 'A4',
+    icon: Mic,
+    help: {
+      what: 'ศูนย์กลางเก็บข้อมูลการประชุม (A4 Hub) แยก First Meeting และ Proposal Meeting เพื่อส่งต่อให้ A5-A10 อัตโนมัติ',
+      when: 'ใช้ทันทีหลังจบสายหรือประชุมกับลูกค้า เพื่อสรุป MoM, ข้อโต้แย้ง, คำถามที่ติด และคะแนนทักษะ',
+      result: 'บันทึก 1 ครั้งสร้างร่าง CRM Draft (A5), อัปเดตแผนโค้ช (A7) และป้อนข้อมูลให้ A6/A8/A9/A10 ทันที',
+    },
+    guideSteps: [
+      'เลือกประเภทการประชุม: First Meeting (สำรวจปัญหา) หรือ Proposal Meeting (เสนอราคา & ปิดดีล)',
+      'เลือกดีลและเซลส์ที่เกี่ยวข้อง กดอัดเสียง อัปโหลดไฟล์ หรือวางโน้ตการประชุม',
+      'ตรวจสอบสรุป MoM ข้อโต้แย้ง คำถามที่เซลส์ตอบไม่ได้ และคะแนนทักษะ 4 แกน',
+      'กด Save to Data Hub เพื่อส่งร่างอัปเดตไปที่ A5 Auto-CRM และป้อนข้อมูลให้ A6-A10 อัตโนมัติ',
+    ],
+  },
+  {
+    href: '/crm',
+    label: 'Auto-CRM & Pipeline',
+    mobileLabel: 'CRM',
+    title: 'Auto-CRM & Pipeline',
+    stageGroup: 'first',
+    agent: 'A5',
+    icon: Briefcase,
+    help: {
+      what: 'ตารางและบอร์ด Kanban จัดการดีล พร้อม Drawer ตรวจร่างอัปเดต CRM (A5 Draft Diff) จากบันทึกประชุม A4',
+      when: 'ใช้คัดกรองลูกค้า ตรวจ Diff ก่อนกด Apply อัปเดตดีล และติดตามดีลที่ใกล้ครบกำหนด',
+      result: 'อัปเดต Stage, BANT, Pain Points และวันนัดติดตามจาก A4 ได้แม่นยำพร้อมบันทึกประวัติทุกครั้ง',
+    },
+    guideSteps: [
+      'ตรวจรายการร่าง CRM Draft (A5) ที่รอการอนุมัติเพื่อดู Diff ค่าเดิมเทียบค่าใหม่ก่อนกด Apply',
+      'สลับมุมมองตารางและ Kanban เพื่อย้าย Stage ดีล (กรณีย้ายเป็นหลุดดีลระบบจะบันทึกเหตุผลลง A6 อัตโนมัติ)',
+      'คลิกแถวลูกค้าเพื่อเปิด Deal Inspector ดู Pre-Meeting Brief, ข้อความ 3 โทน และบทตอบข้อโต้แย้ง',
+      'นำเข้า Lead จาก CSV หรือ Export รายชื่อกลุ่ม Hot/Warm/Cold ส่งต่อทีม Marketing ได้ทันที',
+    ],
+  },
+  {
+    href: '/proposals',
+    label: 'Proposal & ใบเสนอราคา',
+    mobileLabel: 'Proposal',
+    title: 'Proposal & Package Matcher',
+    stageGroup: 'proposal',
+    agent: 'A3',
+    icon: FileText,
+    help: {
+      what: 'ห้องสร้างข้อเสนอโครงการ (B2B Proposal) และใบเสนอราคา 3 แพ็กเกจ พร้อมแถบแนะนำจาก A3 Matcher และคำนวณภาษี',
+      when: 'ใช้หลังจบรอบ First Meeting หรือก่อนเข้าประชุมเสนอราคา (Proposal Meeting)',
+      result: 'ดึงข้อมูลจาก CRM + KB มาสร้างเอกสารพร้อม Margin Guard, Print/PDF และข้อความส่ง LINE/Email',
+    },
+    guideSteps: [
+      'เลือกดีลลูกค้าจาก Pipeline CRM ด้านบนเพื่อให้ระบบดึง Pain Points และมูลค่าดีลมาเติมให้อัตโนมัติ',
+      'ตรวจแถบ Recommended จาก A3 Matcher เพื่อเลือกแพ็กเกจ Standard / Recommended / Enterprise ให้ตรงโจทย์',
+      'ปรับส่วนลดพร้อมตรวจ Margin Guard (เตือนเมื่อลดเกิน 10% หรือต่ำกว่า Floor) และโหมดภาษีตามอุตสาหกรรม',
+      'กด Print / Export PDF หรือคัดลอกข้อความส่งพร้อมใบเสนอราคาทาง LINE / Email ได้ใน 1 คลิก',
+    ],
+  },
+  {
+    href: '/insights',
+    label: 'Win/Loss & ที่ปรึกษาธุรกิจ',
+    mobileLabel: 'Insights',
+    title: 'Win/Loss & Business Advisor',
+    stageGroup: 'conclusion',
+    agent: 'A6',
+    secondaryAgent: 'A8',
+    icon: BarChart3,
+    help: {
+      what: 'รวมผลวิเคราะห์ดีลชนะ-แพ้ (A6) และข้อเสนอแนะธุรกิจ 4 มิติ Product/Service/Pricing/Promotion (A8)',
+      when: 'ใช้ทบทวนรายสัปดาห์/รายเดือนเพื่อปรับสินค้า ราคา โปรโมชัน และปิดจุดอ่อนจากหลักฐานจริง',
+      result: 'เห็นเหตุผลแพ้-ชนะพร้อมลิงก์หลักฐาน A4 และแยกชัดเจนเมื่อกลุ่มตัวอย่างน้อยกว่า 3 (Insufficient data)',
+    },
+    guideSteps: [
+      'ในแท็บ Win/Loss (A6) ตรวจตารางดีลที่ปิดได้และหลุดดีล พร้อมเหตุผลและหลักฐานจากบันทึกประชุม A4',
+      'สลับไปแท็บ Business Advisor (A8) เพื่อดูข้อเสนอแนะ 4 คอลัมน์: Product / Service / Pricing / Promotion',
+      'กรองข้อมูลตามช่วงเวลา (7/30/90 วัน) หรือ Stage การประชุม และคลิกลิงก์เพื่อตรวจ Quote ต้นทาง',
+      'กด Mark as Actioned เมื่อทีมนำข้อเสนอแนะไปดำเนินการแล้วเพื่อติดตามความคืบหน้า',
     ],
   },
   {
     href: '/team',
-    label: 'Product Training & 1-1',
+    label: '1-on-1 & Product Quiz',
     mobileLabel: 'ทีมขาย',
-    title: 'Product Training & 1-1',
-    group: 'ontop',
+    title: 'Coaching 30-60-90 & Product Quiz',
+    stageGroup: 'development',
+    isOnTop: true,
+    agent: 'A7',
+    secondaryAgent: 'A9',
     icon: Users,
     help: {
-      what: 'ศูนย์พัฒนาทีมขาย รวม Team Command & 1-on-1 Coaching และ Product Training Quiz รับรองความรู้สินค้า',
-      when: 'ใช้ตรวจสุขภาพทีมขาย โค้ชรายบุคคล และทดสอบความเข้าใจสินค้าก่อนให้เซลส์ลงสนามจริง',
-      result: 'สลับแท็บระหว่าง Team Command & 1-on-1 กับแบบทดสอบ Product Training Quiz ได้ในหน้าเดียว',
+      what: 'ศูนย์พัฒนาทีมขาย รวมแผนโค้ช 30-60-90 วันรายบุคคล (A7) และแบบทดสอบจากคำถามที่ติดจริง (A9)',
+      when: 'ใช้ประชุม 1-on-1 รายสัปดาห์และทดสอบความแม่นยำความรู้สินค้าของทีมขาย',
+      result: 'ได้แผนพัฒนา 30/60/90 วันจากคะแนน A4 จริง และแบบทดสอบที่เจาะจงคำถามที่เซลส์ยังตอบไม่ได้',
     },
     guideSteps: [
-      'ในแท็บ Team Command & 1-on-1 ตรวจอันดับทีมขาย กราฟ Objection Heatmap และฟีดสาย Cloud PBX',
-      'คลิก โค้ช 1-on-1 เพื่อเปิดแถบวิเคราะห์จุดแข็ง-จุดอ่อนและส่งซ้อม Role-Play รายคน',
-      'สลับไปแท็บ Product Training Quiz เพื่อทบทวนสรุปสินค้า 4 เสาหลักและทำแบบทดสอบ 3 ข้อ',
-      'ตรวจผลคะแนนพร้อมคำตอบมาตรฐานสำหรับตอบลูกค้าได้ทันทีหลังส่งคำตอบ',
-    ],
-  },
-];
-
-const PERSONA_STEPS: Array<{
-  step: number;
-  title: string;
-  fields: Array<{
-    key: keyof BusinessPersona;
-    label: string;
-    placeholder: string;
-    multiline?: boolean;
-  }>;
-}> = [
-  {
-    step: 1,
-    title: 'ธุรกิจและสินค้า',
-    fields: [
-      {
-        key: 'companyName',
-        label: 'ชื่อบริษัท / แบรนด์',
-        placeholder: 'เช่น บริษัท คริสตัล คลาวด์ เทค จำกัด',
-      },
-      {
-        key: 'industry',
-        label: 'กลุ่มอุตสาหกรรม',
-        placeholder: 'เช่น B2B SaaS, คลินิกความงาม, โรงงาน OEM',
-      },
-      {
-        key: 'productService',
-        label: 'สินค้าหรือบริการหลัก',
-        placeholder: 'เช่น แพลตฟอร์มบริหารทีมขายและระบบติดตาม Pipeline อัตโนมัติ',
-        multiline: true,
-      },
+      'ในแท็บ Coaching (A7) ตรวจอันดับทีมขายและเปิดดูการ์ดแผน 30-60-90 วันรายบุคคลจากบันทึกประชุม A4',
+      'คลิก โค้ช 1-on-1 เพื่อตรวจจุดแข็ง-จุดอ่อนและส่งข้อโต้แย้งของคนนั้นไปซ้อมต่อใน A10 Role-Play',
+      'สลับไปแท็บ Product Training Quiz (A9) เพื่อทำแบบทดสอบที่สร้างจากคำถามที่ติดจริงในห้องประชุมและคลัง KB',
+      'ตรวจผลคะแนนและเฉลยมาตรฐานเพื่อใช้ตอบลูกค้าในครั้งถัดไปได้ทันที',
     ],
   },
   {
-    step: 2,
-    title: 'กลุ่มเป้าหมายและราคา',
-    fields: [
-      {
-        key: 'targetCustomer',
-        label: 'ลูกค้ากลุ่มเป้าหมาย (ICP)',
-        placeholder: 'เช่น ผู้บริหารทีมขายหรือเจ้าของกิจการที่มีทีมเซลส์ 10–50 คน',
-        multiline: true,
-      },
-      {
-        key: 'priceRange',
-        label: 'ช่วงราคาเฉลี่ย',
-        placeholder: 'เช่น 180,000 – 450,000 บาท/ปี',
-      },
-      {
-        key: 'salesTone',
-        label: 'น้ำเสียงการสื่อสารของแบรนด์',
-        placeholder: 'เช่น มืออาชีพ กระชับ อิงตัวเลข ROI ไม่ขายแบบกดดัน',
-      },
-    ],
-  },
-  {
-    step: 3,
-    title: 'จุดแข็งและข้อโต้แย้ง',
-    fields: [
-      {
-        key: 'uniqueValue',
-        label: 'จุดขายที่เหนือกว่าคู่แข่ง (UVP)',
-        placeholder: 'เช่น ถอดเสียงสรุป MoM ใน 15 วินาที พร้อมทีม CS โอนข้อมูลฟรีใน 48 ชม.',
-        multiline: true,
-      },
-      {
-        key: 'commonObjections',
-        label: 'ข้อโต้แย้งที่พบบ่อย',
-        placeholder: 'เช่น ราคาสูงกว่างบ, กลัวทีมไม่ยอมใช้, ขอเครดิตเทอม 60 วัน',
-        multiline: true,
-      },
+    href: '/roleplay',
+    label: 'Role-Play Coach',
+    mobileLabel: 'ซ้อมขาย',
+    title: 'Role-Play Coach Studio',
+    stageGroup: 'development',
+    isOnTop: true,
+    agent: 'A10',
+    icon: Headphones,
+    help: {
+      what: 'ห้องซ้อมการขายและ Cold Call กับลูกค้า AI โดยดึงโจทย์จากข้อโต้แย้งจริงใน A4 (ปกปิดชื่อลูกค้าตาม PDPA)',
+      when: 'ใช้ซ้อมก่อนเข้าพบลูกค้ารายใหญ่ หรือซ้อมแก้มือจากข้อโต้แย้งที่พลาดในสายจริง',
+      result: 'ได้คะแนนประเมิน 4 แกนแบบเรียลไทม์ (เกณฑ์ผ่าน 80+) พร้อมบันทึกประวัติพัฒนาการรายคน',
+    },
+    guideSteps: [
+      'เลือกโจทย์ซ้อมจากข้อโต้แย้งจริงในบันทึกประชุม A4 หรือเลือกโหมด Discovery / Cold Call 15 วินาที',
+      'เลือกระดับตำแหน่งผู้ซื้อ (C-Level / Manager / จัดซื้อ / Staff) ให้ตรงสถานการณ์จริง',
+      'พิมพ์คำตอบหรือกดปุ่มไมโครโฟนเพื่อโต้ตอบภาษาไทย พร้อมติดตามคะแนน 4 แกนด้านขวา',
+      'บันทึกผลซ้อมเข้าประวัติทีมขาย (เกณฑ์ผ่าน 80+) เพื่อใช้วัดผลในหน้า A7 Team Coaching',
     ],
   },
 ];
@@ -272,16 +265,17 @@ const PERSONA_STEPS: Array<{
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
+    hydrated,
     storageBlocked,
+    storageQuotaWarning,
     aiMode,
     persona,
     activePreset,
-    updatePersonaField,
-    applyPreset,
-    loadPresetDeals,
-    clearPersona,
     completenessPct,
+    onboarding,
+    knowledge,
     deals,
+    crmDrafts,
     markDealContacted,
     openDrawer,
     setOpenDrawer,
@@ -289,30 +283,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setPackageTier,
   } = useSalesOS();
 
-  const [personaStep, setPersonaStep] = useState(1);
-  const [personaSaved, setPersonaSaved] = useState(false);
-  const [presetQuery, setPresetQuery] = useState('');
-  const [presetCategory, setPresetCategory] = useState<'all' | IndustryCategory>('all');
-  const [syncDealsOnPreset, setSyncDealsOnPreset] = useState(true);
   const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
-
-  const filteredPresets = useMemo(() => {
-    const q = presetQuery.trim().toLowerCase();
-    return INDUSTRY_PRESETS.filter((preset) => {
-      if (presetCategory !== 'all' && preset.category !== presetCategory) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        preset.label.toLowerCase().includes(q) ||
-        preset.subtitle.toLowerCase().includes(q) ||
-        preset.persona.industry.toLowerCase().includes(q) ||
-        preset.keywords.some((kw) => kw.toLowerCase().includes(q))
-      );
-    });
-  }, [presetQuery, presetCategory]);
-
-  const [noticeChannel, setNoticeChannel] = useState<'slack' | 'telegram' | 'line'>('line');
+  const [quotaNoticeDismissed, setQuotaNoticeDismissed] = useState(false);
+  const [onboardingDismissedInSession, setOnboardingDismissedInSession] =
+    useState(false);
+  const [noticeChannel, setNoticeChannel] = useState<
+    'slack' | 'telegram' | 'line'
+  >('line');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const normalizedPath = useMemo(() => {
@@ -325,11 +302,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [normalizedPath]
   );
 
-  const isOnTopPage = activeNav.group === 'ontop';
+  const isOnTopPage = Boolean(activeNav.isOnTop);
+
+  // Auto-open OnboardingWizard ONLY when hydrated && onboarding === null && on '/' && not dismissed in this session
+  const shouldAutoOpenOnboarding =
+    hydrated &&
+    onboarding === null &&
+    normalizedPath === '/' &&
+    !onboardingDismissedInSession &&
+    openDrawer === 'none';
+
+  const isOnboardingOpen =
+    openDrawer === 'persona' ||
+    openDrawer === 'onboarding' ||
+    shouldAutoOpenOnboarding;
 
   const closeDrawer = () => setOpenDrawer('none');
-  const personaDialogRef = useDialogFocus(openDrawer === 'persona', closeDrawer);
-  const noticesDialogRef = useDialogFocus(openDrawer === 'notices', closeDrawer);
+  const handleCloseOnboarding = () => {
+    setOnboardingDismissedInSession(true);
+    if (openDrawer === 'persona' || openDrawer === 'onboarding') {
+      setOpenDrawer('none');
+    }
+  };
+
+  const noticesDialogRef = useDialogFocus(
+    openDrawer === 'notices',
+    closeDrawer
+  );
   const guideDialogRef = useDialogFocus(openDrawer === 'guide', closeDrawer);
 
   // Compute notification buckets cleanly using dynamic today date
@@ -358,12 +357,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [deals]);
 
+  const pendingDraftCount = useMemo(
+    () => crmDrafts.filter((d) => d.status === 'draft').length,
+    [crmDrafts]
+  );
+
   const handleCopyNotice = async (deal: Deal) => {
     const text = formatNoticeMessage(deal, noticeChannel);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback for non-HTTPS contexts
       const textarea = document.createElement('textarea');
       textarea.value = text;
       document.body.appendChild(textarea);
@@ -375,9 +378,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const currentStepData =
-    PERSONA_STEPS.find((s) => s.step === personaStep) ?? PERSONA_STEPS[0];
-
   const isKieAiActive = aiMode === 'kie-ai';
   const aiModeLabel = isKieAiActive ? 'AI (Kie.ai)' : 'Smart Template';
   const aiBadgeClass = isKieAiActive
@@ -385,13 +385,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : 'border-slate-200 bg-slate-100 text-slate-700';
   const aiDotClass = isKieAiActive ? 'bg-blue-600' : 'bg-slate-400';
 
+  const kbItemCount =
+    knowledge.productFiles.length + knowledge.caseStudies.length;
+
   return (
     <div className="flex min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-slate-900">
-      {/* Slim 232px Desktop Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-slate-200/80 bg-white md:flex print:hidden">
+      {/* Slim 244px Desktop Sidebar */}
+      <aside className="sticky top-0 hidden h-screen w-[244px] shrink-0 flex-col border-r border-slate-200/80 bg-white md:flex print:hidden">
         {/* Brand Header */}
         <div className="flex h-14 items-center gap-2.5 border-b border-slate-200/70 px-5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white shadow-xs">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs">
             <Layers className="h-4 w-4" strokeWidth={2} />
           </div>
           <div className="min-w-0">
@@ -399,96 +402,101 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Crystal Sales OS
             </p>
             <p className="truncate text-[11px] text-slate-400">
-              AI Sales Operations
+              10 Digital Employee Agents
             </p>
           </div>
         </div>
 
-        {/* Navigation Links (2-Part Commercial Architecture: Core + On-Top Add-Ons) */}
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="เมนูหลัก">
-          {/* Group 1: Core Acquisition Flow */}
-          <div>
-            <p className="mb-2 px-3 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">
-              FLOW การหาลูกค้าใหม่ (CORE)
-            </p>
-            <div className="space-y-1">
-              {NAV_ITEMS.filter((i) => i.group === 'core').map((item) => {
-                const Icon = item.icon;
-                const isActive = normalizedPath === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition-colors ${
-                      isActive
-                        ? 'bg-blue-50/90 font-semibold text-blue-700'
-                        : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 transition-colors ${
-                        isActive
-                          ? 'text-blue-600'
-                          : 'text-slate-400 group-hover:text-slate-600'
-                      }`}
-                      strokeWidth={1.75}
-                    />
-                    <span className="truncate">{item.label}</span>
-                    {item.href === '/crm' && deals.length > 0 ? (
-                      <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
-                        {deals.length}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Group 2: Team Development On-Top Add-Ons */}
-          <div className="border-t border-slate-100 pt-4">
-            <div className="mb-2 flex items-center justify-between px-3">
-              <p className="text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">
-                การพัฒนาทีม (ON-TOP)
-              </p>
-              <span className="rounded-md border border-blue-200/80 bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-blue-700">
-                ADD-ON
-              </span>
-            </div>
-            <div className="space-y-1">
-              {NAV_ITEMS.filter((i) => i.group === 'ontop').map((item) => {
-                const Icon = item.icon;
-                const isActive = normalizedPath === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`group flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition-colors ${
-                      isActive
-                        ? 'bg-blue-50/90 font-semibold text-blue-700'
-                        : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 transition-colors ${
-                        isActive
-                          ? 'text-blue-600'
-                          : 'text-slate-400 group-hover:text-slate-600'
-                      }`}
-                      strokeWidth={1.75}
-                    />
-                    <span className="truncate">{item.label}</span>
-                    {packageTier === 'core' ? (
-                      <Lock
-                        className="ml-auto h-3 w-3 shrink-0 text-slate-400"
-                        strokeWidth={1.75}
-                      />
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
+        {/* Navigation Links (5 Agent Stage Groups) */}
+        <nav
+          className="flex-1 space-y-4 overflow-y-auto px-3 py-3.5"
+          aria-label="เมนูหลัก"
+        >
+          {NAV_GROUPS.map((group, groupIdx) => {
+            const items = NAV_ITEMS.filter((i) => i.stageGroup === group.id);
+            return (
+              <div
+                key={group.id}
+                className={
+                  groupIdx > 0 ? 'border-t border-slate-100 pt-3.5' : ''
+                }
+              >
+                <div className="mb-1.5 flex items-center justify-between px-2.5">
+                  <p className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                    {group.label}
+                  </p>
+                  {group.badge ? (
+                    <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-slate-500">
+                      {group.badge}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="space-y-0.5">
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = normalizedPath === item.href;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className={`group flex items-center gap-2 rounded-xl px-2.5 py-2 text-[12.5px] transition-colors ${
+                          isActive
+                            ? 'bg-blue-50/90 font-semibold text-blue-700'
+                            : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                        }`}
+                      >
+                        <Icon
+                          className={`h-4 w-4 shrink-0 transition-colors ${
+                            isActive
+                              ? 'text-blue-600'
+                              : 'text-slate-400 group-hover:text-slate-600'
+                          }`}
+                          strokeWidth={1.75}
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {item.label}
+                        </span>
+                        <div className="ml-auto flex shrink-0 items-center gap-1">
+                          {item.href === '/crm' && pendingDraftCount > 0 ? (
+                            <span
+                              title="ร่าง CRM Draft รอตรวจ"
+                              className="rounded-full bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 tabular-nums"
+                            >
+                              {pendingDraftCount}
+                            </span>
+                          ) : null}
+                          {item.isOnTop && packageTier === 'core' ? (
+                            <Lock
+                              className="h-3 w-3 shrink-0 text-slate-400"
+                              strokeWidth={1.75}
+                            />
+                          ) : null}
+                          {item.agent ? (
+                            <AgentBadge
+                              agent={item.agent}
+                              secondaryAgent={item.secondaryAgent}
+                              variant="nav"
+                              active={isActive}
+                            />
+                          ) : item.monoTag ? (
+                            <span
+                              className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums ${
+                                isActive
+                                  ? 'border-blue-200 bg-transparent text-blue-700'
+                                  : 'border-slate-200/90 bg-transparent text-slate-400 group-hover:border-slate-300 group-hover:text-slate-600'
+                              }`}
+                            >
+                              {item.monoTag}
+                            </span>
+                          ) : null}
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </nav>
 
         {/* Bottom Workspace Readiness + Package Preview Switcher */}
@@ -526,30 +534,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <button
             type="button"
-            onClick={() => {
-              setPersonaStep(1);
-              setOpenDrawer('persona');
-            }}
+            onClick={() => setOpenDrawer('onboarding')}
             className="w-full rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
           >
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-700">Business Persona</span>
+              <span className="font-medium text-slate-700">
+                ตั้งค่าธุรกิจ / KB
+              </span>
               <span className="font-semibold text-blue-600 tabular-nums">
                 {completenessPct}%
               </span>
             </div>
             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-500 transition-all duration-300"
+                className="h-full rounded-full bg-blue-600 transition-all duration-300"
                 style={{ width: `${completenessPct}%` }}
               />
             </div>
             <p className="mt-1.5 truncate text-[11px] font-medium text-blue-700">
               {activePreset.label}
             </p>
-            <p className="truncate text-[11px] text-slate-500">
+            <p className="truncate text-[11px] text-slate-500 tabular-nums">
               {persona.companyName.trim()
-                ? persona.companyName
+                ? `${persona.companyName} · KB ${kbItemCount}`
                 : `คลิกเลือก 1 ใน ${INDUSTRY_PRESETS.length} อุตสาหกรรม`}
             </p>
           </button>
@@ -580,9 +587,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3.5 backdrop-blur-md md:gap-3 md:px-7 print:hidden"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white md:hidden">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white md:hidden">
               <Layers className="h-3.5 w-3.5" strokeWidth={2} />
             </div>
+            {activeNav.agent ? (
+              <AgentBadge
+                agent={activeNav.agent}
+                secondaryAgent={activeNav.secondaryAgent}
+                variant="header"
+                className="hidden sm:inline-flex"
+              />
+            ) : null}
             <h1 className="truncate text-[14px] font-semibold tracking-tight text-slate-900 sm:text-[15px]">
               {activeNav.title}
             </h1>
@@ -643,18 +658,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
-            {/* Persona Trigger */}
+            {/* Persona & KB Wizard Trigger */}
             <button
               type="button"
-              onClick={() => {
-                setPersonaStep(1);
-                setOpenDrawer('persona');
-              }}
-              aria-label="ตั้งค่า Business Persona"
+              onClick={() => setOpenDrawer('onboarding')}
+              aria-label="ตั้งค่าธุรกิจและคลังความรู้"
               className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 sm:h-9 sm:gap-2 sm:px-3"
             >
               <UserCog className="h-4 w-4 text-slate-500" strokeWidth={1.75} />
-              <span className="hidden sm:inline">Persona</span>
+              <span className="hidden sm:inline">ธุรกิจ / KB</span>
               <span className="hidden rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums sm:inline">
                 {completenessPct}%
               </span>
@@ -679,7 +691,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setOpenDrawer('settings')}
-              aria-label="ตั้งค่า Kie.ai API"
+              aria-label="ตั้งค่า Kie.ai API และสำรองข้อมูล"
               className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 sm:h-9 sm:w-9"
             >
               <Settings className="h-4 w-4" strokeWidth={1.75} />
@@ -739,28 +751,68 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
 
-        {/* Mobile Secondary Quick-Links Strip for Proposal, X-Ray & Honest AI Badge */}
-        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200/70 bg-white px-3.5 py-2 md:hidden print:hidden">
-          {(['/proposals', '/xray'] as const).map((href) => {
-            const item = NAV_ITEMS.find((n) => n.href === href);
-            if (!item) return null;
-            const Icon = item.icon;
-            const active = normalizedPath === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                  active
-                    ? 'border-blue-200 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 bg-white text-slate-600'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {item.label}
-              </Link>
-            );
-          })}
+        {/* Non-Blocking Storage Quota Warning */}
+        {storageQuotaWarning && !quotaNoticeDismissed ? (
+          <div
+            role="status"
+            aria-label="แจ้งเตือนพื้นที่จัดเก็บใกล้เต็ม"
+            className="w-full min-w-0 border-b border-amber-200/90 bg-amber-50 px-3.5 py-2 text-amber-900 md:px-7 print:hidden"
+          >
+            <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-2 sm:items-center">
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 sm:mt-0"
+                  strokeWidth={1.75}
+                />
+                <p className="min-w-0 text-xs leading-snug">
+                  {storageQuotaWarning}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOpenDrawer('settings')}
+                  className="inline-flex h-7 items-center rounded-lg border border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100/70"
+                >
+                  จัดการพื้นที่ / สำรอง
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuotaNoticeDismissed(true)}
+                  aria-label="ปิดแจ้งเตือนพื้นที่ใกล้เต็ม"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100/80"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Mobile Secondary Quick-Links Strip (/prep, /proposals, /insights, /xray + AI & Tier) */}
+        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto border-b border-slate-200/70 bg-white px-3.5 py-2 md:hidden print:hidden">
+          {(['/prep', '/proposals', '/insights', '/xray'] as const).map(
+            (href) => {
+              const item = NAV_ITEMS.find((n) => n.href === href);
+              if (!item) return null;
+              const Icon = item.icon;
+              const active = normalizedPath === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                    active
+                      ? 'border-blue-200 bg-blue-50 text-blue-700'
+                      : 'border-slate-200 bg-white text-slate-600'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>{item.mobileLabel}</span>
+                </Link>
+              );
+            }
+          )}
           <button
             type="button"
             onClick={() => setOpenDrawer('settings')}
@@ -794,14 +846,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     อัปเกรด Pro Team (+13,000 THB) — พรีวิวแพ็กเกจ Solo 6,900
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    ฟีเจอร์ Role-Play Studio, Product Training & 1-on-1 อยู่ในแพ็กเกจ Pro Team 19,900 (เปิดให้ทดลองคลิกพรีวิวได้ทันทีสำหรับเดโมลูกค้า)
+                    ฟีเจอร์ Role-Play Studio, Coaching 30-60-90 &amp; Product Quiz อยู่ในแพ็กเกจ Pro Team 19,900 (เปิดให้ทดลองคลิกพรีวิวได้ทันทีสำหรับเดโมลูกค้า)
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setPackageTier('full')}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
               >
                 ปลดล็อกพรีวิว Pro Team 19,900
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
@@ -828,7 +880,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] transition-colors ${
-                isActive ? 'font-semibold text-blue-600' : 'font-medium text-slate-500'
+                isActive
+                  ? 'font-semibold text-blue-600'
+                  : 'font-medium text-slate-500'
               }`}
             >
               <Icon className="h-4 w-4" strokeWidth={isActive ? 2 : 1.75} />
@@ -839,278 +893,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {/* Backdrop for Drawers & Modals */}
-      {openDrawer !== 'none' ? (
+      {openDrawer !== 'none' || isOnboardingOpen ? (
         <div
           className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[1px] transition-opacity"
-          onClick={() => setOpenDrawer('none')}
+          onClick={() => {
+            if (isOnboardingOpen) handleCloseOnboarding();
+            else setOpenDrawer('none');
+          }}
           aria-hidden="true"
         />
       ) : null}
 
-      {/* 1. 3-Step Persona Wizard Slide-Over Drawer (with 20-Industry Preset Library) */}
-      {openDrawer === 'persona' ? (
-        <div
-          ref={personaDialogRef}
-          tabIndex={-1}
-          role="dialog"
-          aria-modal="true"
-          aria-label="ตั้งค่า Business Persona"
-          className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl focus:outline-none"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-slate-900">
-                Business Persona
-              </h2>
-              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 tabular-nums">
-                {completenessPct}%
-              </span>
-              <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 sm:inline">
-                {INDUSTRY_PRESETS.length} อุตสาหกรรมไทย
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setOpenDrawer('none')}
-              aria-label="ปิดหน้าต่าง Persona"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            >
-              <X className="h-4 w-4" strokeWidth={1.75} />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-6 py-5">
-            {/* 20-Industry Searchable Preset Library */}
-            <div>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                  <Building2 className="h-3.5 w-3.5 text-blue-600" strokeWidth={1.75} />
-                  เลือกกลุ่มธุรกิจสำเร็จรูป ({INDUSTRY_PRESETS.length} อุตสาหกรรม)
-                </span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      loadPresetDeals(activePreset.id);
-                      setPersonaSaved(false);
-                    }}
-                    className="text-[11px] font-medium text-blue-600 hover:underline"
-                  >
-                    รีเซ็ตดีลตัวอย่าง
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearPersona();
-                      setPersonaSaved(false);
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition-colors hover:text-rose-600"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    ล้างข้อมูล
-                  </button>
-                </div>
-              </div>
-
-              {/* Search & Sync Toggle */}
-              <div className="mb-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="relative flex-1">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-                    strokeWidth={1.75}
-                  />
-                  <input
-                    type="search"
-                    value={presetQuery}
-                    onChange={(e) => setPresetQuery(e.target.value)}
-                    placeholder="ค้นหา เช่น คลินิก, โซลาร์, อสังหา, ประกัน, OEM..."
-                    className="h-8 w-full rounded-lg border border-slate-200 bg-white pr-2.5 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={syncDealsOnPreset}
-                    onChange={(e) => setSyncDealsOnPreset(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-slate-300 accent-blue-600"
-                  />
-                  ซิงก์ดีลตัวอย่างด้วย
-                </label>
-              </div>
-
-              {/* Category Filter Pills */}
-              <div className="mb-2.5 flex flex-wrap gap-1">
-                {INDUSTRY_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setPresetCategory(cat.id)}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                      presetCategory === cat.id
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Scrollable 2-Col Preset Grid */}
-              <div className="grid max-h-[212px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                {filteredPresets.map((preset) => {
-                  const isActive = activePreset.id === preset.id && persona.companyName.trim() !== '';
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        applyPreset(preset.id, syncDealsOnPreset);
-                        setPersonaSaved(false);
-                      }}
-                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${
-                        isActive
-                          ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600/20'
-                          : 'border-slate-200/90 bg-white hover:border-blue-300 hover:bg-blue-50/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <p className="truncate text-xs font-semibold text-slate-900">
-                          <span className="mr-1 text-slate-400 tabular-nums">
-                            {preset.order}.
-                          </span>
-                          {preset.label}
-                        </p>
-                      </div>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                        {preset.subtitle}
-                      </p>
-                      <p className="mt-1 truncate text-[10px] font-medium text-blue-700 tabular-nums">
-                        {preset.taxBadge}
-                      </p>
-                    </button>
-                  );
-                })}
-                {filteredPresets.length === 0 ? (
-                  <p className="col-span-2 py-4 text-center text-xs text-slate-400">
-                    ไม่พบกลุ่มธุรกิจที่ตรงกับคำค้นหา ลองพิมพ์คำสั้นลงหรือเลือก ทั้งหมด ({INDUSTRY_PRESETS.length})
-                  </p>
-                ) : null}
-              </div>
-
-              {/* Active Industry Tax & Payment Hint */}
-              <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
-                <span className="font-semibold text-slate-800">
-                  โหมดภาษีปัจจุบัน ({activePreset.taxBadge}):
-                </span>{' '}
-                {activePreset.taxNote}
-              </div>
-            </div>
-
-            {/* 3-Step Indicator */}
-            <div className="mt-6 flex items-center gap-2 border-b border-slate-100 pb-4">
-              {PERSONA_STEPS.map((s) => {
-                const active = personaStep === s.step;
-                return (
-                  <button
-                    key={s.step}
-                    type="button"
-                    onClick={() => setPersonaStep(s.step)}
-                    className={`flex-1 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
-                    }`}
-                  >
-                    <span className="tabular-nums">{s.step}.</span> {s.title}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Step Fields */}
-            <div className="mt-5 space-y-4">
-              {currentStepData.fields.map((field) => (
-                <div key={field.key}>
-                  <label
-                    htmlFor={`persona-${field.key}`}
-                    className="mb-1.5 block text-xs font-medium text-slate-700"
-                  >
-                    {field.label}
-                  </label>
-                  {field.multiline ? (
-                    <textarea
-                      id={`persona-${field.key}`}
-                      rows={3}
-                      value={persona[field.key]}
-                      onChange={(e) => {
-                        updatePersonaField(field.key, e.target.value);
-                        setPersonaSaved(false);
-                      }}
-                      placeholder={field.placeholder}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  ) : (
-                    <input
-                      id={`persona-${field.key}`}
-                      type="text"
-                      value={persona[field.key]}
-                      onChange={(e) => {
-                        updatePersonaField(field.key, e.target.value);
-                        setPersonaSaved(false);
-                      }}
-                      placeholder={field.placeholder}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {personaSaved ? (
-              <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700">
-                <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                บันทึกข้อมูล Persona เรียบร้อยแล้ว
-              </div>
-            ) : null}
-          </div>
-
-          <div className="flex items-center justify-between border-t border-slate-200/80 px-6 py-4">
-            <button
-              type="button"
-              disabled={personaStep === 1}
-              onClick={() => setPersonaStep((s) => Math.max(1, s - 1))}
-              className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-40"
-            >
-              <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-              ก่อนหน้า
-            </button>
-
-            {personaStep < 3 ? (
-              <button
-                type="button"
-                onClick={() => setPersonaStep((s) => Math.min(3, s + 1))}
-                className="inline-flex h-9 items-center gap-1 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-95"
-              >
-                ถัดไป
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setPersonaSaved(true);
-                  window.setTimeout(() => setOpenDrawer('none'), 500);
-                }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-95"
-              >
-                <Check className="h-4 w-4" strokeWidth={1.75} />
-                บันทึก Persona
-              </button>
-            )}
-          </div>
-        </div>
-      ) : null}
+      {/* 1. 3-Step Onboarding & Knowledge Base Wizard */}
+      <OnboardingWizard
+        isOpen={isOnboardingOpen}
+        onClose={handleCloseOnboarding}
+      />
 
       {/* 2. Notifications Slide-Over Drawer */}
       {openDrawer === 'notices' ? (
@@ -1227,7 +1025,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           >
                             {copiedId === deal.id ? (
                               <>
-                                <Check className="h-3 w-3 text-emerald-600" strokeWidth={2} />
+                                <Check
+                                  className="h-3 w-3 text-emerald-600"
+                                  strokeWidth={2}
+                                />
                                 คัดลอกแล้ว
                               </>
                             ) : (
@@ -1243,7 +1044,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             onClick={() => downloadDealIcs(deal)}
                             className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
                           >
-                            <CalendarPlus className="h-3 w-3" strokeWidth={1.75} />
+                            <CalendarPlus
+                              className="h-3 w-3"
+                              strokeWidth={1.75}
+                            />
                             .ics
                           </button>
 
@@ -1252,7 +1056,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             onClick={() => markDealContacted(deal.id)}
                             className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-medium text-white transition-colors hover:bg-blue-700"
                           >
-                            <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} />
+                            <CheckCircle2
+                              className="h-3 w-3"
+                              strokeWidth={1.75}
+                            />
                             ติดต่อแล้ว
                           </button>
                         </div>
@@ -1290,9 +1097,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <p className="text-[11px] font-medium text-blue-600">
                   คู่มือหน้านี้
                 </p>
-                <h2 className="text-base font-semibold text-slate-900">
-                  {activeNav.title}
-                </h2>
+                <div className="mt-0.5 flex items-center gap-2">
+                  {activeNav.agent ? (
+                    <AgentBadge
+                      agent={activeNav.agent}
+                      secondaryAgent={activeNav.secondaryAgent}
+                      variant="header"
+                    />
+                  ) : null}
+                  <h2 className="text-base font-semibold text-slate-900">
+                    {activeNav.title}
+                  </h2>
+                </div>
               </div>
               <button
                 type="button"
@@ -1306,12 +1122,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex-1 overflow-y-auto px-6 py-5">
               <ol className="space-y-3.5">
-                {activeNav.guideSteps.map((step, idx) => (
-                  <li key={idx} className="flex items-start gap-3 text-sm leading-relaxed text-slate-700">
+                {activeNav.guideSteps.map((stepText, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-3 text-sm leading-relaxed text-slate-700"
+                  >
                     <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-blue-700 tabular-nums">
                       {idx + 1}
                     </span>
-                    <span>{step}</span>
+                    <span>{stepText}</span>
                   </li>
                 ))}
               </ol>
@@ -1323,15 +1142,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ul className="space-y-1.5">
                   <li>
                     <span className="font-medium text-slate-800">
-                      Smart Template vs AI (Kie.ai):
+                      สถาปัตยกรรม A4 Data Hub:
                     </span>{' '}
-                    Smart Template ใช้สูตรสำเร็จรูปออฟไลน์โดยไม่ต้องใช้คีย์ ส่วน AI (Kie.ai) จะเรียกโมเดลจริงเมื่อตั้งค่าและยืนยัน API Key
+                    บันทึกการประชุมในหน้า A4 จะส่งต่อข้อมูลให้ A5-A10 ทำงานร่วมกันอัตโนมัติโดยไม่ต้องกรอกซ้ำ
                   </li>
                   <li>
                     <span className="font-medium text-slate-800">
-                      การสำรองข้อมูล:
+                      Smart Template vs AI (Kie.ai):
                     </span>{' '}
-                    ส่งออกและนำเข้าไฟล์ .json ได้ใน ตั้งค่า &gt; ข้อมูลและสำรอง (ระบบจะไม่รวม API Key ลงในไฟล์สำรอง)
+                    Smart Template ทำงานออฟไลน์ได้ทันที ส่วน AI (Kie.ai) จะเรียกโมเดลจริงเมื่อตั้งค่าและยืนยัน API Key
+                  </li>
+                  <li>
+                    <span className="font-medium text-slate-800">
+                      การสำรองข้อมูล &amp; PDPA:
+                    </span>{' '}
+                    ส่งออก/นำเข้าแบบ Replace หรือ Merge และลบข้อมูลทั้งหมดได้ใน ตั้งค่า &gt; ข้อมูลและสำรอง
                   </li>
                 </ul>
               </div>

@@ -1,3 +1,8 @@
+import {
+  extractStructuredObjections,
+  extractStuckQuestions,
+  mapSubScoresToMeetingSkills,
+} from '@/lib/agents/recorder';
 import { formatNumber } from '@/lib/formatters';
 import { sendKieChat } from '@/lib/kieClient';
 import type {
@@ -6,6 +11,9 @@ import type {
   IndustryPreset,
   KieSettings,
   LeadTemp,
+  MeetingObjection,
+  MeetingSkills,
+  StuckQuestion,
 } from '@/lib/types';
 import type { MeetingType, MomAnalysisResult, MomPayload } from './recordTypes';
 
@@ -107,16 +115,19 @@ export function analyzeSmartTemplateMom(
     isSampleDemo && cleanText === preset.record.demoTranscript;
   const lower = cleanText.toLowerCase();
 
-  const companyMatch = cleanText.match(
-    /(บริษัท\s+[^\n,.:()]{3,45}|คลินิก[^\n,.:()]{3,35}|โรงงาน[^\n,.:()]{3,35}|ร้าน[^\n,.:()]{3,35}|โครงการ[^\n,.:()]{3,35})/
+  const rawCompanyMatch = cleanText.match(
+    /(บริษัท\s+[^\n,.:()]{3,45}?(?:\s*จำกัด(?:\s*\(มหาชน\))?)?|คลินิก[^\n,.:()]{3,35}|โรงงาน[^\n,.:()]{3,35}|ร้าน[^\n,.:()]{3,35}|โครงการ[^\n,.:()]{3,35})/
   );
+  const extractedCompany = rawCompanyMatch?.[1]
+    ?.replace(/\s+(?:กังวล|ต้องการ|สอบถาม|สนใจ|ติดปัญหา|มีปัญหา|นัด|ส่ง).*$/, '')
+    .trim();
   const contactMatch = cleanText.match(
     /(คุณ[ก-๙a-zA-Z]{2,20}|พญ\.[ก-๙]{2,20}|นพ\.[ก-๙]{2,20}|ทพญ\.[ก-๙]{2,20}|ภญ\.[ก-๙]{2,20})/
   );
 
   const company = isPresetDemoText
     ? preset.record.demoCompany
-    : companyMatch?.[1]?.trim() ||
+    : extractedCompany ||
       (isSampleDemo ? preset.record.demoCompany : 'ลูกค้าใหม่จากบันทึกสนทนา');
 
   const contactName = isPresetDemoText
@@ -410,5 +421,23 @@ export async function generateHonestMom(
     fallbackNotice:
       chatRes.error ||
       'เชื่อมต่อ Kie.ai ไม่สำเร็จในรอบนี้ ระบบจึงสรุปด้วย Smart Template ตามข้อความจริงของคุณ',
+  };
+}
+
+export function extractA4SignalsFromMom(
+  result: MomAnalysisResult,
+  preset: IndustryPreset
+): {
+  objections: MeetingObjection[];
+  stuckQuestions: StuckQuestion[];
+  skills: MeetingSkills;
+} {
+  return {
+    objections: extractStructuredObjections(
+      result.mom.objections,
+      result.transcript
+    ),
+    stuckQuestions: extractStuckQuestions(result.transcript, preset),
+    skills: mapSubScoresToMeetingSkills(result.mom.subScores),
   };
 }

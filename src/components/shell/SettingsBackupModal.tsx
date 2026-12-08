@@ -3,12 +3,15 @@
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   Database,
   Download,
   Eye,
   EyeOff,
+  HardDrive,
   KeyRound,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   Upload,
@@ -22,8 +25,13 @@ import {
   formatThaiDate,
 } from '@/lib/formatters';
 import { testKieConnection } from '@/lib/kieClient';
+import { STORAGE_QUOTA_LIMIT_BYTES } from '@/lib/storage';
 import { useSalesOS } from '@/lib/store';
-import type { BackupSummary, WorkspaceBackupV1 } from '@/lib/types';
+import type {
+  BackupImportMode,
+  BackupSummary,
+  WorkspaceBackupV1,
+} from '@/lib/types';
 import { useDialogFocus } from './useDialogFocus';
 
 type SettingsTab = 'ai' | 'backup';
@@ -51,8 +59,14 @@ export function SettingsBackupModal({
     exportBackup,
     validateBackup,
     importBackup,
+    resetAllWorkspaceData,
+    setOpenDrawer,
     deals,
+    meetingRecords,
+    knowledge,
     roleplayHistory,
+    storageBytesUsed,
+    storageQuotaWarning,
   } = useSalesOS();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('ai');
@@ -65,18 +79,29 @@ export function SettingsBackupModal({
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [preBackupDone, setPreBackupDone] = useState(false);
+  const [importMode, setImportMode] = useState<BackupImportMode>('replace');
   const [pendingImport, setPendingImport] =
     useState<PendingImportState | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const modalRef = useDialogFocus(isOpen, onClose, Boolean(pendingImport));
+  const modalRef = useDialogFocus(
+    isOpen,
+    onClose,
+    Boolean(pendingImport || confirmResetOpen)
+  );
   const confirmRef = useDialogFocus(
     Boolean(isOpen && pendingImport),
     () => {
       setPendingImport(null);
       setPreBackupDone(false);
     }
+  );
+  const resetConfirmRef = useDialogFocus(
+    Boolean(isOpen && confirmResetOpen),
+    () => setConfirmResetOpen(false)
   );
 
   if (!isOpen) return null;
@@ -131,8 +156,9 @@ export function SettingsBackupModal({
       'application/json;charset=utf-8'
     );
     setImportError(null);
+    setResetNotice(null);
     setExportNotice(
-      `ส่งออกไฟล์ ${filename} เรียบร้อยแล้ว (${formatNumber(deals.length)} ดีล · ${formatNumber(roleplayHistory.length)} เซสชัน)`
+      `ส่งออกไฟล์ ${filename} เรียบร้อยแล้ว (${formatNumber(deals.length)} ดีล · ${formatNumber(meetingRecords.length)} บันทึกประชุม · ${formatNumber(roleplayHistory.length)} เซสชัน)`
     );
   };
 
@@ -173,6 +199,7 @@ export function SettingsBackupModal({
         return;
       }
 
+      setImportMode('replace');
       setPendingImport({
         filename: file.name,
         backup: validation.backup,
@@ -185,14 +212,41 @@ export function SettingsBackupModal({
 
   const handleConfirmImport = () => {
     if (!pendingImport) return;
-    importBackup(pendingImport.backup);
+    importBackup(pendingImport.backup, importMode);
     const { summary, filename } = pendingImport;
+    const modeLabel =
+      importMode === 'merge' ? 'ผสานข้อมูล (Merge)' : 'แทนที่ข้อมูล (Replace)';
     setPendingImport(null);
     setPreBackupDone(false);
+    setResetNotice(null);
     setImportSuccess(
-      `นำเข้าข้อมูลจาก ${filename} สำเร็จแล้ว (${formatNumber(summary.dealCount)} ดีล · ${formatNumber(summary.sessionCount)} เซสชัน)`
+      `นำเข้าข้อมูลแบบ${modeLabel}จาก ${filename} สำเร็จแล้ว (${formatNumber(summary.dealCount)} ดีล · ${formatNumber(summary.meetingRecordCount ?? 0)} บันทึกประชุม · ${formatNumber(summary.sessionCount)} เซสชัน)`
     );
   };
+
+  const handleConfirmResetAll = () => {
+    resetAllWorkspaceData();
+    setConfirmResetOpen(false);
+    setExportNotice(null);
+    setImportSuccess(null);
+    setImportError(null);
+    setResetNotice(
+      'ล้างข้อมูลพื้นที่ทำงานทั้งหมดและรีเซ็ตเป็นค่าเริ่มต้นเรียบร้อยแล้ว (API Key ยังคงแยกส่วนต่างหาก)'
+    );
+  };
+
+  const storagePct = Math.min(
+    100,
+    Math.round((storageBytesUsed / STORAGE_QUOTA_LIMIT_BYTES) * 100)
+  );
+  const storageKb = Math.round(storageBytesUsed / 1024);
+  const storageLimitKb = Math.round(STORAGE_QUOTA_LIMIT_BYTES / 1024);
+  const storageBarClass =
+    storagePct >= 90
+      ? 'bg-rose-500'
+      : storagePct >= 70
+      ? 'bg-amber-500'
+      : 'bg-blue-600';
 
   return (
     <>
@@ -468,6 +522,57 @@ export function SettingsBackupModal({
               </div>
             ) : (
               <div className="space-y-4">
+                {/* Quick Link to Onboarding & KB Wizard */}
+                <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-900">
+                      ตั้งค่าธุรกิจ ทีมขาย และคลังความรู้ (Knowledge Base)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                      เอกสารสินค้า {formatNumber(knowledge.productFiles.length)} ไฟล์ · Case Study {formatNumber(knowledge.caseStudies.length)} รายการ
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenDrawer('onboarding')}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    เปิด Wizard
+                  </button>
+                </section>
+
+                {/* localStorage Usage Bar */}
+                <section className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-4">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                      <HardDrive
+                        className="h-3.5 w-3.5 text-slate-500"
+                        strokeWidth={1.75}
+                      />
+                      พื้นที่จัดเก็บในเบราว์เซอร์ (localStorage)
+                    </span>
+                    <span className="font-mono text-[11px] font-medium text-slate-600 tabular-nums">
+                      {formatNumber(storageKb)} / {formatNumber(storageLimitKb)} KB ({storagePct}%)
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${storageBarClass}`}
+                      style={{ width: `${Math.max(2, storagePct)}%` }}
+                    />
+                  </div>
+                  {storageQuotaWarning ? (
+                    <p className="mt-2 text-[11px] font-medium text-amber-800">
+                      {storageQuotaWarning}
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-[11px] text-slate-500">
+                      เก็บเฉพาะข้อความในเครื่อง (เอกสารสเปกไม่เกิน 200 KB/ไฟล์ และ Transcript ไม่เกิน 100 KB)
+                    </p>
+                  )}
+                </section>
+
                 {/* Export Card */}
                 <section className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-4">
                   <div className="flex items-start justify-between gap-2">
@@ -478,15 +583,26 @@ export function SettingsBackupModal({
                         </h3>
                         <HelpTip
                           title="ส่งออกข้อมูลสำรอง .json"
-                          what="บันทึก Business Persona, ดีล CRM, แพ็กเกจ, เช็กลิสต์ และประวัติ Role-Play เป็นไฟล์ .json"
+                          what="บันทึก Business Persona, ดีล CRM, บันทึกประชุม A4, ร่าง CRM, ผลลัพธ์ดีล, คลัง KB และประวัติ Role-Play เป็นไฟล์ .json"
                           when="ควรกดสำรองก่อนล้างเบราว์เซอร์หรือก่อนย้ายไปเปิดบนอุปกรณ์อื่น"
                           result="ดาวน์โหลดไฟล์ crystal-sales-os-backup-YYYYMMDD.json โดยตัด API Key ออกเสมอ"
                         />
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-slate-500 tabular-nums">
-                        ปัจจุบันมี {formatNumber(deals.length)} ดีล และประวัติ Role-Play {formatNumber(roleplayHistory.length)} เซสชัน (ไม่รวม API Key ในไฟล์สำรอง)
+                        ปัจจุบันมี {formatNumber(deals.length)} ดีล · {formatNumber(meetingRecords.length)} บันทึกประชุม · {formatNumber(knowledge.caseStudies.length)} Case Study · {formatNumber(roleplayHistory.length)} Role-Play
                       </p>
                     </div>
+                  </div>
+
+                  {/* PDPA Export Warning */}
+                  <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-200/90 bg-amber-50/80 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                    <AlertTriangle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600"
+                      strokeWidth={1.75}
+                    />
+                    <span>
+                      คำเตือน PDPA: ไฟล์มีข้อมูลอ่อนไหวของลูกค้า บันทึกการประชุม และคะแนนประเมินทีมขาย กรุณาเก็บรักษาไฟล์อย่างปลอดภัย (ระบบตัด API Key ออกอัตโนมัติ)
+                    </span>
                   </div>
 
                   <button
@@ -514,13 +630,13 @@ export function SettingsBackupModal({
                     </h3>
                     <HelpTip
                       title="นำเข้าข้อมูลจากไฟล์สำรอง"
-                      what="ตรวจสอบโครงสร้างไฟล์ .json (สูงสุด 5 MB) และแสดงสรุปให้ยืนยันก่อนแทนที่ข้อมูลปัจจุบัน"
+                      what="ตรวจสอบโครงสร้างไฟล์ .json (สูงสุด 5 MB) และเลือกได้ว่าจะแทนที่ทั้งหมด (Replace) หรือผสานเพิ่ม (Merge)"
                       when="ใช้เมื่อต้องการกู้คืนข้อมูลหรือโอนข้อมูลจากเครื่องอื่น"
-                      result="หากไฟล์ถูกต้องจะเปิดหน้าต่างยืนยัน โดยจะไม่เขียนทับ API Key เดิมของคุณ"
+                      result="หากไฟล์ถูกต้องจะเปิดหน้าต่างยืนยันพร้อมนับจำนวนรายการ โดยไม่เขียนทับ API Key เดิมของคุณ"
                     />
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                    รองรับไฟล์ .json จาก Crystal Sales OS (ขนาดไม่เกิน 5 MB) ระบบจะตรวจสอบความถูกต้องและให้ยืนยันก่อนบันทึก
+                    รองรับไฟล์ .json จาก Crystal Sales OS (ขนาดไม่เกิน 5 MB) เลือกโหมด Replace หรือ Merge ได้ก่อนยืนยัน
                   </p>
 
                   <input
@@ -562,6 +678,33 @@ export function SettingsBackupModal({
                       />
                       <span>{importSuccess}</span>
                     </div>
+                  ) : null}
+                </section>
+
+                {/* PDPA Reset All Workspace Data Card */}
+                <section className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-semibold text-rose-900">
+                        ลบข้อมูลทั้งหมด (PDPA Reset)
+                      </h3>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-rose-700/90">
+                        ล้างข้อมูลดีล บันทึกประชุม คลัง KB และการตั้งค่าธุรกิจออกจากเบราว์เซอร์นี้ทั้งหมด
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetOpen(true)}
+                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      ลบข้อมูลทั้งหมด
+                    </button>
+                  </div>
+                  {resetNotice ? (
+                    <p className="mt-2.5 text-xs font-medium text-emerald-700">
+                      {resetNotice}
+                    </p>
                   ) : null}
                 </section>
               </div>
@@ -639,15 +782,72 @@ export function SettingsBackupModal({
             </div>
 
             <div className="space-y-3.5 px-5 py-4">
+              {/* Replace vs Merge Selector */}
+              <div>
+                <p className="mb-1.5 text-xs font-semibold text-slate-800">
+                  รูปแบบการนำเข้าข้อมูล
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('replace')}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                      importMode === 'replace'
+                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="font-semibold">แทนที่ทั้งหมด (Replace)</p>
+                    <p className="mt-0.5 text-[11px] opacity-80">
+                      เขียนทับข้อมูลพื้นที่ทำงานเดิม
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('merge')}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                      importMode === 'merge'
+                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="font-semibold">ผสานข้อมูลเพิ่ม (Merge)</p>
+                    <p className="mt-0.5 text-[11px] opacity-80">
+                      รวมดีล/บันทึกใหม่เข้ากับข้อมูลเดิม
+                    </p>
+                  </button>
+                </div>
+              </div>
+
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
-                คำเตือน: การนำเข้าข้อมูลจากไฟล์นี้<strong>จะแทนที่ข้อมูลปัจจุบัน</strong>ในพื้นที่ทำงานทั้งหมด (API Key ของคุณจะไม่ถูกเขียนทับ)
+                {importMode === 'replace' ? (
+                  <>
+                    คำเตือน: โหมดแทนที่<strong>จะแทนที่ข้อมูลปัจจุบันทั้งหมด</strong> (API Key จะไม่ถูกเขียนทับ และระบบเก็บ snapshot ชั่วคราวก่อนทับ)
+                  </>
+                ) : (
+                  <>
+                    โหมดผสาน: ระบบจะรวมดีล บันทึกประชุม และคลัง KB จากไฟล์เข้ากับข้อมูลปัจจุบัน (รายการที่ ID ซ้ำจะอัปเดตตามไฟล์ที่นำเข้า)
+                  </>
+                )}
               </div>
 
               <dl className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs">
                 <div>
-                  <dt className="text-slate-500">จำนวนดีล</dt>
+                  <dt className="text-slate-500">จำนวนดีล (Deals)</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
                     {formatNumber(pendingImport.summary.dealCount)} รายการ
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">บันทึกประชุม (A4 Hub)</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                    {formatNumber(pendingImport.summary.meetingRecordCount ?? 0)} รายการ
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">KB Case Studies</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+                    {formatNumber(pendingImport.summary.caseStudyCount ?? 0)} เคส · {formatNumber(pendingImport.summary.productFileCount ?? 0)} ไฟล์
                   </dd>
                 </div>
                 <div>
@@ -718,7 +918,73 @@ export function SettingsBackupModal({
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
               >
                 <Check className="h-3.5 w-3.5" strokeWidth={2} />
-                ยืนยันนำเข้าข้อมูล
+                {importMode === 'merge' ? 'ยืนยันผสานข้อมูล' : 'ยืนยันแทนที่ข้อมูล'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Confirm PDPA Reset Dialog */}
+      {confirmResetOpen ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ยืนยันการลบข้อมูลทั้งหมด"
+        >
+          <div
+            ref={resetConfirmRef}
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl focus:outline-none"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-600" strokeWidth={1.75} />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  ยืนยันลบข้อมูลทั้งหมด (PDPA Reset)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(false)}
+                aria-label="ปิดหน้าต่างยืนยันการลบ"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <div className="space-y-3 px-5 py-4 text-xs leading-relaxed text-slate-600">
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-900">
+                การดำเนินการนี้จะลบดีล บันทึกการประชุม (A4) ร่าง CRM ผลลัพธ์ Win/Loss คลังความรู้ (KB) และประวัติ Role-Play ที่บันทึกไว้ในเบราว์เซอร์นี้ออกทั้งหมด และไม่สามารถกู้คืนได้หากยังไม่ได้ส่งออกไฟล์ .json
+              </p>
+              <button
+                type="button"
+                onClick={handleExportWorkspace}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                ส่งออกไฟล์สำรอง .json ก่อนลบ
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(false)}
+                className="inline-flex h-9 items-center rounded-xl border border-slate-200 px-3.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmResetAll}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-rose-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                ยืนยันลบข้อมูลทั้งหมด
               </button>
             </div>
           </div>

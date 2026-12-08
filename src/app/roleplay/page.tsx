@@ -1,10 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
+  ArrowUpRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Film,
@@ -14,15 +18,23 @@ import {
   RotateCcw,
   Save,
   Send,
+  ShieldCheck,
   Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { AgentBadge, AgentHeader } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { ObjectionCheatSheet } from '@/components/roleplay/ObjectionCheatSheet';
 import { RoleplaySummaryStrip } from '@/components/roleplay/RoleplaySummaryStrip';
-import { formatDuration } from '@/lib/formatters';
+import {
+  anonymizeTextForPdpa,
+  buildRoleplayScenariosFromHub,
+  scenarioToRematchContext,
+  type RoleplayHubScenario,
+} from '@/lib/agents/roleplay';
+import { formatDuration, formatNumber } from '@/lib/formatters';
 import { sendKieChat } from '@/lib/kieClient';
 import { BUYER_PERSONAS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
@@ -102,7 +114,7 @@ function AiSourceBadge({ source }: { source: AiMode }) {
 function extractKeywords(text: string): string[] {
   return text
     .toLowerCase()
-    .split(/[\s,/()•·–-]+/)
+    .split(/[\s,/()·–-]+/)
     .map((w) => w.trim())
     .filter((w) => w.length >= 2)
     .slice(0, 6);
@@ -338,6 +350,9 @@ export default function RolePlayStudioPage() {
   const {
     rematchContext,
     setRematchContext,
+    deals,
+    meetingRecords,
+    coachingPlans,
     persona,
     activePreset,
     aiMode,
@@ -351,6 +366,11 @@ export default function RolePlayStudioPage() {
   const [buyerId, setBuyerId] = useState<BuyerSeniorityId>(
     rematchContext?.buyerLevel ?? 'c_level'
   );
+  const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(
+    null
+  );
+  const [showAllScenarios, setShowAllScenarios] = useState(false);
+
   const [ttsEnabled, setTtsEnabled] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [input, setInput] = useState('');
@@ -372,6 +392,45 @@ export default function RolePlayStudioPage() {
   const [leaderVideoName, setLeaderVideoName] = useState<string | null>(null);
   const [demoLeaderLoaded, setDemoLeaderLoaded] = useState(false);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // A10: Real A4 + A7 PDPA-anonymized scenario drills
+  const hubScenarios = useMemo(
+    () =>
+      buildRoleplayScenariosFromHub({
+        meetingRecords,
+        coachingPlans,
+        deals,
+        activePreset,
+      }),
+    [meetingRecords, coachingPlans, deals, activePreset]
+  );
+
+  const visibleScenarios = useMemo(
+    () => (showAllScenarios ? hubScenarios : hubScenarios.slice(0, 3)),
+    [hubScenarios, showAllScenarios]
+  );
+
+  // Ensure any incoming rematchContext (even from external routes) is 100% PDPA anonymized
+  const safeRematch = useMemo(() => {
+    if (!rematchContext) return null;
+    const isAlreadyAnonymized = rematchContext.company.includes('ปกปิด');
+    return {
+      ...rematchContext,
+      company: isAlreadyAnonymized
+        ? rematchContext.company
+        : `${anonymizeTextForPdpa(rematchContext.company, deals, meetingRecords)} [ปกปิดชื่อตาม PDPA]`,
+      objectionToPractice: anonymizeTextForPdpa(
+        rematchContext.objectionToPractice,
+        deals,
+        meetingRecords
+      ),
+      scenario: anonymizeTextForPdpa(
+        rematchContext.scenario,
+        deals,
+        meetingRecords
+      ),
+    };
+  }, [rematchContext, deals, meetingRecords]);
 
   const industryHistory = useMemo(
     () => roleplayHistory.filter((r) => r.industryId === activePreset.id),
@@ -395,17 +454,27 @@ export default function RolePlayStudioPage() {
 
   const initialOpening = useMemo(() => {
     if (mode === 'leader_benchmark') {
-      const brand = persona.companyName.trim() || activePreset.persona.companyName;
+      const brand =
+        persona.companyName.trim() || activePreset.persona.companyName;
       return `พร้อมฟังการพรีเซนต์ของ ${brand} (${activePreset.label}) แล้วครับ เริ่มนำเสนอตามโครงสร้างต้นแบบหัวหน้าได้เลย จากนั้นผมจะยิงคำถาม Q&A แบบลูกค้าจริงต่อครับ`;
     }
-    if (rematchContext) {
-      return `สวัสดีครับ จากเรื่องของ ${rematchContext.company} ผมยังติดกังวลเรื่อง "${rematchContext.objectionToPractice}" อยู่เลย คุณช่วยอธิบายให้มั่นใจหน่อยครับ`;
+    if (safeRematch) {
+      return `สวัสดีครับ จากบริบทของ ${safeRematch.company} ทางทีมเรายังติดกังวลเรื่อง "${safeRematch.objectionToPractice}" อยู่เลย คุณช่วยอธิบายให้มั่นใจหน่อยครับ`;
     }
     if (mode === 'cold15') {
       return `ฮัลโหลครับ เรื่องที่โทรมาติดต่อ (${activePreset.label}) มีประเด็นอะไรด่วนไหมครับ ผมมีเวลาแค่ 15 วินาทีก่อนเข้าประชุม`;
     }
-    return activePreset.roleplay.buyerOpenings[buyerId] || activeBuyer.openingLine;
-  }, [rematchContext, mode, activeBuyer, persona.companyName, activePreset, buyerId]);
+    return (
+      activePreset.roleplay.buyerOpenings[buyerId] || activeBuyer.openingLine
+    );
+  }, [
+    safeRematch,
+    mode,
+    activeBuyer,
+    persona.companyName,
+    activePreset,
+    buyerId,
+  ]);
 
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
@@ -486,6 +555,17 @@ export default function RolePlayStudioPage() {
     }
   }, [messages]);
 
+  const handleLaunchHubScenario = (scenario: RoleplayHubScenario) => {
+    setSelectedScenarioId(scenario.id);
+    setMode(scenario.recommendedMode);
+    setBuyerId(scenario.buyerLevel);
+    setRematchContext(scenarioToRematchContext(scenario));
+    setCoaching([
+      `โจทย์โฟกัส (${scenario.targetSkillLabel}): รับมือประเด็น "${scenario.objectionCategoryLabel}"`,
+      `คำแนะนำโค้ช: ${scenario.rebuttalCoachHint}`,
+    ]);
+  };
+
   const repTurns = useMemo(
     () => messages.filter((m) => m.role === 'rep').map((m) => m.text),
     [messages]
@@ -501,7 +581,11 @@ export default function RolePlayStudioPage() {
       mode === 'leader_benchmark' && turnCount > 0
         ? Math.round(
             similarity * 0.5 +
-              ((axis.opening + axis.discovery + axis.objection + axis.closing) / 4) *
+              ((axis.opening +
+                axis.discovery +
+                axis.objection +
+                axis.closing) /
+                4) *
                 0.5
           )
         : Math.round(
@@ -534,13 +618,12 @@ export default function RolePlayStudioPage() {
   }, []);
 
   const persistCurrentSession = useCallback(
-    (
-      scoreToSave: number,
-      handledCount: number,
-      reasonLabel: string
-    ) => {
+    (scoreToSave: number, handledCount: number, reasonLabel: string) => {
       const durationSec = sessionStartMsRef.current
-        ? Math.max(10, Math.round((Date.now() - sessionStartMsRef.current) / 1000))
+        ? Math.max(
+            10,
+            Math.round((Date.now() - sessionStartMsRef.current) / 1000)
+          )
         : Math.max(30, repTurns.length * 35);
 
       addRoleplayRecord({
@@ -636,7 +719,10 @@ export default function RolePlayStudioPage() {
     if (mode === 'cold15') setColdTimerActive(false);
 
     const nextRepTexts = [...repTurns, content];
-    const nextSimilarity = scoreLeaderSimilarity(nextRepTexts, leaderCheckpoints);
+    const nextSimilarity = scoreLeaderSimilarity(
+      nextRepTexts,
+      leaderCheckpoints
+    );
     const firstMissed = leaderCheckpoints.find(
       (cp) => !nextSimilarity.hitIds.includes(cp.id)
     );
@@ -674,8 +760,8 @@ export default function RolePlayStudioPage() {
         persona.companyName
           ? `บริบทธุรกิจผู้ขาย: ${persona.companyName} (${persona.productService})`
           : '',
-        rematchContext
-          ? `โจทย์ข้อโต้แย้งหลัก: ${rematchContext.objectionToPractice}`
+        safeRematch
+          ? `โจทย์ข้อโต้แย้งหลัก (ปกปิดชื่อตาม PDPA): ${safeRematch.objectionToPractice}`
           : '',
         'ตอบสั้นกระชับเป็นธรรมชาติภาษาไทย 2–3 ประโยค เหมือนลูกค้าคุยโทรศัพท์จริง และห้ามพูดซ้ำประโยคเดิม',
       ]
@@ -695,7 +781,6 @@ export default function RolePlayStudioPage() {
         buyerReply = liveRes.content;
         turnAiSource = 'kie-ai';
       } else {
-        // Honest fallback: explicitly mark output as Smart Template
         turnAiSource = 'smart-template';
         setFallbackNotice(
           liveRes.error ||
@@ -712,7 +797,7 @@ export default function RolePlayStudioPage() {
         mode,
         turnIndex: currentTurnIndex,
         preset: activePreset,
-        objectionHint: rematchContext?.objectionToPractice,
+        objectionHint: safeRematch?.objectionToPractice,
         missedCheckpointLabel: firstMissed?.label,
       });
       turnAiSource = 'smart-template';
@@ -731,7 +816,6 @@ export default function RolePlayStudioPage() {
     speakThai(buyerReply);
     setSending(false);
 
-    // Auto-persist when user completes a closing turn
     const reachedClosing =
       (mode === 'leader_benchmark' && currentTurnIndex >= 3) ||
       (mode !== 'leader_benchmark' && currentTurnIndex >= 4);
@@ -760,20 +844,24 @@ export default function RolePlayStudioPage() {
 
   const handleCopyShareSummary = async () => {
     const durationSec = sessionStartMsRef.current
-      ? Math.max(10, Math.round((Date.now() - sessionStartMsRef.current) / 1000))
+      ? Math.max(
+          10,
+          Math.round((Date.now() - sessionStartMsRef.current) / 1000)
+        )
       : Math.max(0, repTurns.length * 35);
     const sourceLabel =
       lastAiSource === 'kie-ai' ? 'AI (Kie.ai)' : 'Smart Template';
     const lines = [
       `สรุปผลซ้อม Role-Play (${activePreset.label})`,
       `โหมด: ${MODE_LABELS[mode]} | บทบาทลูกค้า: ${activeBuyer.label}`,
+      safeRematch ? `โจทย์จำลอง: ${safeRematch.company}` : '',
       `คะแนนรวม: ${overallScore}/100 (${isPass ? 'PASS ผ่านเกณฑ์' : 'NEEDS DRILL ซ้อมเพิ่ม'})`,
       `รายละเอียด 4 แกน: Opening ${scores.opening} / Discovery ${scores.discovery} / Objection ${scores.objection} / Closing ${scores.closing}`,
       `จำนวนรอบที่ตอบ: ${repTurns.length} รอบ | รับมือข้อโต้แย้ง: ${objectionsHandled} ครั้ง | เวลา: ${formatDuration(durationSec)}`,
       `คำแนะนำโค้ช 1: ${coaching[0]}`,
       `คำแนะนำโค้ช 2: ${coaching[1]}`,
       `แหล่งโต้ตอบ: ${sourceLabel}`,
-    ];
+    ].filter(Boolean);
     await copyTextSafe(lines.join('\n'));
     setCopiedSummary(true);
     window.setTimeout(() => setCopiedSummary(false), 1800);
@@ -809,20 +897,144 @@ export default function RolePlayStudioPage() {
         hasActiveTurns={repTurns.length > 0}
       />
 
-      {/* Rematch Handoff Banner */}
-      {rematchContext ? (
+      {/* Agent A10 Scenario Picker Strip: Real A4 Objections + A7 Weak Skills (100% PDPA Anonymized) */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-6">
+        <AgentHeader
+          agent="A10"
+          title="โจทย์จากบันทึกประชุมจริง A4 + จุดอ่อน A7 (PDPA Anonymized)"
+          subtitle="สกัดข้อโต้แย้งและคำถามที่ทีมขายติดจริงจาก A4 Hub ผสานจุดอ่อนทักษะรายบุคคลใน A7 โดยตัดชื่อบริษัทและชื่อผู้ติดต่อออกทั้งหมดตามหลัก PDPA"
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.9} />
+                ปกปิดชื่อตาม PDPA
+              </span>
+              <HelpTip
+                title="โจทย์ซ้อมจำลองจาก A4 + A7 แบบปกปิดชื่อ"
+                what="แปลงข้อโต้แย้งจริงในห้องประชุม (A4) และทักษะที่ได้คะแนนต่ำสุดในแผนโค้ช (A7) ให้เป็นเคสซ้อมขายใน 1 คลิก"
+                when="เลือกการ์ดโจทย์ด้านล่างเพื่อเริ่มซ้อมรับมือข้อโต้แย้งที่เพิ่งเกิดขึ้นจริงในทีมโดยไม่เปิดเผยชื่อลูกค้า"
+                result="ระบบตั้งค่าบทบาทผู้ซื้อ โหมดการซ้อม และคำแนะนำโค้ชให้ตรงกับเคสนั้นทันที"
+              />
+            </div>
+          }
+        />
+
+        {hubScenarios.length === 0 ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+            <span>
+              ยังไม่มีบันทึกประชุมใน A4 Hub — คุณสามารถเริ่มซ้อมด้วยโจทย์มาตรฐานด้านล่าง หรือไปเพิ่มบันทึกประชุมจริงเพื่อให้ A10 สร้างโจทย์อัตโนมัติ
+            </span>
+            <Link
+              href="/record"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700"
+            >
+              ไปหน้า A4 Record Hub
+              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-3">
+              {visibleScenarios.map((sc) => {
+                const isSelected =
+                  selectedScenarioId === sc.id &&
+                  safeRematch?.objectionToPractice === sc.objectionToPractice;
+                return (
+                  <div
+                    key={sc.id}
+                    className={`flex min-w-0 flex-col justify-between rounded-xl border p-3.5 transition-colors ${
+                      isSelected
+                        ? 'border-blue-500 bg-blue-50/40'
+                        : 'border-slate-200/90 bg-slate-50/40 hover:border-blue-200 hover:bg-white'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          {sc.targetSkillLabel}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                          {sc.recordId} · {sc.recordedAtBangkok}
+                        </span>
+                      </div>
+
+                      <p className="text-xs font-semibold leading-snug text-slate-900">
+                        เคสจำลอง #{sc.caseNumber} ({sc.segmentTag})
+                      </p>
+
+                      <p className="line-clamp-2 rounded-lg border border-slate-200/80 bg-white p-2 text-[11px] leading-relaxed text-slate-700">
+                        &ldquo;{sc.objectionToPractice}&rdquo;
+                      </p>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-2 pt-1">
+                      <span className="truncate text-[10px] font-medium text-slate-500">
+                        {sc.objectionCategoryLabel} · {sc.stageLabel}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchHubScenario(sc)}
+                        className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors ${
+                          isSelected
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-blue-600 text-white hover:bg-blue-700'
+                        }`}
+                      >
+                        <Play className="h-3 w-3" strokeWidth={2} />
+                        {isSelected ? 'กำลังซ้อมเคสนี้' : 'เริ่มซ้อม'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {hubScenarios.length > 3 ? (
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowAllScenarios((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-700"
+                >
+                  {showAllScenarios ? (
+                    <>
+                      ย่อรายการโจทย์
+                      <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </>
+                  ) : (
+                    <>
+                      ดูโจทย์จาก A4 ทั้งหมด ({formatNumber(hubScenarios.length)}{' '}
+                      เคส)
+                      <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </section>
+
+      {/* Rematch Handoff Banner (Strictly PDPA-Anonymized) */}
+      {safeRematch ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-5 py-3.5">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-blue-700">
-              โหมดซ้อมแก้มือ: {rematchContext.company}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <AgentBadge agent="A10" variant="inline" />
+              <p className="text-xs font-semibold text-blue-700">
+                โหมดซ้อมเจาะจงจุดอ่อน: {safeRematch.company}
+              </p>
+            </div>
             <p className="mt-0.5 truncate text-xs text-slate-600">
-              ข้อโต้แย้งเป้าหมาย: {rematchContext.objectionToPractice}
+              ข้อโต้แย้งเป้าหมาย: {safeRematch.objectionToPractice}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setRematchContext(null)}
+            onClick={() => {
+              setSelectedScenarioId(null);
+              setRematchContext(null);
+            }}
             className="inline-flex h-7 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -906,6 +1118,9 @@ export default function RolePlayStudioPage() {
                 <ObjectionCheatSheet
                   persona={persona}
                   activePreset={activePreset}
+                  meetingRecords={meetingRecords}
+                  coachingPlans={coachingPlans}
+                  deals={deals}
                   onCopyText={copyTextSafe}
                   onInsertReply={(text) => setInput(text)}
                 />
@@ -1036,8 +1251,8 @@ export default function RolePlayStudioPage() {
                       4 จุดสำคัญที่ต้องพูดให้ครบ
                     </span>
                     <span className="font-semibold text-blue-700 tabular-nums">
-                      ครอบคลุม {leaderMatch.hitIds.length}/{leaderCheckpoints.length}{' '}
-                      จุด
+                      ครอบคลุม {leaderMatch.hitIds.length}/
+                      {leaderCheckpoints.length} จุด
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1108,7 +1323,9 @@ export default function RolePlayStudioPage() {
                         msg.role === 'rep' ? 'text-blue-100' : 'text-slate-500'
                       }`}
                     >
-                      {msg.role === 'rep' ? 'คุณ (Sales Rep)' : activeBuyer.label}
+                      {msg.role === 'rep'
+                        ? 'คุณ (Sales Rep)'
+                        : `${activeBuyer.label} [จำลอง]`}
                     </span>
                     {msg.role === 'buyer' && msg.aiSource ? (
                       <span
@@ -1234,7 +1451,7 @@ export default function RolePlayStudioPage() {
                     isPass ? 'bg-emerald-500' : 'bg-amber-500'
                   }`}
                 />
-                {isPass ? 'PASS ≥80' : 'NEEDS DRILL'}
+                {isPass ? 'PASS >= 80' : 'NEEDS DRILL'}
               </span>
             </div>
 

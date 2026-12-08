@@ -9,6 +9,8 @@ import {
   validateBackup,
   stripSecrets,
   buildWorkspaceBackup,
+  prepareBackupImport,
+  mergeWorkspaceSnapshots,
   MAX_BACKUP_BYTES,
   SECRET_KEY_PATTERN,
 } from '../src/lib/backup';
@@ -18,6 +20,9 @@ import {
   migrateDeal,
   applyDealStageMove,
   sanitizeDealPatchForLossGuard,
+  normalizeHttpsUrl,
+  EMPTY_KNOWLEDGE_BASE,
+  EMPTY_PERSONA,
 } from '../src/lib/migrations';
 import {
   CSO_STORAGE_KEYS,
@@ -25,7 +30,28 @@ import {
   clearKeysWithPrefix,
   resetMemoryStorageForTests,
 } from '../src/lib/storage';
-import { SCHEMA_VERSION, type Deal } from '../src/lib/types';
+import { INITIAL_DEALS } from '../src/lib/mock-data';
+import {
+  buildInitialMeetingRecords,
+  buildInitialDealOutcomes,
+  buildInitialCoachingPlans,
+  buildCrmDraftFromRecord,
+} from '../src/lib/seedMeetings';
+import {
+  selectPendingCrmDrafts,
+  selectStuckQuestions,
+} from '../src/lib/selectors';
+import { buildPreMeetingResearch } from '../src/lib/agents/researcher';
+import { matchProductsAndCaseStudies } from '../src/lib/agents/matcher';
+import { analyzeWinLoss } from '../src/lib/agents/winloss';
+import { generateBusinessInsights } from '../src/lib/agents/business';
+import { deriveTeamCoachingProfiles } from '../src/lib/agents/coaching';
+import { buildProductTrainingQuiz } from '../src/lib/agents/quiz';
+import {
+  buildRoleplayScenariosFromHub,
+  verifyScenariosPdpaAnonymized,
+} from '../src/lib/agents/roleplay';
+import { SCHEMA_VERSION, type Deal, type KnowledgeBase } from '../src/lib/types';
 
 function makeMockStorage() {
   const map = new Map<string, string>();
@@ -386,6 +412,326 @@ test('fable-local-date-and-duration', () => {
   const reopened = sanitizeDealPatchForLossGuard(lostDeal, { stage: 'proposal', lossReason: undefined });
   assert.equal(reopened.stage, 'proposal');
   return 'Local calendar date, formatDuration(null), & sanitizeDealPatchForLossGuard PASS';
+});
+
+// 14. A2 Pre-Meeting Researcher & A3 Product/Case Matcher
+test('a2-a3-research-and-match', () => {
+  const preset = INDUSTRY_PRESETS[0];
+  const urlNorm = normalizeHttpsUrl('siamlogistics.co.th');
+  assert.equal(urlNorm.valid, true);
+  assert.equal(urlNorm.value, 'https://siamlogistics.co.th/');
+  assert.equal(normalizeHttpsUrl('javascript:alert(1)').valid, false);
+
+  const kb: KnowledgeBase = {
+    websiteUrl: 'https://crystal.co.th',
+    fanpageUrl: '',
+    productFiles: [
+      {
+        id: 'pf-erp',
+        name: 'ERP-Integration-Spec.md',
+        text: 'รองรับการ Export Excel และเชื่อมต่อ SAP B1 สำหรับทีมโลจิสติกส์ 18 คน',
+        addedAt: new Date().toISOString(),
+      },
+    ],
+    caseStudies: [
+      {
+        id: 'cs-logi',
+        customer: 'เคสขนส่งภาคตะวันออก',
+        industry: 'โลจิสติกส์',
+        problem: 'ทีมขาย 18 คนบันทึกข้อมูลใน Excel กระจัดกระจาย',
+        solution: 'ใช้ระบบบันทึกเสียง MoM และ Dashboard Real-time',
+        result: 'ลดเวลาคีย์ข้อมูลลง 65% ใน 14 วัน',
+      },
+    ],
+  };
+
+  const brief = buildPreMeetingResearch({
+    company: 'บริษัท สยามโลจิสติกส์ กรุ๊ป จำกัด',
+    url: 'siamlogistics.co.th',
+    pastedNotes: 'ทีมขาย 18 คนบันทึกข้อมูลใน Excel กระจัดกระจาย ต้องการเห็น Pipeline เร็วขึ้น',
+    deal: INITIAL_DEALS[0],
+    persona: preset.persona,
+    preset,
+    knowledge: kb,
+  });
+
+  assert.equal(brief.url, 'https://siamlogistics.co.th/');
+  const allItems = [
+    ...brief.snapshot,
+    ...brief.likelyPains,
+    ...brief.talkingPoints,
+    ...brief.questionsToAsk,
+  ];
+  assert.ok(allItems.length >= 4, 'Expected populated brief sections');
+  assert.ok(allItems.some((i) => i.source === 'pasted' && i.confidence === 'high'), 'Expected high-confidence pasted item');
+  assert.ok(allItems.some((i) => i.source === 'url'), 'Expected url-sourced item');
+  const hypotheses = allItems.filter((i) => i.source === 'hypothesis');
+  for (const h of hypotheses) {
+    assert.equal(h.needsVerification, true, 'Hypothesis items must set needsVerification=true');
+  }
+
+  const matchWithKb = matchProductsAndCaseStudies({
+    painPoints: ['ทีมขาย 18 คนบันทึกข้อมูลใน Excel กระจัดกระจาย'],
+    deal: INITIAL_DEALS[0],
+    persona: preset.persona,
+    preset,
+    knowledge: kb,
+  });
+  assert.equal(matchWithKb.kbEmpty, false);
+  assert.equal(matchWithKb.products[0].source, 'kb');
+  assert.equal(matchWithKb.caseStudies[0].source, 'kb');
+
+  const matchEmptyKb = matchProductsAndCaseStudies({
+    painPoints: ['ราคาสูง'],
+    persona: preset.persona,
+    preset,
+    knowledge: EMPTY_KNOWLEDGE_BASE,
+  });
+  assert.equal(matchEmptyKb.kbEmpty, true);
+  assert.equal(matchEmptyKb.caseStudies[0].source, 'preset');
+  return `URL normalized, pasted/url/hypothesis badges verified, KB match (${matchWithKb.products[0].name}) vs Preset fallback PASS`;
+});
+
+// 15. A4 Hub & A5 Auto-CRM Draft + Stuck Questions Selectors
+test('a4-a5-hub-and-draft', () => {
+  const now = new Date();
+  const records = buildInitialMeetingRecords(now);
+  assert.equal(records.length, 5);
+
+  const draft = buildCrmDraftFromRecord(records[0], INITIAL_DEALS[0], now.toISOString());
+  assert.equal(draft.recordId, records[0].id);
+  assert.equal(draft.dealId, records[0].dealId);
+  assert.equal(draft.status, 'draft');
+  assert.ok(draft.changes.length >= 2, 'Draft must contain field diff changes');
+
+  const appliedDraft = { ...draft, id: 'draft-applied', status: 'applied' as const };
+  const pending = selectPendingCrmDrafts([draft, appliedDraft], records[0].dealId);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].id, draft.id);
+
+  const unanswered = selectStuckQuestions(records, { unansweredOnly: true });
+  const allStuck = selectStuckQuestions(records, { unansweredOnly: false });
+  assert.ok(unanswered.length >= 3, `Expected >=3 unanswered stuck questions, got ${unanswered.length}`);
+  assert.ok(allStuck.length > unanswered.length, 'Expected both answered and unanswered stuck questions');
+  return `Draft diff (${draft.changes.length} changes), pending filter=1/2, stuckQuestions=${unanswered.length}/${allStuck.length} PASS`;
+});
+
+// 16. A6 Win/Loss & A8 Business Advisor n>=3 Honesty Guard
+test('a6-a8-honesty-guard', () => {
+  const now = new Date();
+  const records = buildInitialMeetingRecords(now);
+  const outcomes = buildInitialDealOutcomes(now);
+
+  // Small sample (n < 3) must flag insufficient
+  const smallWL = analyzeWinLoss({
+    outcomes: outcomes.slice(0, 2),
+    deals: INITIAL_DEALS,
+    meetingRecords: records.slice(0, 2),
+    filter: { now },
+  });
+  assert.equal(smallWL.insufficientData, true, 'A6 must flag insufficientData when n < 3');
+  assert.equal(smallWL.winRatePct, null, 'A6 must not fabricate winRatePct when n < 3');
+
+  const smallBiz = generateBusinessInsights({
+    meetingRecords: records.slice(0, 2),
+    deals: INITIAL_DEALS,
+    knowledge: EMPTY_KNOWLEDGE_BASE,
+    filter: { now },
+  });
+  assert.equal(smallBiz.product.insufficient, true);
+  assert.equal(smallBiz.service.insufficient, true);
+  assert.equal(smallBiz.pricing.insufficient, true);
+  assert.equal(smallBiz.promotion.insufficient, true);
+
+  // Full seed (n >= 3) must unlock A6 & all 4 A8 pillars
+  const fullWL = analyzeWinLoss({
+    outcomes,
+    deals: INITIAL_DEALS,
+    meetingRecords: records,
+    filter: { now },
+  });
+  assert.equal(fullWL.insufficientData, false);
+  assert.equal(fullWL.wonCount, 3);
+  assert.equal(fullWL.lostCount, 3);
+  assert.ok(fullWL.winRatePct !== null);
+
+  const fullBiz = generateBusinessInsights({
+    meetingRecords: records,
+    deals: INITIAL_DEALS,
+    knowledge: EMPTY_KNOWLEDGE_BASE,
+    filter: { now },
+  });
+  assert.equal(fullBiz.product.insufficient, false);
+  assert.equal(fullBiz.service.insufficient, false);
+  assert.equal(fullBiz.pricing.insufficient, false);
+  assert.equal(fullBiz.promotion.insufficient, false);
+  assert.ok(
+    fullBiz.product.cards.length >= 1 &&
+      fullBiz.service.cards.length >= 1 &&
+      fullBiz.pricing.cards.length >= 1 &&
+      fullBiz.promotion.cards.length >= 1,
+    'Expected cards across all 4 Business Advisor pillars when n >= 3'
+  );
+  return 'n<3 => insufficient=true (A6+A8); n>=3 => A6 (3W/3L) + A8 4/4 pillars populated PASS';
+});
+
+// 17. A7 Coaching 30-60-90 & A9 Product Training Quiz from A4 + KB
+test('a7-a9-coaching-quiz', () => {
+  const now = new Date();
+  const preset = INDUSTRY_PRESETS[0];
+  const records = buildInitialMeetingRecords(now);
+  const plans = buildInitialCoachingPlans(records, now.toISOString());
+
+  const profiles = deriveTeamCoachingProfiles({
+    meetingRecords: records,
+    coachingPlans: plans,
+    deals: INITIAL_DEALS,
+    activePreset: preset,
+  });
+  assert.equal(profiles.length, 4);
+  const nat = profiles.find((p) => p.rep.id === 'rep-nat');
+  assert.ok(nat && nat.a4RecordCount >= 2 && nat.plan.d30.length >= 1 && nat.basedOnRecordIds.length >= 2);
+
+  const kb: KnowledgeBase = {
+    websiteUrl: 'https://example.co.th',
+    fanpageUrl: '',
+    productFiles: [
+      {
+        id: 'pf-1',
+        name: 'PDPA-Cloud-Spec.md',
+        text: 'ข้อมูลบันทึกการประชุมจัดเก็บในโซนสิงคโปร์ตามมาตรฐาน PDPA พร้อมเข้ารหัส AES-256',
+        addedAt: now.toISOString(),
+      },
+    ],
+    caseStudies: [
+      {
+        id: 'cs-1',
+        customer: 'คลินิกตัวอย่างทองหล่อ',
+        industry: 'คลินิกความงาม',
+        problem: 'ตอบแชทช้าหลัง 19.00 น.',
+        solution: 'ใช้ระบบ AI ติดตามเคสอัตโนมัติ',
+        result: 'กู้เคสหลุดได้เพิ่ม 4 เคส/เดือน',
+      },
+    ],
+  };
+
+  const quiz = buildProductTrainingQuiz({
+    meetingRecords: records,
+    knowledge: kb,
+    persona: EMPTY_PERSONA,
+    activePreset: preset,
+  });
+  assert.ok(quiz.questions.some((q) => q.sourceType === 'a4_gap'), 'Quiz must include real A4 stuckQuestions');
+  assert.ok(quiz.questions.some((q) => q.sourceType === 'kb'), 'Quiz must include KB questions');
+  assert.ok(quiz.questions.some((q) => q.sourceType === 'preset'), 'Quiz must include preset questions');
+  return `A7 profiles=4 (nat A4=${nat.a4RecordCount}); A9 quiz=${quiz.questions.length} Qs (a4_gap+kb+preset) PASS`;
+});
+
+// 18. A10 Role-Play PDPA Anonymization
+test('a10-pdpa-anonymization', () => {
+  const now = new Date();
+  const preset = INDUSTRY_PRESETS[0];
+  const records = buildInitialMeetingRecords(now);
+  const plans = buildInitialCoachingPlans(records, now.toISOString());
+
+  const scenarios = buildRoleplayScenariosFromHub({
+    meetingRecords: records,
+    coachingPlans: plans,
+    deals: INITIAL_DEALS,
+    activePreset: preset,
+  });
+  assert.ok(scenarios.length >= 3, `Expected >=3 anonymized A10 scenarios, got ${scenarios.length}`);
+  const pdpaCheck = verifyScenariosPdpaAnonymized(scenarios, INITIAL_DEALS, records);
+  assert.equal(pdpaCheck.clean, true, `PDPA PII leak detected: ${pdpaCheck.leaks.join('; ')}`);
+  return `${scenarios.length} A10 hub scenarios generated with 0 PII leaks PASS`;
+});
+
+// 19. V2 Backup Export/Validate/Merge + Secret Stripping for A4-A8 Slices
+test('v2-backup-replace-merge', () => {
+  const now = new Date();
+  const records = buildInitialMeetingRecords(now);
+  const outcomes = buildInitialDealOutcomes(now);
+  const plans = buildInitialCoachingPlans(records, now.toISOString());
+  const draft = buildCrmDraftFromRecord(records[0], INITIAL_DEALS[0], now.toISOString());
+
+  const backup = buildWorkspaceBackup(
+    {
+      persona: { ...EMPTY_PERSONA, companyName: 'Crystal Merge Co' },
+      deals: INITIAL_DEALS.slice(0, 2),
+      packageTier: 'full',
+      coachingChecks: { 'rep-nat::0': true },
+      roleplayHistory: [],
+      onboarding: {
+        completedAt: now.toISOString(),
+        industryPreset: 'b2b-saas',
+        teamSize: 12,
+        hasExistingCrm: true,
+        crmName: 'hubspot',
+        wantsApiSync: true,
+      },
+      knowledge: {
+        websiteUrl: 'https://crystal.co.th',
+        fanpageUrl: '',
+        productFiles: [
+          { id: 'pf-merge', name: 'spec.md', text: 'สเปกสินค้า', addedAt: now.toISOString() },
+        ],
+        caseStudies: [
+          { id: 'cs-merge', customer: 'Cust M', problem: 'P', solution: 'S', result: 'R' },
+        ],
+      },
+      meetingRecords: records.slice(0, 2),
+      crmDrafts: [draft],
+      outcomes: outcomes.slice(0, 2),
+      coachingPlans: plans.slice(0, 2),
+      actionedInsightIds: ['ins-pricing-roi-credit-terms'],
+    },
+    now
+  );
+
+  // Inject secret inside nested new slice and ensure validateBackup scrubs it
+  const poisoned = {
+    ...backup,
+    data: {
+      ...backup.data,
+      onboarding: { ...backup.data.onboarding, apiKey: 'sk-LEAKED-ONBOARDING', bearerToken: 'bad' },
+    },
+  };
+  const validated = validateBackup(poisoned);
+  assert.equal(validated.ok, true);
+  if (!validated.ok) return;
+  const serialized = JSON.stringify(validated.backup);
+  assert.equal(serialized.includes('sk-LEAKED-ONBOARDING'), false, 'Secret survived in onboarding slice');
+  assert.equal(SECRET_KEY_PATTERN.test(serialized), false, 'Secret key pattern matched validated backup');
+  assert.equal(validated.summary.meetingRecordCount, 2);
+  assert.equal(validated.summary.caseStudyCount, 1);
+  assert.equal(validated.summary.productFileCount, 1);
+
+  const currentWorkspace = {
+    schemaVersion: SCHEMA_VERSION,
+    persona: { ...EMPTY_PERSONA, companyName: 'Existing Co' },
+    deals: INITIAL_DEALS.slice(2, 4),
+    packageTier: 'core' as const,
+    coachingChecks: { existing: true },
+    roleplayHistory: [],
+    onboarding: null,
+    knowledge: EMPTY_KNOWLEDGE_BASE,
+    meetingRecords: records.slice(2, 4),
+    crmDrafts: [],
+    outcomes: outcomes.slice(2, 4),
+    coachingPlans: plans.slice(2, 4),
+    actionedInsightIds: ['ins-old'],
+  };
+
+  const incoming = prepareBackupImport(validated.backup, now.toISOString());
+  const merged = mergeWorkspaceSnapshots(currentWorkspace, incoming, now.toISOString());
+  assert.equal(merged.deals.length, 4, 'Merge must combine unique deals');
+  assert.equal(merged.meetingRecords.length, 4, 'Merge must combine unique A4 records');
+  assert.equal(merged.outcomes.length, 4, 'Merge must combine unique A6 outcomes');
+  assert.equal(merged.coachingPlans.length, 4, 'Merge must combine rep coaching plans');
+  assert.equal(merged.knowledge.caseStudies.length, 1);
+  assert.equal(merged.actionedInsightIds.length, 2);
+  assert.equal(merged.onboarding?.teamSize, 12);
+  return 'V2 A4-A8 backup export, nested secret scrub, summary counts & Replace/Merge PASS';
 });
 
 let failed = 0;

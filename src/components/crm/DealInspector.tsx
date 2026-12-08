@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
+  ArrowRight,
   ArrowRightLeft,
   BookOpen,
   CalendarPlus,
@@ -15,7 +17,9 @@ import {
   StickyNote,
   X,
 } from 'lucide-react';
+import { AgentBadge, AgentHeader, StateBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
+import { buildCompleteDraftChanges } from '@/lib/agents/crmMapper';
 import { dealAgingStatus } from '@/lib/forecast';
 import {
   LOSS_REASON_LABELS,
@@ -33,6 +37,7 @@ import type {
   ActivityKind,
   BantFlags,
   BusinessPersona,
+  CrmDraft,
   Deal,
   DealStage,
   IndustryPreset,
@@ -120,6 +125,9 @@ export interface DealInspectorProps {
   persona: BusinessPersona;
   activePreset: IndustryPreset;
   isLossModalOpen: boolean;
+  crmDrafts?: CrmDraft[];
+  onApplyCrmDraft?: (draftId: string) => boolean;
+  onDismissCrmDraft?: (draftId: string) => void;
   onClose: () => void;
   onUpdateDeal: (id: string, patch: Partial<Deal>) => void;
   onRequestStageChange: (deal: Deal, targetStage: DealStage) => void;
@@ -135,6 +143,9 @@ export function DealInspector({
   persona,
   activePreset,
   isLossModalOpen,
+  crmDrafts = [],
+  onApplyCrmDraft,
+  onDismissCrmDraft,
   onClose,
   onUpdateDeal,
   onRequestStageChange,
@@ -288,6 +299,97 @@ export function DealInspector({
 
         {/* Scrollable Body */}
         <div className="min-w-0 flex-1 divide-y divide-slate-100 overflow-x-hidden overflow-y-auto px-5">
+          {/* A5 Auto-CRM Draft Diff Drawer Section */}
+          {crmDrafts.length > 0 ? (
+            <section className="space-y-3 py-4">
+              {crmDrafts.slice(0, 3).map((draft) => {
+                const diffRows = buildCompleteDraftChanges(draft, deal);
+                const isPending = draft.status === 'draft';
+                return (
+                  <div
+                    key={draft.id}
+                    className={`space-y-3 rounded-xl border p-3.5 ${
+                      isPending
+                        ? 'border-amber-200 bg-amber-50/50'
+                        : 'border-slate-200 bg-slate-50/70'
+                    }`}
+                  >
+                    <AgentHeader
+                      agent="A5"
+                      title="A5 · Auto-CRM Draft Diff"
+                      subtitle={draft.summary}
+                      stateBadge={<StateBadge state={draft.status} />}
+                    />
+
+                    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                      <table className="w-full text-left text-[11px]">
+                        <thead>
+                          <tr className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                            <th className="px-2.5 py-1.5 font-medium">ฟิลด์</th>
+                            <th className="px-2.5 py-1.5 font-medium">ก่อน (Before)</th>
+                            <th className="px-2.5 py-1.5 font-medium">หลัง (After)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {diffRows.map((ch) => (
+                            <tr key={ch.field}>
+                              <td className="px-2.5 py-1.5 align-top font-semibold text-slate-800">
+                                {ch.label}
+                              </td>
+                              <td className="px-2.5 py-1.5 align-top break-words text-slate-500">
+                                {ch.before}
+                              </td>
+                              <td className="px-2.5 py-1.5 align-top break-words font-medium text-blue-700">
+                                {ch.after}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {isPending ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ok = onApplyCrmDraft?.(draft.id);
+                            if (ok) {
+                              onNotify(
+                                'ยืนยันอัปเดต CRM จากร่าง A5 เรียบร้อยแล้ว'
+                              );
+                            }
+                          }}
+                          className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+                        >
+                          <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                          ยืนยันอัปเดต CRM (Apply)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDismissCrmDraft?.(draft.id);
+                            onNotify('ข้ามร่างอัปเดต A5 นี้แล้ว');
+                          }}
+                          className="inline-flex h-8 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50"
+                        >
+                          ข้ามร่างนี้ (Dismiss)
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        สถานะ: {draft.status === 'applied' ? 'อัปเดตลง CRM แล้ว' : 'ข้ามร่างนี้แล้ว'}
+                        {draft.appliedAt
+                          ? ` (${formatThaiDate(draft.appliedAt, { includeTime: true })})`
+                          : ''}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          ) : null}
+
           {/* Loss Reason Banner when Lost */}
           {deal.stage === 'lost' && deal.lossReason ? (
             <div className="py-4">
@@ -621,6 +723,35 @@ export function DealInspector({
                   </li>
                 ))}
               </ul>
+            ) : null}
+
+            {deal.prepBrief ? (
+              <div className="mt-3 space-y-2 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <AgentBadge agent="A2" />
+                    <span className="font-semibold text-slate-900">
+                      Brief ที่ผูกจาก A2
+                    </span>
+                  </div>
+                  <Link
+                    href={`/prep?dealId=${encodeURIComponent(deal.id)}`}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
+                  >
+                    เปิด Brief เต็ม
+                    <ArrowRight className="h-3 w-3" strokeWidth={2} />
+                  </Link>
+                </div>
+                {deal.prepBrief.url ? (
+                  <p className="text-[11px] text-slate-500">
+                    เว็บไซต์: {deal.prepBrief.url}
+                  </p>
+                ) : null}
+                <p className="text-[11px] text-slate-600">
+                  ประเด็นคำถามแนะนำ ({deal.prepBrief.questionsToAsk.length} ข้อ):{' '}
+                  {deal.prepBrief.questionsToAsk[0]?.text || '-'}
+                </p>
+              </div>
             ) : null}
           </section>
 

@@ -1,15 +1,30 @@
 import {
+  EMPTY_KNOWLEDGE_BASE,
+  migrateActionedInsightIds,
   migrateCoachingChecks,
+  migrateCoachingPlans,
+  migrateCrmDrafts,
+  migrateDealOutcomes,
   migrateDeals,
+  migrateKnowledgeBase,
+  migrateMeetingRecords,
+  migrateOnboarding,
   migratePersona,
   migrateRoleplayHistory,
+  type PersistedWorkspaceV2,
 } from './migrations';
 import {
   SCHEMA_VERSION,
   type BackupSummary,
   type BackupValidationResult,
   type BusinessPersona,
+  type CoachingPlan,
+  type CrmDraft,
   type Deal,
+  type DealOutcome,
+  type KnowledgeBase,
+  type MeetingRecord,
+  type OnboardingConfig,
   type PackageTier,
   type RoleplayRecord,
   type WorkspaceBackupV1,
@@ -26,6 +41,22 @@ export interface WorkspaceSnapshotInput {
   packageTier: PackageTier;
   coachingChecks: Record<string, boolean>;
   roleplayHistory: RoleplayRecord[];
+  onboarding?: OnboardingConfig | null;
+  knowledge?: KnowledgeBase;
+  meetingRecords?: MeetingRecord[];
+  crmDrafts?: CrmDraft[];
+  outcomes?: DealOutcome[];
+  coachingPlans?: CoachingPlan[];
+  actionedInsightIds?: string[];
+}
+
+export interface BackupDiffPreview {
+  newDeals: number;
+  updatedDeals: number;
+  newMeetings: number;
+  newCaseStudies: number;
+  newProductFiles: number;
+  newOutcomes: number;
 }
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
@@ -79,14 +110,29 @@ export function buildWorkspaceBackup(
   const safeDate =
     now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
 
-  // Strict 5-field whitelist (never spreads full store context or kieSettings)
-  const whitelistedData = stripSecrets({
+  // Strict field whitelist (never spreads full store context or kieSettings)
+  const rawWhitelisted: WorkspaceBackupV1['data'] = {
     persona: state.persona,
     deals: state.deals,
     packageTier: state.packageTier,
     coachingChecks: state.coachingChecks,
     roleplayHistory: state.roleplayHistory,
-  });
+    ...(state.onboarding !== undefined ? { onboarding: state.onboarding } : {}),
+    ...(state.knowledge !== undefined ? { knowledge: state.knowledge } : {}),
+    ...(state.meetingRecords !== undefined
+      ? { meetingRecords: state.meetingRecords }
+      : {}),
+    ...(state.crmDrafts !== undefined ? { crmDrafts: state.crmDrafts } : {}),
+    ...(state.outcomes !== undefined ? { outcomes: state.outcomes } : {}),
+    ...(state.coachingPlans !== undefined
+      ? { coachingPlans: state.coachingPlans }
+      : {}),
+    ...(state.actionedInsightIds !== undefined
+      ? { actionedInsightIds: state.actionedInsightIds }
+      : {}),
+  };
+
+  const whitelistedData = stripSecrets(rawWhitelisted);
 
   return {
     app: 'crystal-sales-os',
@@ -271,19 +317,100 @@ export function validateBackup(raw: unknown): BackupValidationResult {
     }
   }
 
+  if (
+    rawData.onboarding !== undefined &&
+    rawData.onboarding !== null &&
+    !isPlainObject(rawData.onboarding)
+  ) {
+    return {
+      ok: false,
+      error: 'ข้อมูลการตั้งค่าเริ่มต้น (onboarding) ในไฟล์สำรองไม่ถูกต้อง',
+    };
+  }
+
+  if (
+    rawData.knowledge !== undefined &&
+    rawData.knowledge !== null &&
+    !isPlainObject(rawData.knowledge)
+  ) {
+    return {
+      ok: false,
+      error: 'ข้อมูลคลังความรู้ (knowledge) ในไฟล์สำรองไม่ถูกต้อง',
+    };
+  }
+
+  if (
+    rawData.meetingRecords !== undefined &&
+    !Array.isArray(rawData.meetingRecords)
+  ) {
+    return {
+      ok: false,
+      error: 'ข้อมูลบันทึกการประชุม (meetingRecords) ในไฟล์สำรองไม่ถูกต้อง',
+    };
+  }
+
+  if (rawData.crmDrafts !== undefined && !Array.isArray(rawData.crmDrafts)) {
+    return {
+      ok: false,
+      error: 'ข้อมูลร่างอัปเดต CRM (crmDrafts) ในไฟล์สำรองไม่ถูกต้อง',
+    };
+  }
+
+  if (rawData.outcomes !== undefined && !Array.isArray(rawData.outcomes)) {
+    return {
+      ok: false,
+      error: 'ข้อมูลผลลัพธ์ดีล (outcomes) ในไฟล์สำรองไม่ถูกต้อง',
+    };
+  }
+
+  if (
+    rawData.coachingPlans !== undefined &&
+    !Array.isArray(rawData.coachingPlans)
+  ) {
+    return {
+      ok: false,
+      error: 'ข้อมูลแผนโค้ชทีมขาย (coachingPlans) ในไฟล์สำรองไม่ถูกต้อง',
+    };
+  }
+
+  if (
+    rawData.actionedInsightIds !== undefined &&
+    !Array.isArray(rawData.actionedInsightIds)
+  ) {
+    return {
+      ok: false,
+      error: 'ข้อมูลสถานะ Insight (actionedInsightIds) ในไฟล์สำรองไม่ถูกต้อง',
+    };
+  }
+
   const exportedAt =
     typeof parsed.exportedAt === 'string' &&
     !Number.isNaN(Date.parse(parsed.exportedAt))
       ? parsed.exportedAt
       : new Date().toISOString();
 
-  // Strip secrets across all nested objects and keep strictly the 5 whitelisted fields
+  // Strip secrets across all nested objects and keep strictly whitelisted fields
   const strippedRaw = stripSecrets({
     persona: rawData.persona ?? {},
     deals: rawData.deals,
     packageTier: rawData.packageTier ?? 'full',
     coachingChecks: rawData.coachingChecks ?? {},
     roleplayHistory: rawData.roleplayHistory ?? [],
+    ...(rawData.onboarding !== undefined
+      ? { onboarding: rawData.onboarding }
+      : {}),
+    ...(rawData.knowledge !== undefined ? { knowledge: rawData.knowledge } : {}),
+    ...(rawData.meetingRecords !== undefined
+      ? { meetingRecords: rawData.meetingRecords }
+      : {}),
+    ...(rawData.crmDrafts !== undefined ? { crmDrafts: rawData.crmDrafts } : {}),
+    ...(rawData.outcomes !== undefined ? { outcomes: rawData.outcomes } : {}),
+    ...(rawData.coachingPlans !== undefined
+      ? { coachingPlans: rawData.coachingPlans }
+      : {}),
+    ...(rawData.actionedInsightIds !== undefined
+      ? { actionedInsightIds: rawData.actionedInsightIds }
+      : {}),
   });
 
   const normalizedPersona = migratePersona(strippedRaw.persona);
@@ -295,6 +422,34 @@ export function validateBackup(raw: unknown): BackupValidationResult {
     strippedRaw.roleplayHistory,
     exportedAt
   );
+  const normalizedOnboarding =
+    'onboarding' in strippedRaw
+      ? migrateOnboarding(strippedRaw.onboarding)
+      : undefined;
+  const normalizedKnowledge =
+    'knowledge' in strippedRaw
+      ? migrateKnowledgeBase(strippedRaw.knowledge, exportedAt)
+      : undefined;
+  const normalizedMeetings =
+    'meetingRecords' in strippedRaw
+      ? migrateMeetingRecords(strippedRaw.meetingRecords, exportedAt)
+      : undefined;
+  const normalizedDrafts =
+    'crmDrafts' in strippedRaw
+      ? migrateCrmDrafts(strippedRaw.crmDrafts, exportedAt)
+      : undefined;
+  const normalizedOutcomes =
+    'outcomes' in strippedRaw
+      ? migrateDealOutcomes(strippedRaw.outcomes, exportedAt)
+      : undefined;
+  const normalizedPlans =
+    'coachingPlans' in strippedRaw
+      ? migrateCoachingPlans(strippedRaw.coachingPlans, exportedAt)
+      : undefined;
+  const normalizedActioned =
+    'actionedInsightIds' in strippedRaw
+      ? migrateActionedInsightIds(strippedRaw.actionedInsightIds)
+      : undefined;
 
   const sanitizedBackup: WorkspaceBackupV1 = {
     app: 'crystal-sales-os',
@@ -306,6 +461,25 @@ export function validateBackup(raw: unknown): BackupValidationResult {
       packageTier: normalizedTier,
       coachingChecks: normalizedChecks,
       roleplayHistory: normalizedRoleplay,
+      ...(normalizedOnboarding !== undefined
+        ? { onboarding: normalizedOnboarding }
+        : {}),
+      ...(normalizedKnowledge !== undefined
+        ? { knowledge: normalizedKnowledge }
+        : {}),
+      ...(normalizedMeetings !== undefined
+        ? { meetingRecords: normalizedMeetings }
+        : {}),
+      ...(normalizedDrafts !== undefined ? { crmDrafts: normalizedDrafts } : {}),
+      ...(normalizedOutcomes !== undefined
+        ? { outcomes: normalizedOutcomes }
+        : {}),
+      ...(normalizedPlans !== undefined
+        ? { coachingPlans: normalizedPlans }
+        : {}),
+      ...(normalizedActioned !== undefined
+        ? { actionedInsightIds: normalizedActioned }
+        : {}),
     },
   };
 
@@ -316,6 +490,11 @@ export function validateBackup(raw: unknown): BackupValidationResult {
     dealCount: normalizedDeals.length,
     roleplayCount: normalizedRoleplay.length,
     sessionCount: normalizedRoleplay.length,
+    meetingRecordCount: normalizedMeetings?.length ?? 0,
+    caseStudyCount: normalizedKnowledge?.caseStudies.length ?? 0,
+    productFileCount: normalizedKnowledge?.productFiles.length ?? 0,
+    outcomeCount: normalizedOutcomes?.length ?? 0,
+    crmDraftCount: normalizedDrafts?.length ?? 0,
     packageTier: normalizedTier,
     hasPersona: companyName.length > 0,
     companyName,
@@ -348,5 +527,175 @@ export function prepareBackupImport(
     packageTier: rawObj.packageTier === 'core' ? 'core' : 'full',
     coachingChecks: migrateCoachingChecks(rawObj.coachingChecks),
     roleplayHistory: migrateRoleplayHistory(rawObj.roleplayHistory, anchorIso),
+    ...(rawObj.onboarding !== undefined
+      ? { onboarding: migrateOnboarding(rawObj.onboarding) }
+      : {}),
+    ...(rawObj.knowledge !== undefined
+      ? { knowledge: migrateKnowledgeBase(rawObj.knowledge, anchorIso) }
+      : {}),
+    ...(rawObj.meetingRecords !== undefined
+      ? { meetingRecords: migrateMeetingRecords(rawObj.meetingRecords, anchorIso) }
+      : {}),
+    ...(rawObj.crmDrafts !== undefined
+      ? { crmDrafts: migrateCrmDrafts(rawObj.crmDrafts, anchorIso) }
+      : {}),
+    ...(rawObj.outcomes !== undefined
+      ? { outcomes: migrateDealOutcomes(rawObj.outcomes, anchorIso) }
+      : {}),
+    ...(rawObj.coachingPlans !== undefined
+      ? { coachingPlans: migrateCoachingPlans(rawObj.coachingPlans, anchorIso) }
+      : {}),
+    ...(rawObj.actionedInsightIds !== undefined
+      ? { actionedInsightIds: migrateActionedInsightIds(rawObj.actionedInsightIds) }
+      : {}),
+  };
+}
+
+function mergeByKey<T>(
+  existing: T[],
+  incoming: T[],
+  getKey: (item: T) => string
+): T[] {
+  const map = new Map<string, T>();
+  for (const item of existing) {
+    map.set(getKey(item), item);
+  }
+  for (const item of incoming) {
+    map.set(getKey(item), item);
+  }
+  return Array.from(map.values());
+}
+
+export function computeBackupDiff(
+  current: Pick<
+    PersistedWorkspaceV2,
+    'deals' | 'meetingRecords' | 'knowledge' | 'outcomes'
+  >,
+  incoming: WorkspaceSnapshotInput
+): BackupDiffPreview {
+  const existingDealIds = new Set(current.deals.map((d) => d.id));
+  let newDeals = 0;
+  let updatedDeals = 0;
+  for (const d of incoming.deals) {
+    if (existingDealIds.has(d.id)) updatedDeals += 1;
+    else newDeals += 1;
+  }
+
+  const existingMeetingIds = new Set(current.meetingRecords.map((m) => m.id));
+  const newMeetings = (incoming.meetingRecords ?? []).filter(
+    (m) => !existingMeetingIds.has(m.id)
+  ).length;
+
+  const existingCaseIds = new Set(
+    current.knowledge.caseStudies.map((c) => c.id)
+  );
+  const newCaseStudies = (incoming.knowledge?.caseStudies ?? []).filter(
+    (c) => !existingCaseIds.has(c.id)
+  ).length;
+
+  const existingFileIds = new Set(
+    current.knowledge.productFiles.map((f) => f.id)
+  );
+  const newProductFiles = (incoming.knowledge?.productFiles ?? []).filter(
+    (f) => !existingFileIds.has(f.id)
+  ).length;
+
+  const existingOutcomeIds = new Set(current.outcomes.map((o) => o.dealId));
+  const newOutcomes = (incoming.outcomes ?? []).filter(
+    (o) => !existingOutcomeIds.has(o.dealId)
+  ).length;
+
+  return {
+    newDeals,
+    updatedDeals,
+    newMeetings,
+    newCaseStudies,
+    newProductFiles,
+    newOutcomes,
+  };
+}
+
+export function mergeWorkspaceSnapshots(
+  current: PersistedWorkspaceV2,
+  incoming: WorkspaceSnapshotInput,
+  nowIso: string = new Date().toISOString()
+): PersistedWorkspaceV2 {
+  const mergedPersona: BusinessPersona = {
+    presetId: incoming.persona.presetId || current.persona.presetId,
+    companyName: incoming.persona.companyName || current.persona.companyName,
+    industry: incoming.persona.industry || current.persona.industry,
+    productService:
+      incoming.persona.productService || current.persona.productService,
+    targetCustomer:
+      incoming.persona.targetCustomer || current.persona.targetCustomer,
+    priceRange: incoming.persona.priceRange || current.persona.priceRange,
+    uniqueValue: incoming.persona.uniqueValue || current.persona.uniqueValue,
+    commonObjections:
+      incoming.persona.commonObjections || current.persona.commonObjections,
+    salesTone: incoming.persona.salesTone || current.persona.salesTone,
+  };
+
+  const incomingKb = incoming.knowledge ?? EMPTY_KNOWLEDGE_BASE;
+  const mergedKnowledge: KnowledgeBase = {
+    websiteUrl: incomingKb.websiteUrl || current.knowledge.websiteUrl || '',
+    fanpageUrl: incomingKb.fanpageUrl || current.knowledge.fanpageUrl || '',
+    productFiles: mergeByKey(
+      current.knowledge.productFiles,
+      incomingKb.productFiles,
+      (f) => f.id
+    ),
+    caseStudies: mergeByKey(
+      current.knowledge.caseStudies,
+      incomingKb.caseStudies,
+      (c) => c.id
+    ),
+  };
+
+  const mergedRoleplay = migrateRoleplayHistory(
+    mergeByKey(current.roleplayHistory, incoming.roleplayHistory, (r) => r.id),
+    nowIso
+  );
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    persona: mergedPersona,
+    deals: mergeByKey(current.deals, incoming.deals, (d) => d.id),
+    packageTier: incoming.packageTier ?? current.packageTier,
+    coachingChecks: {
+      ...current.coachingChecks,
+      ...incoming.coachingChecks,
+    },
+    roleplayHistory: mergedRoleplay,
+    onboarding:
+      incoming.onboarding !== undefined
+        ? incoming.onboarding ?? current.onboarding
+        : current.onboarding,
+    knowledge: mergedKnowledge,
+    meetingRecords: mergeByKey(
+      current.meetingRecords,
+      incoming.meetingRecords ?? [],
+      (m) => m.id
+    ),
+    crmDrafts: mergeByKey(
+      current.crmDrafts,
+      incoming.crmDrafts ?? [],
+      (d) => d.id
+    ),
+    outcomes: mergeByKey(
+      current.outcomes,
+      incoming.outcomes ?? [],
+      (o) => o.dealId
+    ),
+    coachingPlans: mergeByKey(
+      current.coachingPlans,
+      incoming.coachingPlans ?? [],
+      (p) => p.repId
+    ),
+    actionedInsightIds: Array.from(
+      new Set([
+        ...current.actionedInsightIds,
+        ...(incoming.actionedInsightIds ?? []),
+      ])
+    ),
   };
 }

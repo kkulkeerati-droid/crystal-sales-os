@@ -15,11 +15,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { AgentBadge, StateBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { CrmKanbanBoard } from '@/components/crm/CrmKanbanBoard';
 import { BantPills, DealAgingBadge } from '@/components/crm/DealBadges';
 import { DealInspector } from '@/components/crm/DealInspector';
 import { LossReasonModal } from '@/components/crm/LossReasonModal';
+import { summarizePendingCrmDrafts } from '@/lib/agents/crmMapper';
 import {
   LOSS_REASON_LABELS,
   STAGE_LABELS,
@@ -125,6 +127,9 @@ export default function PipelineCrmPage() {
   const router = useRouter();
   const {
     deals,
+    crmDrafts,
+    applyCrmDraft,
+    dismissCrmDraft,
     persona,
     activePreset,
     upsertDeal,
@@ -190,6 +195,15 @@ export default function PipelineCrmPage() {
   }, [showColdEmailModal, showAddModal]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const dealParam = params.get('dealId');
+    if (dealParam && deals.some((d) => d.id === dealParam)) {
+      setSelectedDealId(dealParam);
+    }
+  }, [deals]);
+
+  useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -197,10 +211,25 @@ export default function PipelineCrmPage() {
     };
   }, []);
 
+  const pendingDraftSummary = useMemo(
+    () => summarizePendingCrmDrafts(crmDrafts, deals),
+    [crmDrafts, deals]
+  );
+
   const selectedDeal: Deal | null = useMemo(
     () => deals.find((d) => d.id === selectedDealId) ?? null,
     [deals, selectedDealId]
   );
+
+  const selectedDealDrafts = useMemo(() => {
+    if (!selectedDeal) return [];
+    const items = crmDrafts.filter((d) => d.dealId === selectedDeal.id);
+    return [...items].sort((a, b) => {
+      if (a.status === 'draft' && b.status !== 'draft') return -1;
+      if (a.status !== 'draft' && b.status === 'draft') return 1;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [crmDrafts, selectedDeal]);
 
   const pendingLossDeal: Deal | null = useMemo(
     () => deals.find((d) => d.id === pendingLossDealId) ?? null,
@@ -591,6 +620,37 @@ export default function PipelineCrmPage() {
         </div>
       </div>
 
+      {/* A5 Auto-CRM Pending Drafts Banner */}
+      {pendingDraftSummary.pendingCount > 0 ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <AgentBadge agent="A5" />
+            <StateBadge
+              state="draft"
+              label={`รอตรวจสอบ ${pendingDraftSummary.pendingCount} ร่าง`}
+            />
+            <span className="font-medium text-amber-950">
+              มีร่างอัปเดต CRM จากบันทึกประชุม A4 รออนุมัติ
+              {pendingDraftSummary.items[0]
+                ? ` (เช่น ${pendingDraftSummary.items[0].companyName})`
+                : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const firstItem = pendingDraftSummary.items[0];
+              if (firstItem) {
+                setSelectedDealId(firstItem.draft.dealId);
+              }
+            }}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 self-start rounded-xl bg-amber-800 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-900 sm:self-auto"
+          >
+            เปิดร่าง A5 รออนุมัติ ({pendingDraftSummary.pendingCount})
+          </button>
+        </div>
+      ) : null}
+
       {/* Transient Confirmation Banner */}
       {statusMessage ? (
         <div
@@ -646,6 +706,8 @@ export default function PipelineCrmPage() {
                     filteredDeals.map((deal) => {
                       const tempInfo = TEMP_META[deal.temp];
                       const isSelected = deal.id === selectedDealId;
+                      const dealPendingDrafts =
+                        pendingDraftSummary.byDealId.get(deal.id) ?? [];
                       return (
                         <tr
                           key={deal.id}
@@ -655,9 +717,16 @@ export default function PipelineCrmPage() {
                           }`}
                         >
                           <td className="px-5 py-3.5">
-                            <p className="max-w-[240px] truncate font-medium text-slate-900">
-                              {deal.company}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="max-w-[220px] truncate font-medium text-slate-900">
+                                {deal.company}
+                              </p>
+                              {dealPendingDrafts.length > 0 ? (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+                                  A5 Draft ({dealPendingDrafts.length})
+                                </span>
+                              ) : null}
+                            </div>
                             <p className="max-w-[240px] truncate text-xs text-slate-500">
                               {deal.contactName} · {deal.owner}
                             </p>
@@ -736,6 +805,8 @@ export default function PipelineCrmPage() {
               filteredDeals.map((deal) => {
                 const tempInfo = TEMP_META[deal.temp];
                 const isSelected = deal.id === selectedDealId;
+                const dealPendingDrafts =
+                  pendingDraftSummary.byDealId.get(deal.id) ?? [];
                 return (
                   <button
                     key={deal.id}
@@ -749,9 +820,16 @@ export default function PipelineCrmPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900">
-                          {deal.company}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {deal.company}
+                          </p>
+                          {dealPendingDrafts.length > 0 ? (
+                            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                              A5 Draft
+                            </span>
+                          ) : null}
+                        </div>
                         <p className="mt-0.5 truncate text-xs text-slate-500">
                           {deal.contactName} · {deal.owner}
                         </p>
@@ -807,6 +885,9 @@ export default function PipelineCrmPage() {
           persona={persona}
           activePreset={activePreset}
           isLossModalOpen={Boolean(pendingLossDeal)}
+          crmDrafts={selectedDealDrafts}
+          onApplyCrmDraft={applyCrmDraft}
+          onDismissCrmDraft={dismissCrmDraft}
           onClose={() => setSelectedDealId(null)}
           onUpdateDeal={updateDeal}
           onRequestStageChange={handleRequestStageChange}

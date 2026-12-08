@@ -3,11 +3,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   ArrowUpRight,
   BellRing,
+  BookOpen,
   Building2,
   Check,
+  CheckCircle2,
   Download,
   FileSpreadsheet,
   Flame,
@@ -16,6 +19,7 @@ import {
   Scale,
   SlidersHorizontal,
   TrendingUp,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -28,14 +32,31 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { AgentBadge, AgentHeader, StateBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { PipelineIntelligenceCard } from '@/components/dashboard/PipelineIntelligenceCard';
 import { useDialogFocus } from '@/components/shell/useDialogFocus';
+import {
+  deriveTeamCoachingProfiles,
+  summarizeTeamCoaching,
+} from '@/lib/agents/coaching';
+import { analyzeWinLoss } from '@/lib/agents/winloss';
 import { weightedForecast } from '@/lib/forecast';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
-import { MONTHLY_STATS, WEEKLY_STATS } from '@/lib/mock-data';
+import { MONTHLY_STATS, TEAM_REPS, WEEKLY_STATS } from '@/lib/mock-data';
+import {
+  isKnowledgeBaseEmpty,
+  selectAgentHubCounts,
+  selectStuckQuestions,
+} from '@/lib/selectors';
 import { useSalesOS } from '@/lib/store';
-import type { BusinessPersona, Deal, IndustryPreset, LeadTemp } from '@/lib/types';
+import type {
+  AgentId,
+  BusinessPersona,
+  Deal,
+  IndustryPreset,
+  LeadTemp,
+} from '@/lib/types';
 import {
   STAGE_LABELS,
   TEMP_META,
@@ -79,6 +100,14 @@ export default function DashboardPage() {
     applyPreset,
     exportMktAudienceCsv,
     setOpenDrawer,
+    onboarding,
+    knowledge,
+    meetingRecords,
+    crmDrafts,
+    outcomes,
+    coachingPlans,
+    roleplayHistory,
+    actionedInsightIds,
   } = useSalesOS();
   const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
   const [selectedTemp, setSelectedTemp] = useState<LeadTemp | 'all'>('all');
@@ -172,6 +201,200 @@ export default function DashboardPage() {
 
   const lossPillars = activePreset.lossPillars;
 
+  const kbEmpty = useMemo(() => isKnowledgeBaseEmpty(knowledge), [knowledge]);
+
+  const hubCounts = useMemo(
+    () =>
+      selectAgentHubCounts({
+        deals,
+        meetingRecords,
+        crmDrafts,
+        outcomes,
+        coachingPlans,
+        knowledge,
+        roleplayHistory,
+        actionedInsightIds,
+      }),
+    [
+      deals,
+      meetingRecords,
+      crmDrafts,
+      outcomes,
+      coachingPlans,
+      knowledge,
+      roleplayHistory,
+      actionedInsightIds,
+    ]
+  );
+
+  const coachingProfiles = useMemo(
+    () =>
+      deriveTeamCoachingProfiles({
+        meetingRecords,
+        coachingPlans,
+        deals,
+        activePreset,
+      }),
+    [meetingRecords, coachingPlans, deals, activePreset]
+  );
+
+  const teamSummary = useMemo(
+    () => summarizeTeamCoaching(coachingProfiles),
+    [coachingProfiles]
+  );
+
+  const winLossSummary = useMemo(
+    () =>
+      analyzeWinLoss({
+        outcomes,
+        deals,
+        meetingRecords,
+      }),
+    [outcomes, deals, meetingRecords]
+  );
+
+  const unansweredStuck = useMemo(
+    () => selectStuckQuestions(meetingRecords, { unansweredOnly: true }),
+    [meetingRecords]
+  );
+
+  const topImprovements = useMemo(() => {
+    const items: Array<{
+      id: string;
+      agent: AgentId;
+      title: string;
+      detail: string;
+      evidenceLabel: string;
+      recordIds: string[];
+      href: string;
+      ctaLabel: string;
+    }> = [];
+
+    // Item 1: Pending A5 CRM Drafts or Unanswered A9 Stuck Questions
+    if (hubCounts.pendingDrafts > 0) {
+      const pendingDrafts = crmDrafts.filter((d) => d.status === 'draft');
+      const recIds = Array.from(new Set(pendingDrafts.map((d) => d.recordId)));
+      items.push({
+        id: 'imp-crm-drafts',
+        agent: 'A5',
+        title: `อนุมัติร่างอัปเดต CRM ค้างตรวจ (${formatNumber(hubCounts.pendingDrafts)} รายการ)`,
+        detail:
+          'มีบันทึกประชุมจาก A4 ที่สร้างร่างอัปเดต Stage, BANT และวันติดตามแล้ว รอทีมตรวจ Diff และกด Apply เพื่อไม่ให้ Pipeline คลาดเคลื่อน',
+        evidenceLabel: `หลักฐาน A4: ${recIds.slice(0, 2).join(', ') || 'บันทึกประชุมล่าสุด'}`,
+        recordIds: recIds,
+        href: '/crm',
+        ctaLabel: 'ตรวจร่าง A5 ใน CRM',
+      });
+    } else if (unansweredStuck.length > 0) {
+      const recIds = Array.from(
+        new Set(unansweredStuck.map((q) => q.recordId))
+      );
+      items.push({
+        id: 'imp-stuck-questions',
+        agent: 'A9',
+        title: `ปิดช่องว่างคำถามที่เซลส์ยังตอบไม่ได้ (${formatNumber(unansweredStuck.length)} ข้อ)`,
+        detail: `คำถามล่าสุดที่ติดในห้องประชุม: "${unansweredStuck[0].question}" — ควรเพิ่มคำตอบมาตรฐานเข้าคลัง KB และให้ทีมทำ Quiz`,
+        evidenceLabel: `หลักฐาน A4: ${recIds.slice(0, 2).join(', ')}`,
+        recordIds: recIds,
+        href: '/team',
+        ctaLabel: 'เปิด Product Quiz (A9)',
+      });
+    } else {
+      items.push({
+        id: 'imp-record-hub',
+        agent: 'A4',
+        title: 'เพิ่มบันทึกประชุมเข้าสู่ A4 Data Hub อย่างต่อเนื่อง',
+        detail:
+          'ทุกการบันทึก First/Proposal Meeting จะสร้างร่าง A5, อัปเดตแผนโค้ช A7 และสะสมหลักฐานให้ A6/A8 อัตโนมัติ',
+        evidenceLabel: `บันทึกใน Hub ปัจจุบัน: ${formatNumber(meetingRecords.length)} รายการ`,
+        recordIds: meetingRecords.slice(0, 2).map((r) => r.id),
+        href: '/record',
+        ctaLabel: 'บันทึกประชุมใหม่ (A4)',
+      });
+    }
+
+    // Item 2: Top Loss Driver from A6 Win/Loss or Unanswered Stuck Questions
+    const topLoss = winLossSummary.topLossReasons[0];
+    if (topLoss) {
+      items.push({
+        id: 'imp-winloss-driver',
+        agent: 'A6',
+        title: `ลดสาเหตุหลุดดีลหลัก: ${topLoss.label}`,
+        detail: topLoss.sampleQuote
+          ? `พบใน ${formatNumber(topLoss.count)} ดีลที่ปิดแพ้ (มูลค่ารวม ${formatCompactThb(topLoss.totalValue)}) — ตัวอย่างจากห้องประชุม: "${topLoss.sampleQuote.slice(0, 88)}"`
+          : `พบซ้ำใน ${formatNumber(topLoss.count)} ดีลที่ปิดแพ้ ควรตรวจสอบข้อเสนอและเงื่อนไขในหน้า Insights`,
+        evidenceLabel:
+          topLoss.evidenceRecordIds.length > 0
+            ? `หลักฐาน A4 (${topLoss.evidenceRecordIds.length}): ${topLoss.evidenceRecordIds.slice(0, 2).join(', ')}`
+            : `n=${topLoss.count} ดีลปิดแพ้`,
+        recordIds: topLoss.evidenceRecordIds,
+        href: '/insights',
+        ctaLabel: 'วิเคราะห์ Win/Loss & A8',
+      });
+    } else {
+      items.push({
+        id: 'imp-winloss-empty',
+        agent: 'A8',
+        title: 'ติดตามดีลค้างกำหนดและเก็บเหตุผลแพ้-ชนะให้ครบ',
+        detail: `ขณะนี้มีดีลเลยกำหนด ${formatNumber(metrics.overdueCount)} รายการ ควรอัปเดตสถานะใน CRM เพื่อสร้างฐานข้อมูลวิเคราะห์ A6/A8`,
+        evidenceLabel: `ดีลปิดแล้ว ${formatNumber(winLossSummary.totalClosed)} รายการ`,
+        recordIds: [],
+        href: '/insights',
+        ctaLabel: 'เปิดหน้า Insights (A6/A8)',
+      });
+    }
+
+    // Item 3: Weakest Rep/Skill from A7 Coaching Profiles or Unanswered Questions
+    const weakestProfile = [...coachingProfiles].sort(
+      (a, b) => a.overallSkillAvg - b.overallSkillAvg
+    )[0];
+    if (weakestProfile) {
+      const weakSkill = weakestProfile.weakestSkills[0];
+      items.push({
+        id: 'imp-rep-coaching',
+        agent: 'A7',
+        title: `โค้ชเร่งด่วน: ${weakestProfile.rep.name} (${weakestProfile.rep.role}) — ${weakSkill.shortLabel} ${weakSkill.score}/100`,
+        detail: `แผน 30 วันแรก: ${weakestProfile.plan.d30[0] ?? weakestProfile.rep.coachingFocus}`,
+        evidenceLabel:
+          weakestProfile.basedOnRecordIds.length > 0
+            ? `หลักฐาน A4 (${weakestProfile.basedOnRecordIds.length}): ${weakestProfile.basedOnRecordIds.slice(0, 2).join(', ')}`
+            : `จากคะแนนทีมปัจจุบัน ${weakestProfile.overallSkillAvg}/100`,
+        recordIds: weakestProfile.basedOnRecordIds,
+        href: weakestProfile.rep.status === 'NEEDS_DRILL' ? '/roleplay' : '/team',
+        ctaLabel:
+          weakestProfile.rep.status === 'NEEDS_DRILL'
+            ? 'ส่งซ้อม Role-Play (A10)'
+            : 'เปิดแผนโค้ช 30-60-90 (A7)',
+      });
+    } else if (unansweredStuck.length > 0) {
+      items.push({
+        id: 'imp-stuck-fallback',
+        agent: 'A9',
+        title: `คำถามลูกค้าค้างตอบ (${formatNumber(unansweredStuck.length)} ข้อ)`,
+        detail: unansweredStuck[0].question,
+        evidenceLabel: `หลักฐาน A4: ${unansweredStuck[0].recordId}`,
+        recordIds: [unansweredStuck[0].recordId],
+        href: '/team',
+        ctaLabel: 'เปิดคลังข้อสอบ A9',
+      });
+    }
+
+    return items.slice(0, 3);
+  }, [
+    coachingProfiles,
+    crmDrafts,
+    hubCounts.pendingDrafts,
+    meetingRecords,
+    metrics.overdueCount,
+    unansweredStuck,
+    winLossSummary,
+  ]);
+
+  const configuredTeamSize = onboarding?.teamSize;
+  const hasTeamSizeMismatch =
+    typeof configuredTeamSize === 'number' &&
+    configuredTeamSize !== TEAM_REPS.length;
+
   const handleExportMkt = () => {
     const csv = exportMktAudienceCsv(selectedTemp);
     const suffix = selectedTemp === 'all' ? 'all' : selectedTemp;
@@ -231,6 +454,57 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {/* A1 Conclusion Dashboard Header */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white px-4 py-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-5">
+        <AgentHeader
+          agent="A1"
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-600 tabular-nums">
+                A4 Hub: {formatNumber(hubCounts.totalRecords)} บันทึก
+              </span>
+              <Link
+                href="/record"
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                บันทึกประชุม A4
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
+              </Link>
+            </div>
+          }
+        />
+      </section>
+
+      {/* Honest Empty Knowledge Base Warning Banner */}
+      {kbEmpty ? (
+        <section
+          role="status"
+          aria-label="แจ้งเตือนคลังความรู้ยังว่าง"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/90 bg-amber-50/90 px-4 py-3 text-amber-950 sm:px-5"
+        >
+          <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 sm:mt-0"
+              strokeWidth={1.75}
+            />
+            <div className="min-w-0 text-xs leading-relaxed">
+              <span className="font-semibold">
+                KB ยังว่าง: A3/A9 จะแม่นยำน้อยลง
+              </span>{' '}
+              — เพิ่มเว็บไซต์ สเปกสินค้า (.txt/.md/.csv) และ Case Study ของธุรกิจคุณเพื่อให้ Agent จับคู่สินค้าและออกข้อสอบตรงบริบทจริง
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpenDrawer('onboarding')}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100/70"
+          >
+            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+            เพิ่มสเปกสินค้า &amp; Case Study
+          </button>
+        </section>
+      ) : null}
+
       {/* Sleek Active Industry Persona Switcher Strip */}
       <section
         aria-label="โปรไฟล์ธุรกิจที่กำลังใช้งาน"
@@ -398,6 +672,192 @@ export default function DashboardPage() {
             ปิดชนะ {formatNumber(forecast.byStage.won.count)} จาก{' '}
             {formatNumber(deals.length)} ดีล
           </p>
+        </div>
+      </section>
+
+      {/* A1 Team & Individual Summary + Top 3 Evidence-Backed Improvements */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left: Team & Individual Performance Summary (7 cols) */}
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 sm:px-6">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Users className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+                <h2 className="text-sm font-semibold text-slate-900">
+                  สรุปผลงานทีมและรายบุคคล (จาก A4 Hub)
+                </h2>
+                <AgentBadge agent="A7" variant="inline" />
+                <HelpTip
+                  title="ตารางสรุปผลงานทีมจากบันทึกประชุมจริง"
+                  what="คำนวณคะแนนเฉลี่ย 4 ทักษะ (Discovery, Objection, Closing, Rapport) และจุดอ่อนรายบุคคลจากบันทึกประชุม A4"
+                  when="ใช้ดูภาพรวมว่าใครผ่านเกณฑ์ (>= 80) และใครควรซ้อมแก้มือหรือโค้ช 1-on-1 ก่อน"
+                  result="คลิกดูแผนโค้ช 30-60-90 วันเต็มรูปแบบในหน้า Team"
+                />
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                เฉลี่ยทีม {formatNumber(teamSummary.avgScore)}/100 · ผ่านเกณฑ์{' '}
+                {formatNumber(teamSummary.passCount)} คน · ต้องซ้อมเพิ่ม{' '}
+                {formatNumber(teamSummary.needsDrillCount)} คน
+                {hasTeamSizeMismatch ? (
+                  <span className="ml-1.5 text-slate-400">
+                    (ทีมที่ตั้งค่าไว้ {formatNumber(configuredTeamSize)} คน · โปรไฟล์ตัวอย่างในตาราง {formatNumber(TEAM_REPS.length)} คน)
+                  </span>
+                ) : null}
+              </p>
+            </div>
+            <Link
+              href="/team"
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+            >
+              เปิดแผนโค้ช A7
+              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </Link>
+          </div>
+
+          {/* Mobile Cards (< sm) */}
+          <div className="divide-y divide-slate-100 sm:hidden">
+            {coachingProfiles.map((profile) => {
+              const weak = profile.weakestSkills[0];
+              return (
+                <div key={profile.rep.id} className="space-y-2 px-5 py-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {profile.rep.name}{' '}
+                        <span className="font-normal text-slate-500">
+                          ({profile.rep.role})
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        บันทึก A4: {formatNumber(profile.a4RecordCount)} รายการ · จุดอ่อน: {weak.shortLabel} ({weak.score})
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                        {profile.overallSkillAvg}
+                      </span>
+                      <StateBadge
+                        state={profile.rep.status === 'PASS' ? 'applied' : 'pending'}
+                        label={profile.rep.status === 'PASS' ? 'PASS' : 'NEEDS DRILL'}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (sm+) */}
+          <div className="hidden overflow-x-auto sm:block">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="border-b border-slate-100 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
+                  <th className="px-6 py-3">พนักงานขาย</th>
+                  <th className="px-3 py-3 text-right">บันทึก A4</th>
+                  <th className="px-3 py-3 text-right">คะแนนเฉลี่ย</th>
+                  <th className="px-3 py-3">ทักษะที่ควรเสริม</th>
+                  <th className="px-6 py-3 text-right">สถานะ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {coachingProfiles.map((profile) => {
+                  const weak = profile.weakestSkills[0];
+                  return (
+                    <tr
+                      key={profile.rep.id}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-6 py-3">
+                        <p className="font-semibold text-slate-900">
+                          {profile.rep.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {profile.rep.role}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono text-slate-600 tabular-nums">
+                        {formatNumber(profile.a4RecordCount)}
+                      </td>
+                      <td className="px-3 py-3 text-right text-sm font-semibold text-slate-900 tabular-nums">
+                        {formatNumber(profile.overallSkillAvg)}
+                      </td>
+                      <td className="px-3 py-3 text-slate-600 tabular-nums">
+                        {weak.shortLabel} ({weak.score}/100)
+                      </td>
+                      <td className="px-6 py-3 text-right">
+                        <StateBadge
+                          state={profile.rep.status === 'PASS' ? 'applied' : 'pending'}
+                          label={
+                            profile.rep.status === 'PASS' ? 'PASS' : 'NEEDS DRILL'
+                          }
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Right: 3 Evidence-Backed Improvement Actions (5 cols) */}
+        <div className="flex min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <CheckCircle2
+                className="h-4 w-4 text-blue-600"
+                strokeWidth={1.75}
+              />
+              <h2 className="text-sm font-semibold text-slate-900">
+                ควรปรับ 3 ข้อ (อ้างอิงหลักฐานจริง)
+              </h2>
+              <HelpTip
+                title="ประเด็นควรปรับ 3 ข้อจากหลักฐานจริง"
+                what="ดึงข้อมูลสดจากร่าง A5 ค้างตรวจ, สาเหตุหลุดดีล A6, คำถามที่ติดใน A9 และคะแนนทักษะต่ำสุดจาก A7"
+                when="ใช้กำหนด Action แรกของวันโดยไม่ต้องเดาเอง"
+                result="คลิกลิงก์ของแต่ละข้อเพื่อเข้าไปจัดการต่อในหน้า Agent ที่เกี่ยวข้องทันที"
+              />
+            </div>
+            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+              3 actions
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {topImprovements.map((item, idx) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-50 font-mono text-[11px] font-semibold text-blue-700 tabular-nums">
+                      {idx + 1}
+                    </span>
+                    <AgentBadge agent={item.agent} variant="inline" />
+                    <p className="truncate text-xs font-semibold text-slate-900">
+                      {item.title}
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                  {item.detail}
+                </p>
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] text-slate-500 tabular-nums">
+                    {item.evidenceLabel}
+                  </span>
+                  <Link
+                    href={item.href}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                  >
+                    {item.ctaLabel}
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

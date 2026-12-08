@@ -30,6 +30,7 @@ export interface QuotationDocumentProps {
   preset: IndustryPreset;
   tiers: QuotationTier[];
   activeTier: QuotationTier;
+  recommendedTierKey?: TierKey;
   onSelectTier: (key: TierKey) => void;
   financials: ProposalFinancials;
   showTaxBenefit: boolean;
@@ -48,6 +49,7 @@ export function QuotationDocument({
   preset,
   tiers,
   activeTier,
+  recommendedTierKey,
   onSelectTier,
   financials,
   showTaxBenefit,
@@ -221,11 +223,21 @@ export function QuotationDocument({
                       <span className="min-w-0 break-words text-xs font-semibold text-slate-900">
                         {tier.name}
                       </span>
-                      {tier.badge ? (
-                        <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                          {tier.badge}
-                        </span>
-                      ) : null}
+                      <div className="flex shrink-0 flex-wrap items-center gap-1">
+                        {recommendedTierKey === tier.key ? (
+                          <span
+                            data-no-print="true"
+                            className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 print:hidden"
+                          >
+                            A3 แนะนำ
+                          </span>
+                        ) : null}
+                        {tier.badge ? (
+                          <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                            {tier.badge}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
 
                     <p className="mt-2.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">

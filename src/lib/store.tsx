@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import {
   buildWorkspaceBackup,
+  mergeWorkspaceSnapshots,
   prepareBackupImport,
   validateBackup as validateWorkspaceBackup,
 } from './backup';
@@ -24,50 +25,88 @@ import { resolveAiMode } from './kieClient';
 import { allocateQuoteNumber, formatQuoteNo } from './pricing';
 import {
   DEFAULT_KIE_SETTINGS,
+  EMPTY_KNOWLEDGE_BASE,
   EMPTY_PERSONA,
   MAX_DEAL_ACTIVITIES,
+  MAX_PRODUCT_FILE_BYTES,
+  MAX_TRANSCRIPT_BYTES,
   appendRoleplayRecordCapped,
   applyDealActivityLog,
   applyDealStageMove,
+  buildDefaultWorkspace,
+  migrateActionedInsightIds,
   migrateCoachingChecks,
+  migrateCoachingPlans,
+  migrateCrmDrafts,
+  migrateDealOutcomes,
   migrateDeals,
+  migrateKnowledgeBase,
+  migrateMeetingRecords,
+  migrateOnboarding,
+  migratePersona,
+  migrateRoleplayHistory,
   runMigrations,
   sanitizeDealPatchForLossGuard,
+  truncateUtf8Bytes,
+  utf8ByteLength,
   type PersistedWorkspaceV2,
 } from './migrations';
 import { INITIAL_DEALS, INITIAL_ROLEPLAY_HISTORY } from './mock-data';
 import {
+  INITIAL_COACHING_PLANS,
+  INITIAL_CRM_DRAFTS,
+  INITIAL_DEAL_OUTCOMES,
+  INITIAL_MEETING_RECORDS,
+  buildCrmDraftFromRecord,
+  buildDefaultCoachingPlan,
+} from './seedMeetings';
+import {
   CSO_STORAGE_KEYS,
   LEGACY_STORAGE_KEYS,
+  STORAGE_QUOTA_LIMIT_BYTES,
   clearKeysWithPrefix,
+  clearLastStorageError,
+  getStorageUsageBytes,
   isStorageUnavailable,
   onStorageAvailabilityChange,
+  onStorageError,
   probeStorage,
   safeGet,
   safeRemove,
   safeSet,
+  safeSetDetailed,
 } from './storage';
 import {
+  LOSS_REASON_LABELS,
   SCHEMA_VERSION,
   type ActivityKind,
   type AiMode,
+  type BackupImportMode,
   type BackupValidationResult,
   type BusinessPersona,
+  type CaseStudy,
+  type CoachingPlan,
+  type CrmDraft,
   type Deal,
+  type DealOutcome,
   type DealStage,
   type DrawerType,
   type IndustryPreset,
   type KieSettings,
   type KieSettingsPublic,
+  type KnowledgeBase,
   type LeadTemp,
   type LossReason,
+  type MeetingRecord,
+  type OnboardingConfig,
   type PackageTier,
+  type ProductFile,
   type RolePlayRematch,
   type RoleplayRecord,
   type WorkspaceBackupV1,
 } from './types';
 
-export { DEFAULT_KIE_SETTINGS, EMPTY_PERSONA };
+export { DEFAULT_KIE_SETTINGS, EMPTY_KNOWLEDGE_BASE, EMPTY_PERSONA };
 
 function escapeCsvCell(value: string | number | undefined): string {
   const str = String(value ?? '');
@@ -112,11 +151,59 @@ export type SetKieSettingsAction = (
     | ((prev: KieSettings) => Partial<KieSettings> | KieSettings)
 ) => void;
 
+export type AddProductFileResult =
+  | { ok: true; file: ProductFile }
+  | { ok: false; error: string };
+
+export interface AddMeetingRecordResult {
+  record: MeetingRecord;
+  draft: CrmDraft;
+  coachingPlan: CoachingPlan;
+}
+
 export interface SalesOSContextValue {
   hydrated: boolean;
   storageBlocked: boolean;
   storageUnavailable: boolean;
+  storageBytesUsed: number;
+  storageQuotaWarning: string | null;
   aiMode: AiMode;
+
+  onboarding: OnboardingConfig | null;
+  setOnboarding: React.Dispatch<React.SetStateAction<OnboardingConfig | null>>;
+
+  knowledge: KnowledgeBase;
+  setKnowledge: React.Dispatch<React.SetStateAction<KnowledgeBase>>;
+  addProductFile: (input: {
+    name: string;
+    text: string;
+  }) => AddProductFileResult;
+  removeProductFile: (id: string) => void;
+  addCaseStudy: (input: Omit<CaseStudy, 'id'>) => CaseStudy;
+  removeCaseStudy: (id: string) => void;
+
+  meetingRecords: MeetingRecord[];
+  addMeetingRecord: (
+    input: Omit<MeetingRecord, 'id' | 'recordedAt'> & {
+      id?: string;
+      recordedAt?: string;
+    }
+  ) => AddMeetingRecordResult;
+  updateMeetingRecord: (id: string, patch: Partial<MeetingRecord>) => void;
+
+  crmDrafts: CrmDraft[];
+  applyCrmDraft: (draftId: string) => boolean;
+  dismissCrmDraft: (draftId: string) => void;
+
+  outcomes: DealOutcome[];
+  recordDealOutcome: (
+    input: Omit<DealOutcome, 'closedAt'> & { closedAt?: string }
+  ) => DealOutcome;
+
+  coachingPlans: CoachingPlan[];
+
+  actionedInsightIds: string[];
+  toggleInsightActioned: (insightId: string) => void;
 
   persona: BusinessPersona;
   activePreset: IndustryPreset;
@@ -130,6 +217,7 @@ export interface SalesOSContextValue {
   deals: Deal[];
   upsertDeal: (input: UpsertDealInput) => Deal;
   updateDeal: (id: string, patch: Partial<Deal>) => void;
+  deleteDeal: (id: string) => void;
   assignDealQuoteNo: (dealId: string, now?: Date) => string;
   moveDealStage: (
     id: string,
@@ -162,7 +250,8 @@ export interface SalesOSContextValue {
 
   exportBackup: () => WorkspaceBackupV1;
   validateBackup: (raw: unknown) => BackupValidationResult;
-  importBackup: (backup: WorkspaceBackupV1) => void;
+  importBackup: (backup: WorkspaceBackupV1, mode?: BackupImportMode) => void;
+  resetAllWorkspaceData: () => void;
 
   openDrawer: DrawerType;
   setOpenDrawer: React.Dispatch<React.SetStateAction<DrawerType>>;
@@ -173,12 +262,42 @@ export interface SalesOSContextValue {
 
 const SalesOSContext = createContext<SalesOSContextValue | null>(null);
 
+const PERSIST_DEBOUNCE_MS = 200;
+
 export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [storageBlocked, setStorageBlocked] = useState(false);
+  const [storageBytesUsed, setStorageBytesUsed] = useState(0);
+  const [storageQuotaWarning, setStorageQuotaWarning] = useState<string | null>(
+    null
+  );
+
   const [persona, setPersona] = useState<BusinessPersona>(EMPTY_PERSONA);
   const [deals, setDealsState] = useState<Deal[]>(INITIAL_DEALS);
   const dealsRef = useRef<Deal[]>(INITIAL_DEALS);
+
+  const [onboarding, setOnboarding] = useState<OnboardingConfig | null>(null);
+  const [knowledge, setKnowledge] = useState<KnowledgeBase>(
+    EMPTY_KNOWLEDGE_BASE
+  );
+  const [meetingRecords, setMeetingRecordsState] = useState<MeetingRecord[]>(
+    INITIAL_MEETING_RECORDS
+  );
+  const meetingRecordsRef = useRef<MeetingRecord[]>(INITIAL_MEETING_RECORDS);
+
+  const [crmDrafts, setCrmDraftsState] = useState<CrmDraft[]>(
+    INITIAL_CRM_DRAFTS
+  );
+  const crmDraftsRef = useRef<CrmDraft[]>(INITIAL_CRM_DRAFTS);
+
+  const [outcomes, setOutcomes] = useState<DealOutcome[]>(
+    INITIAL_DEAL_OUTCOMES
+  );
+  const [coachingPlans, setCoachingPlans] = useState<CoachingPlan[]>(
+    INITIAL_COACHING_PLANS
+  );
+  const [actionedInsightIds, setActionedInsightIds] = useState<string[]>([]);
+
   const [rematchContext, setRematchContext] = useState<RolePlayRematch | null>(
     null
   );
@@ -205,12 +324,80 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const setMeetingRecords = useCallback(
+    (
+      updater: MeetingRecord[] | ((prev: MeetingRecord[]) => MeetingRecord[])
+    ) => {
+      setMeetingRecordsState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        meetingRecordsRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
+  const setCrmDrafts = useCallback(
+    (updater: CrmDraft[] | ((prev: CrmDraft[]) => CrmDraft[])) => {
+      setCrmDraftsState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        crmDraftsRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
   const pendingQuoteNosRef = useRef<Map<string, string>>(new Map());
+  const latestWorkspaceRef = useRef<PersistedWorkspaceV2 | null>(null);
+  const isDirtyRef = useRef(false);
+  const skipNextPersistRef = useRef(false);
+
+  const refreshStorageStats = useCallback((quotaError?: string | null) => {
+    const bytes = getStorageUsageBytes('local');
+    setStorageBytesUsed(bytes);
+    if (quotaError) {
+      setStorageQuotaWarning(quotaError);
+    } else if (bytes >= STORAGE_QUOTA_LIMIT_BYTES * 0.85) {
+      const pct = Math.min(
+        100,
+        Math.round((bytes / STORAGE_QUOTA_LIMIT_BYTES) * 100)
+      );
+      setStorageQuotaWarning(
+        `พื้นที่จัดเก็บในเบราว์เซอร์ใช้งานแล้ว ${pct}% แนะนำให้ส่งออกไฟล์สำรอง .json เพื่อป้องกันข้อมูลเต็ม`
+      );
+    } else {
+      setStorageQuotaWarning(null);
+    }
+  }, []);
+
+  const flushWorkspaceToStorage = useCallback(() => {
+    const payload = latestWorkspaceRef.current;
+    if (!payload) return;
+    isDirtyRef.current = false;
+    const res = safeSetDetailed(
+      'local',
+      CSO_STORAGE_KEYS.workspace,
+      JSON.stringify(payload)
+    );
+    safeSet(
+      'local',
+      LEGACY_STORAGE_KEYS.coachingChecks,
+      JSON.stringify(payload.coachingChecks)
+    );
+    refreshStorageStats(res.quotaExceeded ? res.error ?? null : null);
+  }, [refreshStorageStats]);
 
   // Client-only hydration & V1 -> V2 migration
   useEffect(() => {
-    const unsubscribe = onStorageAvailabilityChange((unavailable) => {
+    const unsubscribeAvail = onStorageAvailabilityChange((unavailable) => {
       setStorageBlocked(unavailable);
+    });
+    const unsubscribeErr = onStorageError((err) => {
+      if (err?.quotaExceeded) {
+        setStorageQuotaWarning(err.message);
+      }
     });
 
     const localOk = probeStorage('local');
@@ -226,19 +413,93 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setPackageTier(boot.workspace.packageTier);
       setCoachingChecks(boot.workspace.coachingChecks);
       setRoleplayHistory(boot.workspace.roleplayHistory);
+      setOnboarding(boot.workspace.onboarding);
+      setKnowledge(boot.workspace.knowledge);
+      setMeetingRecords(boot.workspace.meetingRecords);
+      setCrmDrafts(boot.workspace.crmDrafts);
+      setOutcomes(boot.workspace.outcomes);
+      setCoachingPlans(boot.workspace.coachingPlans);
+      setActionedInsightIds(boot.workspace.actionedInsightIds);
       setKieSettingsState(boot.kieSettings);
       setKieVerified(boot.kieVerified);
+      latestWorkspaceRef.current = boot.workspace;
     } catch {
       // Keep clean defaults if unexpected boot failure occurs
     } finally {
       setStorageBlocked(isStorageUnavailable());
+      refreshStorageStats();
       setHydrated(true);
     }
 
-    return unsubscribe;
-  }, [setDeals]);
+    return () => {
+      unsubscribeAvail();
+      unsubscribeErr();
+    };
+  }, [refreshStorageStats, setCrmDrafts, setDeals, setMeetingRecords]);
 
-  // Persist workspace (NEVER includes kieSettings or apiKey)
+  // Multi-tab sync via storage event
+  useEffect(() => {
+    if (!hydrated || typeof window === 'undefined') return;
+    const handleStorageEvent = (e: StorageEvent) => {
+      if (e.key !== CSO_STORAGE_KEYS.workspace || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return;
+        }
+        const nowIso = new Date().toISOString();
+        skipNextPersistRef.current = true;
+        setPersona(migratePersona(parsed.persona));
+        if (Array.isArray(parsed.deals)) {
+          setDeals(migrateDeals(parsed.deals, nowIso));
+        }
+        if (parsed.packageTier === 'core' || parsed.packageTier === 'full') {
+          setPackageTier(parsed.packageTier);
+        }
+        if (parsed.coachingChecks) {
+          setCoachingChecks(migrateCoachingChecks(parsed.coachingChecks));
+        }
+        if (Array.isArray(parsed.roleplayHistory)) {
+          setRoleplayHistory(
+            migrateRoleplayHistory(parsed.roleplayHistory, nowIso)
+          );
+        }
+        if (parsed.onboarding !== undefined) {
+          setOnboarding(migrateOnboarding(parsed.onboarding));
+        }
+        if (parsed.knowledge !== undefined) {
+          setKnowledge(migrateKnowledgeBase(parsed.knowledge, nowIso));
+        }
+        if (Array.isArray(parsed.meetingRecords)) {
+          setMeetingRecords(
+            migrateMeetingRecords(parsed.meetingRecords, nowIso)
+          );
+        }
+        if (Array.isArray(parsed.crmDrafts)) {
+          setCrmDrafts(migrateCrmDrafts(parsed.crmDrafts, nowIso));
+        }
+        if (Array.isArray(parsed.outcomes)) {
+          setOutcomes(migrateDealOutcomes(parsed.outcomes, nowIso));
+        }
+        if (Array.isArray(parsed.coachingPlans)) {
+          setCoachingPlans(migrateCoachingPlans(parsed.coachingPlans, nowIso));
+        }
+        if (Array.isArray(parsed.actionedInsightIds)) {
+          setActionedInsightIds(
+            migrateActionedInsightIds(parsed.actionedInsightIds)
+          );
+        }
+        refreshStorageStats();
+      } catch {
+        // Ignore malformed cross-tab payload
+      }
+    };
+
+    window.addEventListener('storage', handleStorageEvent);
+    return () => window.removeEventListener('storage', handleStorageEvent);
+  }, [hydrated, refreshStorageStats, setCrmDrafts, setDeals, setMeetingRecords]);
+
+  // Debounced workspace persistence (NEVER includes kieSettings or apiKey) + pagehide flush
   useEffect(() => {
     if (!hydrated) return;
     const payload: PersistedWorkspaceV2 = {
@@ -248,13 +509,29 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       packageTier,
       coachingChecks,
       roleplayHistory,
+      onboarding,
+      knowledge,
+      meetingRecords,
+      crmDrafts,
+      outcomes,
+      coachingPlans,
+      actionedInsightIds,
     };
-    safeSet('local', CSO_STORAGE_KEYS.workspace, JSON.stringify(payload));
-    safeSet(
-      'local',
-      LEGACY_STORAGE_KEYS.coachingChecks,
-      JSON.stringify(coachingChecks)
-    );
+    latestWorkspaceRef.current = payload;
+
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
+
+    isDirtyRef.current = true;
+    const timer = window.setTimeout(() => {
+      flushWorkspaceToStorage();
+    }, PERSIST_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [
     hydrated,
     persona,
@@ -262,7 +539,30 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     packageTier,
     coachingChecks,
     roleplayHistory,
+    onboarding,
+    knowledge,
+    meetingRecords,
+    crmDrafts,
+    outcomes,
+    coachingPlans,
+    actionedInsightIds,
+    flushWorkspaceToStorage,
   ]);
+
+  useEffect(() => {
+    if (!hydrated || typeof window === 'undefined') return;
+    const handleFlush = () => {
+      if (isDirtyRef.current) {
+        flushWorkspaceToStorage();
+      }
+    };
+    window.addEventListener('pagehide', handleFlush);
+    window.addEventListener('beforeunload', handleFlush);
+    return () => {
+      window.removeEventListener('pagehide', handleFlush);
+      window.removeEventListener('beforeunload', handleFlush);
+    };
+  }, [hydrated, flushWorkspaceToStorage]);
 
   // Persist KieSettings strictly separating public metadata from session/persisted apiKey
   useEffect(() => {
@@ -342,6 +642,362 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   );
 
   const activePreset = useMemo(() => resolveActivePreset(persona), [persona]);
+
+  // Knowledge Base actions
+  const addProductFile = useCallback(
+    (input: { name: string; text: string }): AddProductFileResult => {
+      const name = input.name.trim();
+      const text = input.text.trim();
+      if (!name) {
+        return { ok: false, error: 'กรุณาระบุชื่อไฟล์หรือชื่อเอกสารสินค้า' };
+      }
+      if (!text) {
+        return { ok: false, error: 'กรุณากรอกหรืออัปโหลดข้อความสเปกสินค้า' };
+      }
+      if (utf8ByteLength(text) > MAX_PRODUCT_FILE_BYTES) {
+        return {
+          ok: false,
+          error: 'ขนาดข้อความเกิน 200 KB ต่อไฟล์ กรุณาย่อเนื้อหาหรือแบ่งเป็นไฟล์ย่อย',
+        };
+      }
+      const file: ProductFile = {
+        id: `pf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        text,
+        addedAt: new Date().toISOString(),
+      };
+      setKnowledge((prev) => ({
+        ...prev,
+        productFiles: [file, ...prev.productFiles].slice(0, 30),
+      }));
+      return { ok: true, file };
+    },
+    []
+  );
+
+  const removeProductFile = useCallback((id: string) => {
+    setKnowledge((prev) => ({
+      ...prev,
+      productFiles: prev.productFiles.filter((f) => f.id !== id),
+    }));
+  }, []);
+
+  const addCaseStudy = useCallback(
+    (input: Omit<CaseStudy, 'id'>): CaseStudy => {
+      const entry: CaseStudy = {
+        id: `cs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        customer: input.customer.trim(),
+        ...(input.industry?.trim() ? { industry: input.industry.trim() } : {}),
+        problem: input.problem.trim(),
+        solution: input.solution.trim(),
+        result: input.result.trim(),
+        ...(input.productIds?.length ? { productIds: input.productIds } : {}),
+      };
+      setKnowledge((prev) => ({
+        ...prev,
+        caseStudies: [entry, ...prev.caseStudies].slice(0, 50),
+      }));
+      return entry;
+    },
+    []
+  );
+
+  const removeCaseStudy = useCallback((id: string) => {
+    setKnowledge((prev) => ({
+      ...prev,
+      caseStudies: prev.caseStudies.filter((c) => c.id !== id),
+    }));
+  }, []);
+
+  // A4 Hub: MeetingRecord write + A5 Draft auto-gen + A7 CoachingPlan auto-update
+  const addMeetingRecord = useCallback(
+    (
+      input: Omit<MeetingRecord, 'id' | 'recordedAt'> & {
+        id?: string;
+        recordedAt?: string;
+      }
+    ): AddMeetingRecordResult => {
+      const nowIso = new Date().toISOString();
+      const record: MeetingRecord = {
+        id:
+          input.id?.trim() ||
+          `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        dealId: input.dealId.trim() || 'unassigned',
+        repId: input.repId.trim() || 'rep-nat',
+        stage: input.stage,
+        recordedAt: input.recordedAt || nowIso,
+        ...(input.durationMin !== undefined
+          ? { durationMin: Math.max(0, Math.round(input.durationMin)) }
+          : {}),
+        mom: {
+          summary: input.mom.summary.trim(),
+          painPoints: input.mom.painPoints
+            .map((p) => p.trim())
+            .filter(Boolean),
+          ...(input.mom.budget?.trim()
+            ? { budget: input.mom.budget.trim() }
+            : {}),
+          decisionMakers: input.mom.decisionMakers
+            .map((d) => d.trim())
+            .filter(Boolean),
+          nextSteps: input.mom.nextSteps.map((n) => n.trim()).filter(Boolean),
+        },
+        objections: input.objections,
+        stuckQuestions: input.stuckQuestions,
+        skills: {
+          discovery: Math.max(
+            0,
+            Math.min(100, Math.round(input.skills.discovery))
+          ),
+          objection: Math.max(
+            0,
+            Math.min(100, Math.round(input.skills.objection))
+          ),
+          closing: Math.max(0, Math.min(100, Math.round(input.skills.closing))),
+          rapport: Math.max(0, Math.min(100, Math.round(input.skills.rapport))),
+        },
+        ...(input.transcript?.trim()
+          ? {
+              transcript: truncateUtf8Bytes(
+                input.transcript.trim(),
+                MAX_TRANSCRIPT_BYTES
+              ),
+            }
+          : {}),
+      };
+
+      const nextRecords = [record, ...meetingRecordsRef.current].slice(0, 200);
+      setMeetingRecords(nextRecords);
+
+      const targetDeal = dealsRef.current.find((d) => d.id === record.dealId);
+      const draft = buildCrmDraftFromRecord(record, targetDeal, nowIso);
+      setCrmDrafts((prev) =>
+        [draft, ...prev.filter((d) => d.id !== draft.id)].slice(0, 200)
+      );
+
+      const coachingPlan = buildDefaultCoachingPlan(
+        record.repId,
+        nextRecords,
+        nowIso
+      );
+      setCoachingPlans((prev) => {
+        const idx = prev.findIndex((p) => p.repId === coachingPlan.repId);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = coachingPlan;
+          return copy;
+        }
+        return [coachingPlan, ...prev];
+      });
+
+      return { record, draft, coachingPlan };
+    },
+    [setCrmDrafts, setMeetingRecords]
+  );
+
+  const updateMeetingRecord = useCallback(
+    (id: string, patch: Partial<MeetingRecord>) => {
+      if (!id) return;
+      const nowIso = new Date().toISOString();
+      let affectedRepId: string | null = null;
+      const nextRecords = meetingRecordsRef.current.map((rec) => {
+        if (rec.id !== id) return rec;
+        affectedRepId = patch.repId ?? rec.repId;
+        return {
+          ...rec,
+          ...patch,
+          id: rec.id,
+          ...(patch.transcript !== undefined
+            ? {
+                transcript: patch.transcript
+                  ? truncateUtf8Bytes(patch.transcript, MAX_TRANSCRIPT_BYTES)
+                  : undefined,
+              }
+            : {}),
+        };
+      });
+      setMeetingRecords(nextRecords);
+
+      if (affectedRepId) {
+        const repIdToUpdate = affectedRepId;
+        const plan = buildDefaultCoachingPlan(repIdToUpdate, nextRecords, nowIso);
+        setCoachingPlans((prev) => {
+          const idx = prev.findIndex((p) => p.repId === repIdToUpdate);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = plan;
+            return copy;
+          }
+          return [plan, ...prev];
+        });
+      }
+    },
+    [setMeetingRecords]
+  );
+
+  // A5 Auto-CRM Draft apply / dismiss
+  const applyCrmDraft = useCallback(
+    (draftId: string): boolean => {
+      const targetDraft = crmDraftsRef.current.find((d) => d.id === draftId);
+      if (!targetDraft || targetDraft.status !== 'draft') return false;
+
+      const targetDeal = dealsRef.current.find(
+        (d) => d.id === targetDraft.dealId
+      );
+      if (!targetDeal) {
+        // Orphan deal safeguard: dismiss draft gracefully instead of crashing
+        setCrmDrafts((prev) =>
+          prev.map((d) =>
+            d.id === draftId ? { ...d, status: 'dismissed' as const } : d
+          )
+        );
+        return false;
+      }
+
+      const nowIso = new Date().toISOString();
+      const today = localTodayIsoDate(0);
+
+      setDeals((prev) =>
+        prev.map((deal) => {
+          if (deal.id !== targetDraft.dealId) return deal;
+          const patch: Partial<Deal> = {
+            lastContactDate: today,
+            isOverdue: false,
+            ...(targetDraft.suggestedStage
+              ? { stage: targetDraft.suggestedStage }
+              : {}),
+            ...(targetDraft.suggestedTemp
+              ? { temp: targetDraft.suggestedTemp }
+              : {}),
+            ...(targetDraft.suggestedNextFollowUpDate
+              ? { nextFollowUpDate: targetDraft.suggestedNextFollowUpDate }
+              : {}),
+            ...(targetDraft.suggestedPainPoints?.length
+              ? { painPoints: targetDraft.suggestedPainPoints }
+              : {}),
+            ...(targetDraft.suggestedObjection
+              ? { objection: targetDraft.suggestedObjection }
+              : {}),
+            ...(targetDraft.suggestedNotes
+              ? {
+                  notes: deal.notes
+                    ? `${deal.notes}\n${targetDraft.suggestedNotes}`
+                    : targetDraft.suggestedNotes,
+                }
+              : {}),
+            ...(targetDraft.suggestedBant
+              ? {
+                  bant: {
+                    budget:
+                      targetDraft.suggestedBant.budget ??
+                      deal.bant?.budget ??
+                      false,
+                    authority:
+                      targetDraft.suggestedBant.authority ??
+                      deal.bant?.authority ??
+                      false,
+                    need:
+                      targetDraft.suggestedBant.need ??
+                      deal.bant?.need ??
+                      false,
+                    timeline:
+                      targetDraft.suggestedBant.timeline ??
+                      deal.bant?.timeline ??
+                      false,
+                  },
+                }
+              : {}),
+          };
+
+          const sanitizedPatch = sanitizeDealPatchForLossGuard(deal, patch);
+          const prevActivities = Array.isArray(deal.activities)
+            ? deal.activities
+            : [];
+          const activityEntry = {
+            id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            at: nowIso,
+            kind: 'note' as const,
+            text: `A5 Auto-CRM อัปเดตจากบันทึกประชุม (${targetDraft.recordId}): ${targetDraft.summary}`,
+          };
+
+          return {
+            ...deal,
+            ...sanitizedPatch,
+            id: deal.id,
+            updatedAt: nowIso,
+            activities: [activityEntry, ...prevActivities].slice(
+              0,
+              MAX_DEAL_ACTIVITIES
+            ),
+          };
+        })
+      );
+
+      setCrmDrafts((prev) =>
+        prev.map((d) =>
+          d.id === draftId
+            ? { ...d, status: 'applied' as const, appliedAt: nowIso }
+            : d
+        )
+      );
+
+      return true;
+    },
+    [setCrmDrafts, setDeals]
+  );
+
+  const dismissCrmDraft = useCallback(
+    (draftId: string) => {
+      setCrmDrafts((prev) =>
+        prev.map((d) =>
+          d.id === draftId ? { ...d, status: 'dismissed' as const } : d
+        )
+      );
+    },
+    [setCrmDrafts]
+  );
+
+  // A6 Deal Outcome recording
+  const recordDealOutcome = useCallback(
+    (
+      input: Omit<DealOutcome, 'closedAt'> & { closedAt?: string }
+    ): DealOutcome => {
+      const nowIso = new Date().toISOString();
+      const linkedEvidence =
+        input.evidenceRecordIds.length > 0
+          ? input.evidenceRecordIds
+          : meetingRecordsRef.current
+              .filter((r) => r.dealId === input.dealId)
+              .map((r) => r.id);
+
+      const entry: DealOutcome = {
+        dealId: input.dealId,
+        result: input.result,
+        closedAt: input.closedAt || nowIso,
+        reasons: input.reasons.map((r) => r.trim()).filter(Boolean),
+        evidenceRecordIds: Array.from(new Set(linkedEvidence)),
+        ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+      };
+
+      setOutcomes((prev) => {
+        const filtered = prev.filter((o) => o.dealId !== entry.dealId);
+        return [entry, ...filtered].slice(0, 200);
+      });
+
+      return entry;
+    },
+    []
+  );
+
+  // A8 Actioned Insights toggle
+  const toggleInsightActioned = useCallback((insightId: string) => {
+    if (!insightId) return;
+    setActionedInsightIds((prev) =>
+      prev.includes(insightId)
+        ? prev.filter((id) => id !== insightId)
+        : [...prev, insightId]
+    );
+  }, []);
 
   const updatePersonaField = useCallback(
     (field: keyof BusinessPersona, value: string) => {
@@ -467,6 +1123,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         ...(input.floorValue !== undefined
           ? { floorValue: input.floorValue }
           : {}),
+        ...(input.prepBrief ? { prepBrief: input.prepBrief } : {}),
         createdAt: input.createdAt ?? nowIso,
         updatedAt: nowIso,
         activities: (input.activities ?? []).slice(0, MAX_DEAL_ACTIVITIES),
@@ -512,6 +1169,27 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       );
     },
     [setDeals]
+  );
+
+  const deleteDeal = useCallback(
+    (id: string) => {
+      if (!id) return;
+      setDeals((prev) => prev.filter((d) => d.id !== id));
+      // Cascade orphan protection cleanly in one place
+      setMeetingRecords((prev) =>
+        prev.map((rec) =>
+          rec.dealId === id ? { ...rec, dealId: 'unassigned' } : rec
+        )
+      );
+      setCrmDrafts((prev) =>
+        prev.map((draft) =>
+          draft.dealId === id && draft.status === 'draft'
+            ? { ...draft, status: 'dismissed' as const }
+            : draft
+        )
+      );
+    },
+    [setCrmDrafts, setDeals, setMeetingRecords]
   );
 
   const assignDealQuoteNo = useCallback(
@@ -575,8 +1253,8 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       if (stage === 'lost' && (!loss || !loss.reason)) {
         return false;
       }
-      const exists = dealsRef.current.some((d) => d.id === id);
-      if (!exists) {
+      const targetDeal = dealsRef.current.find((d) => d.id === id);
+      if (!targetDeal) {
         return false;
       }
       const nowIso = new Date().toISOString();
@@ -591,9 +1269,31 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         );
         return res.ok ? res.nextDeals : prev;
       });
+
+      if (stage === 'won' || stage === 'lost') {
+        const evidenceRecordIds = meetingRecordsRef.current
+          .filter((r) => r.dealId === id)
+          .map((r) => r.id);
+        const reasons =
+          stage === 'lost' && loss
+            ? [
+                LOSS_REASON_LABELS[loss.reason],
+                ...(loss.note?.trim() ? [loss.note.trim()] : []),
+              ]
+            : ['ปิดการขายสำเร็จจาก Pipeline CRM'];
+        recordDealOutcome({
+          dealId: id,
+          result: stage,
+          closedAt: nowIso,
+          reasons,
+          evidenceRecordIds,
+          ...(loss?.note?.trim() ? { note: loss.note.trim() } : {}),
+        });
+      }
+
       return true;
     },
-    [setDeals]
+    [recordDealOutcome, setDeals]
   );
 
   const logActivity = useCallback(
@@ -814,10 +1514,30 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         packageTier,
         coachingChecks: latestChecks,
         roleplayHistory,
+        onboarding,
+        knowledge,
+        meetingRecords,
+        crmDrafts,
+        outcomes,
+        coachingPlans,
+        actionedInsightIds,
       },
       new Date()
     );
-  }, [persona, deals, packageTier, coachingChecks, roleplayHistory]);
+  }, [
+    persona,
+    deals,
+    packageTier,
+    coachingChecks,
+    roleplayHistory,
+    onboarding,
+    knowledge,
+    meetingRecords,
+    crmDrafts,
+    outcomes,
+    coachingPlans,
+    actionedInsightIds,
+  ]);
 
   const validateBackup = useCallback(
     (raw: unknown): BackupValidationResult => validateWorkspaceBackup(raw),
@@ -825,31 +1545,135 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   );
 
   const importBackup = useCallback(
-    (backup: WorkspaceBackupV1) => {
+    (backup: WorkspaceBackupV1, mode: BackupImportMode = 'replace') => {
       // Re-validate before mutating state; NEVER touches kieSettings or kieVerified
       const validation = validateWorkspaceBackup(backup);
       if (!validation.ok) return;
 
-      const imported = prepareBackupImport(
-        validation.backup,
-        new Date().toISOString()
-      );
+      const nowIso = new Date().toISOString();
+      const imported = prepareBackupImport(validation.backup, nowIso);
+
+      // Save pre-import snapshot to sessionStorage for rollback safety
+      if (latestWorkspaceRef.current) {
+        safeSet(
+          'session',
+          CSO_STORAGE_KEYS.preImportSnapshot,
+          JSON.stringify(latestWorkspaceRef.current)
+        );
+      }
+
       pendingQuoteNosRef.current.clear();
+
+      if (mode === 'merge' && latestWorkspaceRef.current) {
+        const merged = mergeWorkspaceSnapshots(
+          latestWorkspaceRef.current,
+          imported,
+          nowIso
+        );
+        setPersona(merged.persona);
+        setDeals(merged.deals);
+        setPackageTier(merged.packageTier);
+        setCoachingChecks(merged.coachingChecks);
+        setRoleplayHistory(merged.roleplayHistory);
+        setOnboarding(merged.onboarding);
+        setKnowledge(merged.knowledge);
+        setMeetingRecords(merged.meetingRecords);
+        setCrmDrafts(merged.crmDrafts);
+        setOutcomes(merged.outcomes);
+        setCoachingPlans(merged.coachingPlans);
+        setActionedInsightIds(merged.actionedInsightIds);
+        return;
+      }
+
       setPersona(imported.persona);
       setDeals(imported.deals);
       setPackageTier(imported.packageTier);
       setCoachingChecks(imported.coachingChecks);
       setRoleplayHistory(imported.roleplayHistory);
+      if (imported.onboarding !== undefined) {
+        setOnboarding(imported.onboarding);
+      }
+      if (imported.knowledge !== undefined) {
+        setKnowledge(imported.knowledge);
+      }
+      if (imported.meetingRecords !== undefined) {
+        setMeetingRecords(imported.meetingRecords);
+      }
+      if (imported.crmDrafts !== undefined) {
+        setCrmDrafts(imported.crmDrafts);
+      }
+      if (imported.outcomes !== undefined) {
+        setOutcomes(imported.outcomes);
+      }
+      if (imported.coachingPlans !== undefined) {
+        setCoachingPlans(imported.coachingPlans);
+      }
+      if (imported.actionedInsightIds !== undefined) {
+        setActionedInsightIds(imported.actionedInsightIds);
+      }
     },
-    [setDeals]
+    [setCrmDrafts, setDeals, setMeetingRecords]
   );
+
+  const resetAllWorkspaceData = useCallback(() => {
+    safeRemove('local', CSO_STORAGE_KEYS.workspace);
+    safeRemove('local', LEGACY_STORAGE_KEYS.workspaceV2Alt);
+    safeRemove('local', LEGACY_STORAGE_KEYS.coachingChecks);
+    safeRemove('local', LEGACY_STORAGE_KEYS.persona);
+    safeRemove('local', LEGACY_STORAGE_KEYS.deals);
+    safeRemove('local', LEGACY_STORAGE_KEYS.tier);
+    safeRemove('session', CSO_STORAGE_KEYS.preImportSnapshot);
+    clearKeysWithPrefix('local', CSO_STORAGE_KEYS.corruptPrefix);
+    clearKeysWithPrefix('local', CSO_STORAGE_KEYS.quoteSeqPrefix);
+    clearLastStorageError();
+    pendingQuoteNosRef.current.clear();
+
+    const clean = buildDefaultWorkspace(new Date());
+    latestWorkspaceRef.current = clean;
+    setPersona(clean.persona);
+    setDeals(clean.deals);
+    setPackageTier(clean.packageTier);
+    setCoachingChecks(clean.coachingChecks);
+    setRoleplayHistory(clean.roleplayHistory);
+    setOnboarding(clean.onboarding);
+    setKnowledge(clean.knowledge);
+    setMeetingRecords(clean.meetingRecords);
+    setCrmDrafts(clean.crmDrafts);
+    setOutcomes(clean.outcomes);
+    setCoachingPlans(clean.coachingPlans);
+    setActionedInsightIds(clean.actionedInsightIds);
+
+    safeSet('local', CSO_STORAGE_KEYS.workspace, JSON.stringify(clean));
+    refreshStorageStats();
+  }, [refreshStorageStats, setCrmDrafts, setDeals, setMeetingRecords]);
 
   const value = useMemo<SalesOSContextValue>(
     () => ({
       hydrated,
       storageBlocked,
       storageUnavailable: storageBlocked,
+      storageBytesUsed,
+      storageQuotaWarning,
       aiMode,
+      onboarding,
+      setOnboarding,
+      knowledge,
+      setKnowledge,
+      addProductFile,
+      removeProductFile,
+      addCaseStudy,
+      removeCaseStudy,
+      meetingRecords,
+      addMeetingRecord,
+      updateMeetingRecord,
+      crmDrafts,
+      applyCrmDraft,
+      dismissCrmDraft,
+      outcomes,
+      recordDealOutcome,
+      coachingPlans,
+      actionedInsightIds,
+      toggleInsightActioned,
       persona,
       activePreset,
       setPersona,
@@ -861,6 +1685,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       deals,
       upsertDeal,
       updateDeal,
+      deleteDeal,
       assignDealQuoteNo,
       moveDealStage,
       logActivity,
@@ -881,6 +1706,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       exportBackup,
       validateBackup,
       importBackup,
+      resetAllWorkspaceData,
       openDrawer,
       setOpenDrawer,
       packageTier,
@@ -889,7 +1715,26 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
     [
       hydrated,
       storageBlocked,
+      storageBytesUsed,
+      storageQuotaWarning,
       aiMode,
+      onboarding,
+      knowledge,
+      addProductFile,
+      removeProductFile,
+      addCaseStudy,
+      removeCaseStudy,
+      meetingRecords,
+      addMeetingRecord,
+      updateMeetingRecord,
+      crmDrafts,
+      applyCrmDraft,
+      dismissCrmDraft,
+      outcomes,
+      recordDealOutcome,
+      coachingPlans,
+      actionedInsightIds,
+      toggleInsightActioned,
       persona,
       activePreset,
       updatePersonaField,
@@ -900,6 +1745,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       deals,
       upsertDeal,
       updateDeal,
+      deleteDeal,
       assignDealQuoteNo,
       moveDealStage,
       logActivity,
@@ -917,6 +1763,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       exportBackup,
       validateBackup,
       importBackup,
+      resetAllWorkspaceData,
       openDrawer,
       packageTier,
     ]

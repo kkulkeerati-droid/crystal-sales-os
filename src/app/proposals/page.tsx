@@ -15,6 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { AgentHeader, StateBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { DealIntelligenceCard } from '@/components/proposals/DealIntelligenceCard';
 import { QuotationDocument } from '@/components/proposals/QuotationDocument';
@@ -25,6 +26,7 @@ import {
   computeProposalFinancials,
   type TierKey,
 } from '@/components/proposals/proposalHelpers';
+import { matchProductsAndCaseStudies } from '@/lib/agents/matcher';
 import {
   downloadTextFile,
   formatThaiDate,
@@ -47,8 +49,10 @@ export default function ProposalsPage() {
     deals,
     persona,
     activePreset,
+    knowledge,
     updateDeal,
     assignDealQuoteNo,
+    setOpenDrawer,
     kieSettings,
   } = useSalesOS();
 
@@ -171,6 +175,18 @@ export default function ProposalsPage() {
     const num = Number(monthlyLossInput);
     return Number.isFinite(num) && num > 0 ? num : 0;
   }, [monthlyLossInput]);
+
+  const a3Match = useMemo(
+    () =>
+      matchProductsAndCaseStudies({
+        painPoints: selectedDeal?.painPoints ?? [],
+        deal: selectedDeal,
+        persona,
+        preset: activePreset,
+        knowledge,
+      }),
+    [selectedDeal, persona, activePreset, knowledge]
+  );
 
   const tiers = useMemo(
     () => buildTiersForBaseValue(safeBaseValue, activePreset),
@@ -686,8 +702,87 @@ export default function ProposalsPage() {
           </section>
         </div>
 
-        {/* RIGHT COLUMN: Client-Ready A4 Quotation Document Preview */}
-        <div className="min-w-0 md:col-span-7 print:col-span-12">
+        {/* RIGHT COLUMN: A3 Recommended Match Strip + Client-Ready A4 Quotation Document Preview */}
+        <div className="min-w-0 space-y-4 md:col-span-7 print:col-span-12">
+          <section
+            data-no-print="true"
+            className="rounded-2xl border border-blue-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5 print:hidden"
+          >
+            <AgentHeader
+              agent="A3"
+              title="A3 · Recommended Match — แนะนำแพ็กเกจและเคสที่ตรงดีลนี้"
+              stateBadge={
+                <StateBadge
+                  state={a3Match.kbEmpty ? 'pending' : 'applied'}
+                  label={
+                    a3Match.kbEmpty
+                      ? 'Preset Fallback (KB ว่าง)'
+                      : 'อ้างอิงคลัง KB'
+                  }
+                />
+              }
+              rightSlot={
+                <button
+                  type="button"
+                  onClick={() => setSelectedTierKey(a3Match.recommendedTierKey)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+                >
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                  เลือกแพ็กเกจนี้
+                </button>
+              }
+            />
+
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs">
+                <p className="text-[11px] font-medium text-slate-500">
+                  แพ็กเกจที่แนะนำ ({a3Match.recommendedTierKey.toUpperCase()})
+                </p>
+                <p className="mt-0.5 font-semibold text-slate-900">
+                  {a3Match.recommendedTierName}
+                </p>
+                <p className="mt-1 leading-relaxed text-slate-600">
+                  {a3Match.recommendedTierReason}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs">
+                <p className="text-[11px] font-medium text-slate-500">
+                  Case Study ที่ตรง Pain Point
+                </p>
+                {a3Match.topCaseStudy ? (
+                  <>
+                    <p className="mt-0.5 font-semibold text-slate-900">
+                      {a3Match.topCaseStudy.customer}
+                    </p>
+                    <p className="mt-1 leading-relaxed text-slate-600">
+                      {a3Match.topCaseStudy.reason}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1 text-slate-500">
+                    ยังไม่มี Case Study ที่ตรงเงื่อนไข
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {a3Match.kbEmpty ? (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-800">
+                <span>
+                  คลังข้อมูลสินค้าและ Case Study (KB) ยังว่างอยู่ ระบบจึงใช้มาตรฐานกลุ่มธุรกิจแทนชั่วคราว
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenDrawer('onboarding')}
+                  className="font-semibold text-blue-700 hover:underline"
+                >
+                  อัปโหลดข้อมูลใน KB
+                </button>
+              </div>
+            ) : null}
+          </section>
+
           <QuotationDocument
             quotationNo={quotationNo}
             issueDate={docDate}
@@ -696,6 +791,7 @@ export default function ProposalsPage() {
             preset={activePreset}
             tiers={tiers}
             activeTier={activeTier}
+            recommendedTierKey={a3Match.recommendedTierKey}
             onSelectTier={setSelectedTierKey}
             financials={financials}
             showTaxBenefit={showTaxBenefit}

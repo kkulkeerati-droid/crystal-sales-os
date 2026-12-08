@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -11,21 +11,38 @@ import {
   FileText,
   Headphones,
   Loader2,
+  Plus,
   RefreshCw,
   Target,
+  Trash2,
 } from 'lucide-react';
+import { AgentBadge, StateBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import {
   formatDuration,
   formatPercent,
   formatThb,
 } from '@/lib/formatters';
-import type { LeadTemp } from '@/lib/types';
+import {
+  OBJECTION_CATEGORY_LABELS,
+  type LeadTemp,
+  type MeetingObjection,
+  type MeetingSkills,
+  type ObjectionCategory,
+  type StuckQuestion,
+} from '@/lib/types';
 import type {
   MeetingConfig,
   MeetingType,
   MomAnalysisResult,
 } from './recordTypes';
+
+export interface SavedDataHubConfirmation {
+  recordId: string;
+  draftId: string;
+  dealId: string;
+  companyName: string;
+}
 
 export interface MomResultPanelProps {
   result: MomAnalysisResult;
@@ -45,10 +62,26 @@ export interface MomResultPanelProps {
   onToggleTranscript: () => void;
   onReanalyze: () => void;
   processing: boolean;
-  savedDealId: string | null;
-  onSaveToCrm: () => void;
+  objections: MeetingObjection[];
+  onObjectionCategoryChange: (index: number, category: ObjectionCategory) => void;
+  stuckQuestions: StuckQuestion[];
+  onToggleStuckAnswered: (index: number) => void;
+  onAddStuckQuestion: (question: string) => void;
+  onRemoveStuckQuestion: (index: number) => void;
+  skills: MeetingSkills;
+  savedHubResult: SavedDataHubConfirmation | null;
+  onSaveToDataHub: () => void;
   onRematchRolePlay: () => void;
 }
+
+const OBJECTION_CATEGORIES: readonly ObjectionCategory[] = [
+  'price',
+  'product',
+  'competitor',
+  'timing',
+  'trust',
+  'other',
+] as const;
 
 export function MomResultPanel({
   result,
@@ -68,30 +101,34 @@ export function MomResultPanel({
   onToggleTranscript,
   onReanalyze,
   processing,
-  savedDealId,
-  onSaveToCrm,
+  objections,
+  onObjectionCategoryChange,
+  stuckQuestions,
+  onToggleStuckAnswered,
+  onAddStuckQuestion,
+  onRemoveStuckQuestion,
+  skills,
+  savedHubResult,
+  onSaveToDataHub,
   onRematchRolePlay,
 }: MomResultPanelProps) {
   const isKieAi = result.aiSource === 'kie-ai';
+  const [newQuestionInput, setNewQuestionInput] = useState('');
 
-  const subScores = [
-    { label: 'Opening & Context', score: result.mom.subScores.opening },
-    {
-      label:
-        meetingType === 'first_meeting'
-          ? 'Discovery & Pain Depth'
-          : 'Value & ROI Framing',
-      score: result.mom.subScores.discovery,
-    },
-    { label: 'Objection Handling', score: result.mom.subScores.objection },
-    {
-      label:
-        meetingType === 'first_meeting'
-          ? 'Proposal Booking'
-          : 'PO / Closing Commit',
-      score: result.mom.subScores.nextStep,
-    },
+  const skillBars = [
+    { label: 'Discovery (การค้นหาปัญหา)', score: skills.discovery },
+    { label: 'Objection (การตอบข้อโต้แย้ง)', score: skills.objection },
+    { label: 'Closing (การปิดนัด/ดีล)', score: skills.closing },
+    { label: 'Rapport (การสร้างความไว้วางใจ)', score: skills.rapport },
   ];
+
+  const handleAddQuestion = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newQuestionInput.trim();
+    if (!clean) return;
+    onAddStuckQuestion(clean);
+    setNewQuestionInput('');
+  };
 
   return (
     <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -99,15 +136,16 @@ export function MomResultPanel({
       <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-7">
         <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-slate-100 pb-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <AgentBadge agent="A4" />
               <h2 className="truncate text-sm font-semibold text-slate-900">
                 {meetingCfg.momTitle}
               </h2>
               <HelpTip
-                title="สรุปบันทึกการประชุม (MoM)"
-                what="แสดงสรุปประเด็นสำคัญ ปัญหาลูกค้า ข้อโต้แย้ง และขั้นตอนถัดไปจากข้อความจริงที่วิเคราะห์"
-                when="ตรวจสอบและแก้ไขชื่อบริษัท ผู้ติดต่อ หรือมูลค่าดีลก่อนกดบันทึกเข้า CRM"
-                result="ส่งต่อข้อมูลเข้า Pipeline CRM และหน้าสร้างใบเสนอราคาได้ทันทีโดยไม่ต้องพิมพ์ซ้ำ"
+                title="สรุปบันทึกการประชุม (MoM — A4 Hub)"
+                what="สกัดสรุปประเด็นสำคัญ Pain Points ข้อโต้แย้งแยกหมวดหมู่ และคำถามที่ลูกค้าถามติดขัด เพื่อส่งต่อไปยัง A5-A10"
+                when="ตรวจสอบชื่อบริษัท ผู้ติดต่อ หมวดข้อโต้แย้ง และคำถามที่ติดก่อนกด Save to Data Hub"
+                result="บันทึกเข้าศูนย์กลาง A4 สร้างร่าง A5 ใน CRM และอัปเดตข้อมูลให้ A6-A10 ทันที"
               />
             </div>
             <p className="mt-0.5 break-words text-xs text-slate-500 tabular-nums">
@@ -245,17 +283,122 @@ export function MomResultPanel({
 
             <div className="min-w-0">
               <h3 className="text-xs font-semibold text-slate-900">
-                {meetingCfg.rightListTitle}
+                {meetingCfg.rightListTitle} (แยกหมวดหมู่ A4)
               </h3>
-              <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-700">
-                {result.mom.objections.map((obj, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
-                    <span className="min-w-0 break-words">{obj}</span>
+              <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700">
+                {objections.map((obj, i) => (
+                  <li
+                    key={i}
+                    className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5"
+                  >
+                    <p className="break-words text-slate-800">{obj.text}</p>
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] text-slate-500">
+                        หมวดหมู่:
+                      </span>
+                      <select
+                        aria-label={`หมวดหมู่ข้อโต้แย้ง ${i + 1}`}
+                        value={obj.category}
+                        onChange={(e) =>
+                          onObjectionCategoryChange(
+                            i,
+                            e.target.value as ObjectionCategory
+                          )
+                        }
+                        className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+                      >
+                        {OBJECTION_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {OBJECTION_CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </li>
                 ))}
               </ul>
             </div>
+          </div>
+
+          {/* Stuck Questions (Editable for A9 & A8) */}
+          <div className="py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-xs font-semibold text-slate-900">
+                  คำถามที่ลูกค้าถาม / จุดที่เซลส์ติด (ส่งต่อ A9 Quiz & A8)
+                </h3>
+                <HelpTip
+                  title="คำถามที่ติดในห้องประชุม (Stuck Questions)"
+                  what="รายการคำถามเชิงเทคนิค ราคา หรือเงื่อนไขที่ลูกค้าถามระหว่างคุย"
+                  when="ตรวจสอบหรือเพิ่มคำถามที่ยังตอบไม่คล่องก่อนกด Save to Data Hub"
+                  result="ส่งข้อมูลไปสร้างแบบทดสอบ A9 และวิเคราะห์ช่องว่างสินค้าใน A8 อัตโนมัติ"
+                />
+              </div>
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                {stuckQuestions.length} รายการ
+              </span>
+            </div>
+
+            {stuckQuestions.length > 0 ? (
+              <ul className="mt-2.5 space-y-2">
+                {stuckQuestions.map((sq, idx) => (
+                  <li
+                    key={idx}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 break-words text-slate-800">
+                      {sq.question}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onToggleStuckAnswered(idx)}
+                        className={`rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                          sq.answered
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-amber-200 bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {sq.answered ? 'ตอบได้แล้ว' : 'ยังไม่คล่อง'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`ลบคำถามที่ ${idx + 1}`}
+                        onClick={() => onRemoveStuckQuestion(idx)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-200/60 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-xs text-slate-400">
+                ยังไม่พบคำถามเฉพาะเจาะจงในบทสนทนา — สามารถพิมพ์เพิ่มด้านล่างได้
+              </p>
+            )}
+
+            <form
+              onSubmit={handleAddQuestion}
+              className="mt-2.5 flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={newQuestionInput}
+                onChange={(e) => setNewQuestionInput(e.target.value)}
+                placeholder="เพิ่มคำถามที่ลูกค้าถามติด เช่น รองรับการเชื่อม ERP SAP หรือไม่..."
+                className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!newQuestionInput.trim()}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-45"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                เพิ่มคำถาม
+              </button>
+            </form>
           </div>
 
           <div className="py-3.5">
@@ -276,7 +419,7 @@ export function MomResultPanel({
             <div className="flex items-center gap-1.5">
               <Target className="h-3.5 w-3.5 text-blue-600" strokeWidth={1.75} />
               <h3 className="text-xs font-semibold text-blue-700">
-                Develop: สิ่งที่ผู้ขายควรเน้นต่อ
+                Develop: สิ่งที่ผู้ขายควรเน้นต่อ ({meetingType === 'first_meeting' ? 'First Meeting' : 'Proposal Meeting'})
               </h3>
             </div>
             <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-700">
@@ -345,18 +488,18 @@ export function MomResultPanel({
         </div>
       </div>
 
-      {/* Right: Call Scorecard + CRM & Proposal Handoff */}
+      {/* Right: Call Scorecard (4 Skills) + A4 -> A5-A10 Data Hub Handoff */}
       <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-5">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <h2 className="text-sm font-semibold text-slate-900">
-                Call Scorecard
+                Call Scorecard (4 ทักษะ A4)
               </h2>
               <HelpTip
-                title="คะแนนคุณภาพการสนทนา"
-                what="ประเมินความครบถ้วนของบทสนทนา 4 แกน ได้แก่ การเปิดประเด็น การสำรวจปัญหา การตอบข้อโต้แย้ง และการนัดหมายถัดไป"
-                when="ดูหลังวิเคราะห์ข้อความหรือเสียงเสร็จเพื่อเช็กจุดที่ควรเสริมก่อนส่งใบเสนอราคา"
+                title="คะแนนคุณภาพการสนทนา 4 แกน"
+                what="ประเมิน Discovery, Objection, Closing และ Rapport (0-100) เพื่อส่งเข้าแผน Coaching A7 และโจทย์ฝึกซ้อม A10"
+                when="ตรวจสอบหลังวิเคราะห์ข้อความหรือเสียงเสร็จก่อนบันทึกลง Data Hub"
                 result="คะแนนตั้งแต่ 80 ขึ้นไปถือว่าผ่านเกณฑ์มาตรฐาน หากต่ำกว่าแนะนำให้กดซ้อมใน Role-Play"
               />
             </div>
@@ -379,12 +522,12 @@ export function MomResultPanel({
             <span className="text-sm text-slate-400 tabular-nums">/ 100</span>
           </div>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            มูลค่าดีลประเมิน: {formatThb(estimatedValue)} · ขั้นเป้าหมาย:{' '}
+            มูลค่าดีลประเมิน: {formatThb(estimatedValue)} · ขั้นเป้าหมาย A5:{' '}
             {meetingCfg.targetStageLabel}
           </p>
 
           <div className="mt-6 space-y-3.5">
-            {subScores.map((item) => (
+            {skillBars.map((item) => (
               <div key={item.label}>
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="min-w-0 truncate text-slate-600">
@@ -407,39 +550,52 @@ export function MomResultPanel({
 
         {/* Action CTAs */}
         <div className="mt-8 space-y-2.5 border-t border-slate-100 pt-5">
-          {savedDealId ? (
-            <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-emerald-800">
-                <span className="inline-flex items-center gap-1.5">
+          {savedHubResult ? (
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
                   <CheckCircle2
                     className="h-4 w-4 shrink-0 text-emerald-600"
                     strokeWidth={1.75}
                   />
-                  บันทึกดีลเข้า CRM ({meetingCfg.targetStageLabel}) แล้ว
+                  บันทึกลง Data Hub แล้ว ({savedHubResult.companyName})
                 </span>
-                <Link
-                  href="/crm"
-                  className="font-semibold text-emerald-800 underline hover:text-emerald-950"
-                >
-                  เปิดดูใน CRM
-                </Link>
+                <StateBadge state="applied" label="Synced A4 -> A5-A10" />
               </div>
 
-              <div className="flex items-center gap-2">
+              <p className="text-[11px] leading-relaxed text-emerald-800">
+                ระบบสร้างร่างอัปเดต CRM (A5 Draft) และอัปเดตคะแนน/สัญญาณให้ A6–A10 เรียบร้อยแล้ว
+              </p>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Link
-                  href={`/proposals?dealId=${encodeURIComponent(savedDealId)}`}
-                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+                  href={`/crm?dealId=${encodeURIComponent(savedHubResult.dealId)}`}
+                  className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/60"
+                >
+                  ตรวจร่าง A5 ใน CRM
+                  <ArrowRight className="h-3 w-3" strokeWidth={2} />
+                </Link>
+                <Link
+                  href="/insights"
+                  className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/60"
+                >
+                  ดู Insights (A6 & A8)
+                  <ArrowRight className="h-3 w-3" strokeWidth={2} />
+                </Link>
+                <Link
+                  href="/team"
+                  className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/60"
+                >
+                  ดู Coaching (A7 & A9)
+                  <ArrowRight className="h-3 w-3" strokeWidth={2} />
+                </Link>
+                <Link
+                  href={`/proposals?dealId=${encodeURIComponent(savedHubResult.dealId)}`}
+                  className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2.5 text-xs font-semibold text-white hover:bg-blue-700"
                 >
                   <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  สร้าง Proposal จากดีลนี้
-                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+                  สร้าง Proposal
                 </Link>
-                <HelpTip
-                  title="สร้าง Proposal จากดีลนี้"
-                  what="เปิดหน้าสร้างใบเสนอราคาพร้อมดึงข้อมูลบริษัท มูลค่าประเมิน และปัญหาลูกค้าจากดีลที่เพิ่งบันทึก"
-                  when="กดทันทีหลังบันทึก MoM ลง CRM เสร็จเพื่อออกใบเสนอราคาต่อในขั้นตอนเดียว"
-                  result="พาไปหน้า /proposals โดยเลือกดีลนี้ให้อัตโนมัติ"
-                />
               </div>
             </div>
           ) : null}
@@ -447,19 +603,19 @@ export function MomResultPanel({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onSaveToCrm}
+              onClick={onSaveToDataHub}
               className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
             >
               <Database className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               <span className="truncate">
-                บันทึกเข้า CRM ({meetingCfg.targetStageLabel})
+                Save to Data Hub (A4 -&gt; A5-A10)
               </span>
             </button>
             <HelpTip
-              title="บันทึกเข้า CRM"
-              what="สร้างหรืออัปเดตดีลใน Pipeline CRM ด้วยข้อมูลจาก MoM ชุดนี้"
-              when="กดเมื่อตรวจสอบชื่อลูกค้า มูลค่าประเมิน และสรุปเนื้อหาเรียบร้อยแล้ว"
-              result="บันทึกดีลลง CRM ทันทีและเปิดปุ่มลัด สร้าง Proposal จากดีลนี้"
+              title="Save to Data Hub (A4 -> A5-A10)"
+              what="บันทึก MeetingRecord ลงศูนย์กลางข้อมูล A4 เพื่อสร้างร่างอัปเดต CRM (A5) และป้อนข้อมูลจริงให้ A6–A10"
+              when="กดเมื่อตรวจชื่อบริษัท พนักงานขาย ข้อโต้แย้ง และคำถามที่ติดเรียบร้อยแล้ว"
+              result="สร้าง A5 Draft รออนุมัติในหน้า /crm และอัปเดตแผนพัฒนา A7 ทันที"
             />
           </div>
 

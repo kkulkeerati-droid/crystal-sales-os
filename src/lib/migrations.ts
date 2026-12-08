@@ -1,6 +1,12 @@
 import { INITIAL_DEALS, INITIAL_ROLEPLAY_HISTORY } from './mock-data';
 import { localTodayIsoDate } from './formatters';
 import {
+  buildInitialCoachingPlans,
+  buildInitialCrmDrafts,
+  buildInitialDealOutcomes,
+  buildInitialMeetingRecords,
+} from './seedMeetings';
+import {
   CSO_STORAGE_KEYS,
   LEGACY_STORAGE_KEYS,
   safeGet,
@@ -13,20 +19,49 @@ import {
   type ActivityKind,
   type BantFlags,
   type BusinessPersona,
+  type CaseStudy,
+  type CoachingPlan,
+  type ConfidenceLevel,
+  type CrmDraft,
+  type CrmDraftFieldChange,
+  type CrmDraftStatus,
+  type CrmName,
   type Deal,
   type DealActivity,
+  type DealOutcome,
   type DealStage,
   type KieSettings,
   type KieSettingsPublic,
   type KieTier,
+  type KnowledgeBase,
   type LeadTemp,
   type LossReason,
+  type MeetingObjection,
+  type MeetingRecord,
+  type MeetingSkillKey,
+  type MeetingStage,
+  type ObjectionCategory,
+  type OnboardingConfig,
   type PackageTier,
+  type PrepBrief,
+  type PrepBriefItem,
+  type PrepSourceType,
+  type ProductFile,
   type RoleplayRecord,
+  type StuckQuestion,
 } from './types';
 
 export const MAX_DEAL_ACTIVITIES = 50;
 export const MAX_ROLEPLAY_PER_BUCKET = 15;
+export const MAX_PRODUCT_FILE_BYTES = 200 * 1024; // 200 KB text cap
+export const MAX_TRANSCRIPT_BYTES = 100 * 1024; // 100 KB text cap
+
+export const EMPTY_KNOWLEDGE_BASE: KnowledgeBase = {
+  websiteUrl: '',
+  fanpageUrl: '',
+  productFiles: [],
+  caseStudies: [],
+};
 
 export const EMPTY_PERSONA: BusinessPersona = {
   presetId: '',
@@ -82,6 +117,55 @@ const VALID_KIE_TIERS: readonly KieTier[] = [
   'enterprise',
 ] as const;
 
+const VALID_CRM_NAMES: readonly CrmName[] = [
+  'hubspot',
+  'salesforce',
+  'pipedrive',
+  'zoho',
+  'gsheet',
+  'excel',
+  'other',
+] as const;
+
+const VALID_MEETING_STAGES: readonly MeetingStage[] = [
+  'first',
+  'proposal',
+] as const;
+
+const VALID_OBJECTION_CATEGORIES: readonly ObjectionCategory[] = [
+  'price',
+  'product',
+  'competitor',
+  'timing',
+  'trust',
+  'other',
+] as const;
+
+const VALID_SKILL_KEYS: readonly MeetingSkillKey[] = [
+  'discovery',
+  'objection',
+  'closing',
+  'rapport',
+] as const;
+
+const VALID_DRAFT_STATUSES: readonly CrmDraftStatus[] = [
+  'draft',
+  'applied',
+  'dismissed',
+] as const;
+
+const VALID_PREP_SOURCES: readonly PrepSourceType[] = [
+  'url',
+  'pasted',
+  'hypothesis',
+] as const;
+
+const VALID_CONFIDENCE_LEVELS: readonly ConfidenceLevel[] = [
+  'low',
+  'medium',
+  'high',
+] as const;
+
 export interface PersistedWorkspaceV2 {
   schemaVersion: typeof SCHEMA_VERSION;
   persona: BusinessPersona;
@@ -89,6 +173,13 @@ export interface PersistedWorkspaceV2 {
   packageTier: PackageTier;
   coachingChecks: Record<string, boolean>;
   roleplayHistory: RoleplayRecord[];
+  onboarding: OnboardingConfig | null;
+  knowledge: KnowledgeBase;
+  meetingRecords: MeetingRecord[];
+  crmDrafts: CrmDraft[];
+  outcomes: DealOutcome[];
+  coachingPlans: CoachingPlan[];
+  actionedInsightIds: string[];
 }
 
 export interface MigrationBootResult {
@@ -109,6 +200,492 @@ function isNonEmptyString(val: unknown): val is string {
 function isValidIsoTimestamp(val: unknown): val is string {
   if (!isNonEmptyString(val)) return false;
   return !Number.isNaN(Date.parse(val));
+}
+
+export function utf8ByteLength(str: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).byteLength;
+  }
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.byteLength(str, 'utf8');
+  }
+  return str.length * 2;
+}
+
+export function truncateUtf8Bytes(str: string, maxBytes: number): string {
+  if (utf8ByteLength(str) <= maxBytes) return str;
+  let low = 0;
+  let high = str.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (utf8ByteLength(str.slice(0, mid)) <= maxBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return str.slice(0, low);
+}
+
+export function normalizeHttpsUrl(raw: unknown): {
+  value: string;
+  valid: boolean;
+} {
+  if (typeof raw !== 'string') return { value: '', valid: true };
+  const trimmed = raw.trim();
+  if (!trimmed) return { value: '', valid: true };
+
+  // Block dangerous schemes
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) {
+    return { value: trimmed, valid: false };
+  }
+
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { value: trimmed, valid: false };
+    }
+    if (!parsed.hostname || !parsed.hostname.includes('.')) {
+      return { value: trimmed, valid: false };
+    }
+    return { value: parsed.toString(), valid: true };
+  } catch {
+    return { value: trimmed, valid: false };
+  }
+}
+
+function clampScore(val: unknown, fallback = 70): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
+
+function sanitizeStringArray(raw: unknown, maxItems = 50): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim())
+    .slice(0, maxItems);
+}
+
+export function migratePrepBrief(
+  raw: unknown,
+  fallbackNowIso: string = new Date().toISOString()
+): PrepBrief | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const company = typeof raw.company === 'string' ? raw.company.trim() : '';
+  if (!company) return undefined;
+
+  const parseItems = (arr: unknown): PrepBriefItem[] => {
+    if (!Array.isArray(arr)) return [];
+    const items: PrepBriefItem[] = [];
+    for (const entry of arr) {
+      if (!isPlainObject(entry) || !isNonEmptyString(entry.text)) continue;
+      const source: PrepSourceType =
+        typeof entry.source === 'string' &&
+        (VALID_PREP_SOURCES as readonly string[]).includes(entry.source)
+          ? (entry.source as PrepSourceType)
+          : 'hypothesis';
+      const confidence: ConfidenceLevel =
+        typeof entry.confidence === 'string' &&
+        (VALID_CONFIDENCE_LEVELS as readonly string[]).includes(entry.confidence)
+          ? (entry.confidence as ConfidenceLevel)
+          : 'medium';
+      items.push({
+        text: entry.text.trim(),
+        source,
+        confidence,
+        ...(entry.needsVerification !== undefined
+          ? { needsVerification: Boolean(entry.needsVerification) }
+          : {}),
+      });
+    }
+    return items.slice(0, 20);
+  };
+
+  const urlNorm = normalizeHttpsUrl(raw.url);
+
+  return {
+    id: isNonEmptyString(raw.id) ? raw.id.trim() : `brief-${Date.now()}`,
+    company,
+    ...(urlNorm.valid && urlNorm.value ? { url: urlNorm.value } : {}),
+    generatedAt: isValidIsoTimestamp(raw.generatedAt)
+      ? raw.generatedAt
+      : fallbackNowIso,
+    ...(isNonEmptyString(raw.dealId) ? { dealId: raw.dealId.trim() } : {}),
+    snapshot: parseItems(raw.snapshot),
+    likelyPains: parseItems(raw.likelyPains),
+    talkingPoints: parseItems(raw.talkingPoints),
+    questionsToAsk: parseItems(raw.questionsToAsk),
+    suggestedProductNames: sanitizeStringArray(raw.suggestedProductNames, 20),
+    suggestedCaseStudyIds: sanitizeStringArray(raw.suggestedCaseStudyIds, 20),
+  };
+}
+
+export function migrateOnboarding(raw: unknown): OnboardingConfig | null {
+  if (!isPlainObject(raw)) return null;
+  const rawTeam = Number(raw.teamSize);
+  const teamSize = Number.isFinite(rawTeam)
+    ? Math.max(1, Math.min(500, Math.round(rawTeam)))
+    : 5;
+  const hasExistingCrm = Boolean(raw.hasExistingCrm);
+  const crmName: CrmName | undefined =
+    hasExistingCrm &&
+    typeof raw.crmName === 'string' &&
+    (VALID_CRM_NAMES as readonly string[]).includes(raw.crmName)
+      ? (raw.crmName as CrmName)
+      : hasExistingCrm
+      ? 'other'
+      : undefined;
+
+  return {
+    ...(isValidIsoTimestamp(raw.completedAt)
+      ? { completedAt: raw.completedAt }
+      : {}),
+    ...(isValidIsoTimestamp(raw.skippedAt) ? { skippedAt: raw.skippedAt } : {}),
+    industryPreset: isNonEmptyString(raw.industryPreset)
+      ? raw.industryPreset.trim()
+      : 'b2b-saas',
+    teamSize,
+    hasExistingCrm,
+    ...(crmName ? { crmName } : {}),
+    wantsApiSync: Boolean(hasExistingCrm && raw.wantsApiSync),
+  };
+}
+
+export function migrateKnowledgeBase(
+  raw: unknown,
+  nowIso: string = new Date().toISOString()
+): KnowledgeBase {
+  if (!isPlainObject(raw)) {
+    return {
+      websiteUrl: '',
+      fanpageUrl: '',
+      productFiles: [],
+      caseStudies: [],
+    };
+  }
+
+  const webNorm = normalizeHttpsUrl(raw.websiteUrl);
+  const fbNorm = normalizeHttpsUrl(raw.fanpageUrl);
+
+  const productFiles: ProductFile[] = [];
+  if (Array.isArray(raw.productFiles)) {
+    raw.productFiles.forEach((item, idx) => {
+      if (!isPlainObject(item)) return;
+      const name = isNonEmptyString(item.name) ? item.name.trim() : '';
+      const rawText = typeof item.text === 'string' ? item.text : '';
+      if (!name || !rawText.trim()) return;
+      productFiles.push({
+        id: isNonEmptyString(item.id) ? item.id.trim() : `pf-mig-${idx + 1}`,
+        name,
+        text: truncateUtf8Bytes(rawText, MAX_PRODUCT_FILE_BYTES),
+        addedAt: isValidIsoTimestamp(item.addedAt) ? item.addedAt : nowIso,
+      });
+    });
+  }
+
+  const caseStudies: CaseStudy[] = [];
+  if (Array.isArray(raw.caseStudies)) {
+    raw.caseStudies.forEach((item, idx) => {
+      if (!isPlainObject(item)) return;
+      const customer = isNonEmptyString(item.customer)
+        ? item.customer.trim()
+        : '';
+      const problem = isNonEmptyString(item.problem) ? item.problem.trim() : '';
+      const solution = isNonEmptyString(item.solution)
+        ? item.solution.trim()
+        : '';
+      const result = isNonEmptyString(item.result) ? item.result.trim() : '';
+      if (!customer || (!problem && !solution && !result)) return;
+      const productIds = sanitizeStringArray(item.productIds, 20);
+      caseStudies.push({
+        id: isNonEmptyString(item.id) ? item.id.trim() : `cs-mig-${idx + 1}`,
+        customer,
+        ...(isNonEmptyString(item.industry)
+          ? { industry: item.industry.trim() }
+          : {}),
+        problem,
+        solution,
+        result,
+        ...(productIds.length > 0 ? { productIds } : {}),
+      });
+    });
+  }
+
+  return {
+    websiteUrl: webNorm.valid ? webNorm.value : '',
+    fanpageUrl: fbNorm.valid ? fbNorm.value : '',
+    productFiles: productFiles.slice(0, 30),
+    caseStudies: caseStudies.slice(0, 50),
+  };
+}
+
+export function migrateMeetingRecords(
+  raw: unknown,
+  nowIso: string = new Date().toISOString()
+): MeetingRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const list: MeetingRecord[] = [];
+
+  raw.forEach((item, idx) => {
+    if (!isPlainObject(item)) return;
+    const rawMom = isPlainObject(item.mom) ? item.mom : {};
+    const summary = isNonEmptyString(rawMom.summary)
+      ? rawMom.summary.trim()
+      : '';
+    if (!summary) return;
+
+    const stage: MeetingStage =
+      typeof item.stage === 'string' &&
+      (VALID_MEETING_STAGES as readonly string[]).includes(item.stage)
+        ? (item.stage as MeetingStage)
+        : 'first';
+
+    const objections: MeetingObjection[] = [];
+    if (Array.isArray(item.objections)) {
+      for (const obj of item.objections) {
+        if (!isPlainObject(obj) || !isNonEmptyString(obj.text)) continue;
+        const category: ObjectionCategory =
+          typeof obj.category === 'string' &&
+          (VALID_OBJECTION_CATEGORIES as readonly string[]).includes(
+            obj.category
+          )
+            ? (obj.category as ObjectionCategory)
+            : 'other';
+        objections.push({
+          text: obj.text.trim(),
+          category,
+          ...(isNonEmptyString(obj.productId)
+            ? { productId: obj.productId.trim() }
+            : {}),
+        });
+      }
+    }
+
+    const stuckQuestions: StuckQuestion[] = [];
+    if (Array.isArray(item.stuckQuestions)) {
+      for (const sq of item.stuckQuestions) {
+        if (!isPlainObject(sq) || !isNonEmptyString(sq.question)) continue;
+        stuckQuestions.push({
+          question: sq.question.trim(),
+          answered: Boolean(sq.answered),
+          ...(isNonEmptyString(sq.productId)
+            ? { productId: sq.productId.trim() }
+            : {}),
+        });
+      }
+    }
+
+    const rawSkills = isPlainObject(item.skills) ? item.skills : {};
+    const transcript =
+      typeof item.transcript === 'string' && item.transcript.trim().length > 0
+        ? truncateUtf8Bytes(item.transcript, MAX_TRANSCRIPT_BYTES)
+        : undefined;
+
+    const durationMin =
+      typeof item.durationMin === 'number' &&
+      Number.isFinite(item.durationMin) &&
+      item.durationMin >= 0
+        ? Math.round(item.durationMin)
+        : undefined;
+
+    list.push({
+      id: isNonEmptyString(item.id) ? item.id.trim() : `rec-mig-${idx + 1}`,
+      dealId: isNonEmptyString(item.dealId)
+        ? item.dealId.trim()
+        : 'unassigned',
+      repId: isNonEmptyString(item.repId) ? item.repId.trim() : 'rep-nat',
+      stage,
+      recordedAt: isValidIsoTimestamp(item.recordedAt)
+        ? item.recordedAt
+        : nowIso,
+      ...(durationMin !== undefined ? { durationMin } : {}),
+      mom: {
+        summary,
+        painPoints: sanitizeStringArray(rawMom.painPoints, 20),
+        ...(isNonEmptyString(rawMom.budget)
+          ? { budget: rawMom.budget.trim() }
+          : {}),
+        decisionMakers: sanitizeStringArray(rawMom.decisionMakers, 15),
+        nextSteps: sanitizeStringArray(rawMom.nextSteps, 15),
+      },
+      objections: objections.slice(0, 20),
+      stuckQuestions: stuckQuestions.slice(0, 20),
+      skills: {
+        discovery: clampScore(rawSkills.discovery, 70),
+        objection: clampScore(rawSkills.objection, 70),
+        closing: clampScore(rawSkills.closing, 70),
+        rapport: clampScore(rawSkills.rapport, 70),
+      },
+      ...(transcript ? { transcript } : {}),
+    });
+  });
+
+  return list.slice(0, 200);
+}
+
+export function migrateCrmDrafts(
+  raw: unknown,
+  nowIso: string = new Date().toISOString()
+): CrmDraft[] {
+  if (!Array.isArray(raw)) return [];
+  const list: CrmDraft[] = [];
+
+  raw.forEach((item, idx) => {
+    if (!isPlainObject(item)) return;
+    const recordId = isNonEmptyString(item.recordId)
+      ? item.recordId.trim()
+      : '';
+    const dealId = isNonEmptyString(item.dealId) ? item.dealId.trim() : '';
+    if (!recordId || !dealId) return;
+
+    const status: CrmDraftStatus =
+      typeof item.status === 'string' &&
+      (VALID_DRAFT_STATUSES as readonly string[]).includes(item.status)
+        ? (item.status as CrmDraftStatus)
+        : 'draft';
+
+    const changes: CrmDraftFieldChange[] = [];
+    if (Array.isArray(item.changes)) {
+      for (const ch of item.changes) {
+        if (!isPlainObject(ch) || !isNonEmptyString(ch.field)) continue;
+        changes.push({
+          field: ch.field.trim(),
+          label: isNonEmptyString(ch.label) ? ch.label.trim() : ch.field.trim(),
+          before: typeof ch.before === 'string' ? ch.before : '-',
+          after: typeof ch.after === 'string' ? ch.after : '-',
+        });
+      }
+    }
+
+    const suggestedStage =
+      typeof item.suggestedStage === 'string' &&
+      (VALID_STAGES as readonly string[]).includes(item.suggestedStage)
+        ? (item.suggestedStage as DealStage)
+        : undefined;
+
+    const suggestedTemp =
+      typeof item.suggestedTemp === 'string' &&
+      (VALID_TEMPS as readonly string[]).includes(item.suggestedTemp)
+        ? (item.suggestedTemp as LeadTemp)
+        : undefined;
+
+    const rawBant = isPlainObject(item.suggestedBant)
+      ? item.suggestedBant
+      : undefined;
+    const suggestedBant: Partial<BantFlags> | undefined = rawBant
+      ? {
+          ...(rawBant.budget !== undefined
+            ? { budget: Boolean(rawBant.budget) }
+            : {}),
+          ...(rawBant.authority !== undefined
+            ? { authority: Boolean(rawBant.authority) }
+            : {}),
+          ...(rawBant.need !== undefined ? { need: Boolean(rawBant.need) } : {}),
+          ...(rawBant.timeline !== undefined
+            ? { timeline: Boolean(rawBant.timeline) }
+            : {}),
+        }
+      : undefined;
+
+    list.push({
+      id: isNonEmptyString(item.id) ? item.id.trim() : `draft-mig-${idx + 1}`,
+      recordId,
+      dealId,
+      createdAt: isValidIsoTimestamp(item.createdAt) ? item.createdAt : nowIso,
+      status,
+      ...(isValidIsoTimestamp(item.appliedAt)
+        ? { appliedAt: item.appliedAt }
+        : {}),
+      summary: isNonEmptyString(item.summary)
+        ? item.summary.trim()
+        : 'ร่างอัปเดต CRM จากบันทึกประชุม A4',
+      ...(suggestedStage ? { suggestedStage } : {}),
+      ...(suggestedTemp ? { suggestedTemp } : {}),
+      ...(isNonEmptyString(item.suggestedNextFollowUpDate)
+        ? { suggestedNextFollowUpDate: item.suggestedNextFollowUpDate.trim() }
+        : {}),
+      ...(Array.isArray(item.suggestedPainPoints)
+        ? { suggestedPainPoints: sanitizeStringArray(item.suggestedPainPoints, 20) }
+        : {}),
+      ...(isNonEmptyString(item.suggestedObjection)
+        ? { suggestedObjection: item.suggestedObjection.trim() }
+        : {}),
+      ...(isNonEmptyString(item.suggestedNotes)
+        ? { suggestedNotes: item.suggestedNotes.trim() }
+        : {}),
+      ...(suggestedBant ? { suggestedBant } : {}),
+      changes,
+    });
+  });
+
+  return list.slice(0, 200);
+}
+
+export function migrateDealOutcomes(
+  raw: unknown,
+  nowIso: string = new Date().toISOString()
+): DealOutcome[] {
+  if (!Array.isArray(raw)) return [];
+  const list: DealOutcome[] = [];
+
+  for (const item of raw) {
+    if (!isPlainObject(item) || !isNonEmptyString(item.dealId)) continue;
+    const result =
+      item.result === 'won' || item.result === 'lost' ? item.result : null;
+    if (!result) continue;
+
+    list.push({
+      dealId: item.dealId.trim(),
+      result,
+      closedAt: isValidIsoTimestamp(item.closedAt) ? item.closedAt : nowIso,
+      reasons: sanitizeStringArray(item.reasons, 10),
+      evidenceRecordIds: sanitizeStringArray(item.evidenceRecordIds, 20),
+      ...(isNonEmptyString(item.note) ? { note: item.note.trim() } : {}),
+    });
+  }
+
+  return list.slice(0, 200);
+}
+
+export function migrateCoachingPlans(
+  raw: unknown,
+  nowIso: string = new Date().toISOString()
+): CoachingPlan[] {
+  if (!Array.isArray(raw)) return [];
+  const list: CoachingPlan[] = [];
+
+  for (const item of raw) {
+    if (!isPlainObject(item) || !isNonEmptyString(item.repId)) continue;
+    const focusSkills = Array.isArray(item.focusSkills)
+      ? item.focusSkills.filter(
+          (k): k is MeetingSkillKey =>
+            typeof k === 'string' &&
+            (VALID_SKILL_KEYS as readonly string[]).includes(k)
+        )
+      : [];
+
+    list.push({
+      repId: item.repId.trim(),
+      focusSkills: focusSkills.length > 0 ? focusSkills : ['objection', 'closing'],
+      d30: sanitizeStringArray(item.d30, 10),
+      d60: sanitizeStringArray(item.d60, 10),
+      d90: sanitizeStringArray(item.d90, 10),
+      basedOnRecordIds: sanitizeStringArray(item.basedOnRecordIds, 50),
+      updatedAt: isValidIsoTimestamp(item.updatedAt) ? item.updatedAt : nowIso,
+    });
+  }
+
+  return list.slice(0, 100);
+}
+
+export function migrateActionedInsightIds(raw: unknown): string[] {
+  return Array.from(new Set(sanitizeStringArray(raw, 200)));
 }
 
 const CORRUPT_SECRET_JSON_RE =
@@ -264,6 +841,8 @@ export function migrateDeal(
       ? raw.floorValue
       : undefined;
 
+  const prepBrief = migratePrepBrief(raw.prepBrief, updatedAt);
+
   return {
     id,
     company,
@@ -308,6 +887,7 @@ export function migrateDeal(
     ...(lossNote !== undefined ? { lossNote } : {}),
     ...(discountPct !== undefined ? { discountPct } : {}),
     ...(floorValue !== undefined ? { floorValue } : {}),
+    ...(prepBrief !== undefined ? { prepBrief } : {}),
     createdAt,
     updatedAt,
     activities: migrateActivities(raw.activities, createdAt),
@@ -715,14 +1295,33 @@ function migrateKieSettingsStorage(): {
   };
 }
 
-function buildDefaultWorkspace(nowIso: string): PersistedWorkspaceV2 {
+export function buildDefaultWorkspace(
+  now: Date = new Date()
+): PersistedWorkspaceV2 {
+  const safeNow =
+    now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const nowIso = safeNow.toISOString();
+  const deals = migrateDeals(INITIAL_DEALS, nowIso);
+  const meetingRecords = buildInitialMeetingRecords(safeNow);
   return {
     schemaVersion: SCHEMA_VERSION,
     persona: { ...EMPTY_PERSONA },
-    deals: migrateDeals(INITIAL_DEALS, nowIso),
+    deals,
     packageTier: 'full',
     coachingChecks: {},
     roleplayHistory: migrateRoleplayHistory(INITIAL_ROLEPLAY_HISTORY, nowIso),
+    onboarding: null,
+    knowledge: {
+      websiteUrl: '',
+      fanpageUrl: '',
+      productFiles: [],
+      caseStudies: [],
+    },
+    meetingRecords,
+    crmDrafts: buildInitialCrmDrafts(meetingRecords, deals, nowIso),
+    outcomes: buildInitialDealOutcomes(safeNow),
+    coachingPlans: buildInitialCoachingPlans(meetingRecords, nowIso),
+    actionedInsightIds: [],
   };
 }
 
@@ -736,8 +1335,15 @@ export function runMigrations(now: Date = new Date()): MigrationBootResult {
   // 1. Migrate Kie settings & enforce strict apiKey storage separation first
   const { kieSettings, kieVerified } = migrateKieSettingsStorage();
 
-  // 2. Check V2 cso.workspace first
-  const rawWorkspace = safeGet('local', CSO_STORAGE_KEYS.workspace);
+  // 2. Check V2 cso.workspace first (and fallback to legacy crystal-sales-os:v2 key)
+  const rawPrimaryWorkspace = safeGet('local', CSO_STORAGE_KEYS.workspace);
+  const rawAltWorkspace =
+    rawPrimaryWorkspace === null
+      ? safeGet('local', LEGACY_STORAGE_KEYS.workspaceV2Alt)
+      : null;
+  const rawWorkspace = rawPrimaryWorkspace ?? rawAltWorkspace;
+  const cameFromAltKey = rawPrimaryWorkspace === null && rawAltWorkspace !== null;
+
   if (rawWorkspace !== null) {
     try {
       const parsed = JSON.parse(rawWorkspace) as Record<string, unknown>;
@@ -760,6 +1366,26 @@ export function runMigrations(now: Date = new Date()): MigrationBootResult {
         ? migrateDeals(parsed.deals, nowIso)
         : migrateDeals(INITIAL_DEALS, nowIso);
 
+      const hasMeetingRecords = Array.isArray(parsed.meetingRecords);
+      const meetingRecords = hasMeetingRecords
+        ? migrateMeetingRecords(parsed.meetingRecords, nowIso)
+        : buildInitialMeetingRecords(safeNow);
+
+      const hasCrmDrafts = Array.isArray(parsed.crmDrafts);
+      const crmDrafts = hasCrmDrafts
+        ? migrateCrmDrafts(parsed.crmDrafts, nowIso)
+        : buildInitialCrmDrafts(meetingRecords, migratedDeals, nowIso);
+
+      const hasOutcomes = Array.isArray(parsed.outcomes);
+      const outcomes = hasOutcomes
+        ? migrateDealOutcomes(parsed.outcomes, nowIso)
+        : buildInitialDealOutcomes(safeNow);
+
+      const hasCoachingPlans = Array.isArray(parsed.coachingPlans);
+      const coachingPlans = hasCoachingPlans
+        ? migrateCoachingPlans(parsed.coachingPlans, nowIso)
+        : buildInitialCoachingPlans(meetingRecords, nowIso);
+
       const workspace: PersistedWorkspaceV2 = {
         schemaVersion: SCHEMA_VERSION,
         persona: migratePersona(parsed.persona),
@@ -775,15 +1401,36 @@ export function runMigrations(now: Date = new Date()): MigrationBootResult {
         roleplayHistory: Array.isArray(parsed.roleplayHistory)
           ? migrateRoleplayHistory(parsed.roleplayHistory, nowIso)
           : migrateRoleplayHistory(INITIAL_ROLEPLAY_HISTORY, nowIso),
+        onboarding:
+          parsed.onboarding !== undefined
+            ? migrateOnboarding(parsed.onboarding)
+            : null,
+        knowledge: migrateKnowledgeBase(parsed.knowledge, nowIso),
+        meetingRecords,
+        crmDrafts,
+        outcomes,
+        coachingPlans,
+        actionedInsightIds: migrateActionedInsightIds(parsed.actionedInsightIds),
       };
 
-      // Write back if upgraded from v1 or had legacy keys remaining
+      // Write back if upgraded from v1, migrated from alt key, missing new hub slices, or had secret keys
       if (
+        cameFromAltKey ||
         parsed.schemaVersion !== SCHEMA_VERSION ||
         'kieSettings' in parsed ||
-        'apiKey' in parsed
+        'apiKey' in parsed ||
+        !hasMeetingRecords ||
+        !hasCrmDrafts ||
+        !hasOutcomes ||
+        !hasCoachingPlans ||
+        parsed.knowledge === undefined ||
+        parsed.onboarding === undefined
       ) {
         safeSet('local', CSO_STORAGE_KEYS.workspace, JSON.stringify(workspace));
+      }
+
+      if (cameFromAltKey) {
+        safeRemove('local', LEGACY_STORAGE_KEYS.workspaceV2Alt);
       }
 
       // Clean up legacy non-coaching keys if any lingered
@@ -795,7 +1442,10 @@ export function runMigrations(now: Date = new Date()): MigrationBootResult {
     } catch {
       corruptKeysSaved.push(saveCorruptSnapshot(rawWorkspace, nowMs));
       safeRemove('local', CSO_STORAGE_KEYS.workspace);
-      const cleanDefault = buildDefaultWorkspace(nowIso);
+      if (cameFromAltKey) {
+        safeRemove('local', LEGACY_STORAGE_KEYS.workspaceV2Alt);
+      }
+      const cleanDefault = buildDefaultWorkspace(safeNow);
       safeSet('local', CSO_STORAGE_KEYS.workspace, JSON.stringify(cleanDefault));
       return {
         workspace: cleanDefault,
@@ -857,6 +1507,8 @@ export function runMigrations(now: Date = new Date()): MigrationBootResult {
     }
   }
 
+  const meetingRecords = buildInitialMeetingRecords(safeNow);
+
   const workspace: PersistedWorkspaceV2 = {
     schemaVersion: SCHEMA_VERSION,
     persona,
@@ -864,6 +1516,18 @@ export function runMigrations(now: Date = new Date()): MigrationBootResult {
     packageTier,
     coachingChecks,
     roleplayHistory: migrateRoleplayHistory(INITIAL_ROLEPLAY_HISTORY, nowIso),
+    onboarding: null,
+    knowledge: {
+      websiteUrl: '',
+      fanpageUrl: '',
+      productFiles: [],
+      caseStudies: [],
+    },
+    meetingRecords,
+    crmDrafts: buildInitialCrmDrafts(meetingRecords, deals, nowIso),
+    outcomes: buildInitialDealOutcomes(safeNow),
+    coachingPlans: buildInitialCoachingPlans(meetingRecords, nowIso),
+    actionedInsightIds: [],
   };
 
   safeSet('local', CSO_STORAGE_KEYS.workspace, JSON.stringify(workspace));

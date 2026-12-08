@@ -4,11 +4,13 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
+  ArrowUpRight,
   Bot,
   Check,
   CheckCircle2,
   Clock,
   Cpu,
+  Database,
   Download,
   FileCode2,
   FileText,
@@ -18,9 +20,13 @@ import {
   Wallet,
   Workflow,
 } from 'lucide-react';
+import { AgentBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
+import { AGENT_MAP } from '@/lib/agents';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
+import { selectAgentHubCounts } from '@/lib/selectors';
 import { useSalesOS } from '@/lib/store';
+import type { AgentId } from '@/lib/types';
 import { downloadTextFile, formatNumber, formatThb } from '@/lib/formatters';
 
 type RolePresetId =
@@ -194,8 +200,63 @@ const BOTTLENECKS: BottleneckOption[] = [
 ];
 
 export default function WorkflowXrayPage() {
-  const { persona, activePreset, applyPreset, upsertDeal, setRematchContext } =
-    useSalesOS();
+  const {
+    persona,
+    activePreset,
+    applyPreset,
+    upsertDeal,
+    setRematchContext,
+    deals,
+    meetingRecords,
+    crmDrafts,
+    outcomes,
+    coachingPlans,
+    knowledge,
+    roleplayHistory,
+    actionedInsightIds,
+  } = useSalesOS();
+
+  const hubCounts = useMemo(
+    () =>
+      selectAgentHubCounts({
+        deals,
+        meetingRecords,
+        crmDrafts,
+        outcomes,
+        coachingPlans,
+        knowledge,
+        roleplayHistory,
+        actionedInsightIds,
+      }),
+    [
+      deals,
+      meetingRecords,
+      crmDrafts,
+      outcomes,
+      coachingPlans,
+      knowledge,
+      roleplayHistory,
+      actionedInsightIds,
+    ]
+  );
+
+  const agentMetricMeta: Record<AgentId, { count: number; unit: string }> =
+    useMemo(
+      () => ({
+        A1: { count: hubCounts.A1, unit: 'ดีล' },
+        A2: { count: hubCounts.A2, unit: 'Brief' },
+        A3: { count: hubCounts.A3, unit: 'KB/ข้อเสนอ' },
+        A4: { count: hubCounts.A4, unit: 'บันทึก Hub' },
+        A5: { count: hubCounts.A5, unit: 'ร่างรออนุมัติ' },
+        A6: { count: hubCounts.A6, unit: 'ผลชนะ-แพ้' },
+        A7: { count: hubCounts.A7, unit: 'แผน 30-60-90' },
+        A8: { count: hubCounts.A8, unit: 'สัญญาณโต้แย้ง' },
+        A9: { count: hubCounts.A9, unit: 'คำถามค้างตอบ' },
+        A10: { count: hubCounts.A10, unit: 'รอบซ้อม' },
+        A11: { count: hubCounts.A11, unit: 'ดีลต้องตาม' },
+      }),
+      [hubCounts]
+    );
 
   const [roleId, setRoleId] = useState<RolePresetId>('persona_sync');
   const [teamSize, setTeamSize] = useState<number>(10);
@@ -359,6 +420,159 @@ export default function WorkflowXrayPage() {
 
   return (
     <div className="space-y-6">
+      {/* Live 10-Agent Data Hub Flow (A1-A3 -> A4 Hub -> A5-A10) */}
+      <section
+        aria-label="ผังไหลข้อมูล 10 Agents จาก A4 Hub"
+        className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Database className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+              <h2 className="text-sm font-semibold text-slate-900">
+                Live 10-Agent Data Flow (A1-A3 -&gt; A4 Central Hub -&gt; A5-A10)
+              </h2>
+              <HelpTip
+                title="ผังไหลข้อมูลจริงของ 10 Digital Employee Agents"
+                what="แสดงจำนวนข้อมูลจริงในแต่ละ Agent ที่เชื่อมโยงกันโดยมี A4 Recorder & MoM เป็นศูนย์กลางการบันทึกข้อมูลเพียงจุดเดียว"
+                when="ใช้ตรวจว่าข้อมูลจากห้องประชุมถูกส่งต่อเข้า A5 CRM, A6/A8 Insights และ A7/A9/A10 Coaching ครบถ้วนหรือไม่"
+                result="คลิกที่การ์ด Agent ใดก็ได้เพื่อเปิดหน้าทำงานของ Agent นั้นทันที"
+              />
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              บันทึกประชุมครั้งเดียวที่ A4 (เขียนข้อมูลลง Data Hub) แล้ว A5-A10 อ่านผ่าน Selectors อัตโนมัติโดยไม่ต้องคีย์ซ้ำ
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-700 tabular-nums">
+              A4 Hub: {formatNumber(hubCounts.totalRecords)} บันทึก
+            </span>
+            <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-mono text-[11px] font-medium text-amber-800 tabular-nums">
+              A5 รออนุมัติ: {formatNumber(hubCounts.pendingDrafts)}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Column 1: Command & Pre-Meeting (A1, A2, A3) */}
+          <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 lg:col-span-4">
+            <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+              1. วางแผนและเตรียมพบลูกค้า (A1-A3)
+            </p>
+            {(['A1', 'A2', 'A3'] as const).map((id) => {
+              const def = AGENT_MAP[id];
+              const metric = agentMetricMeta[id];
+              return (
+                <Link
+                  key={id}
+                  href={def.route}
+                  className="group flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 transition-colors hover:border-blue-300 hover:bg-blue-50/30"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <AgentBadge agent={id} variant="inline" />
+                      <span className="truncate text-xs font-semibold text-slate-900 group-hover:text-blue-700">
+                        {def.nameTh}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                      {def.nameEn}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                      {formatNumber(metric.count)} {metric.unit}
+                    </span>
+                    <ArrowUpRight
+                      className="h-3.5 w-3.5 text-slate-400 group-hover:text-blue-600"
+                      strokeWidth={1.75}
+                    />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* Column 2: A4 Central Data Hub */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-blue-200 bg-blue-50/40 p-4 lg:col-span-3">
+            <div>
+              <p className="text-[11px] font-semibold tracking-wide text-blue-700 uppercase">
+                2. ศูนย์กลางข้อมูล (HUB)
+              </p>
+              <Link
+                href={AGENT_MAP.A4.route}
+                className="group mt-2.5 block rounded-xl border border-blue-200 bg-white p-3.5 transition-colors hover:border-blue-400"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <AgentBadge agent="A4" variant="header" size="md" />
+                  <ArrowUpRight
+                    className="h-4 w-4 text-blue-600"
+                    strokeWidth={1.75}
+                  />
+                </div>
+                <p className="mt-2 text-sm font-semibold text-slate-900 group-hover:text-blue-700">
+                  {AGENT_MAP.A4.nameEn}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {AGENT_MAP.A4.nameTh}
+                </p>
+                <p className="mt-3 text-2xl font-semibold tracking-tight text-blue-700 tabular-nums">
+                  {formatNumber(hubCounts.totalRecords)}{' '}
+                  <span className="text-xs font-medium text-slate-500">
+                    บันทึกใน Hub
+                  </span>
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                  เก็บ MoM, ข้อโต้แย้ง ({formatNumber(hubCounts.A8)}), คำถามค้างตอบ ({formatNumber(hubCounts.unansweredQuestions)}) และคะแนน 4 ทักษะ
+                </p>
+              </Link>
+            </div>
+
+            <div className="mt-3 flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-200 bg-white/80 px-3 py-2 text-[11px] font-medium text-blue-700">
+              <span>จ่ายข้อมูลอัตโนมัติ</span>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              <span>A5-A10</span>
+            </div>
+          </div>
+
+          {/* Column 3: Downstream Consumers (A5-A10) */}
+          <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 lg:col-span-5">
+            <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+              3. แปลงข้อมูลเป็นงานขายและโค้ช (A5-A10)
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(['A5', 'A11', 'A6', 'A7', 'A8', 'A9', 'A10'] as const).map((id) => {
+                const def = AGENT_MAP[id];
+                const metric = agentMetricMeta[id];
+                return (
+                  <Link
+                    key={id}
+                    href={def.route}
+                    className="group flex flex-col justify-between rounded-xl border border-slate-200/80 bg-white p-3 transition-colors hover:border-blue-300 hover:bg-blue-50/30"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <AgentBadge agent={id} variant="inline" />
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 tabular-nums">
+                        {formatNumber(metric.count)} {metric.unit}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-1">
+                      <span className="truncate text-xs font-semibold text-slate-900 group-hover:text-blue-700">
+                        {def.nameTh}
+                      </span>
+                      <ArrowUpRight
+                        className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-blue-600"
+                        strokeWidth={1.75}
+                      />
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Top Configurator Card */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
