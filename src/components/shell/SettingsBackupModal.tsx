@@ -660,8 +660,8 @@ export function SettingsBackupModal({
                   <dt className="text-slate-500">แพ็กเกจ</dt>
                   <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
                     {pendingImport.summary.packageTier === 'core'
-                      ? 'Core 3,990'
-                      : 'Full + Training 4,990'}
+                      ? 'Solo Closer 6,900'
+                      : 'Pro Team 19,900'}
                   </dd>
                 </div>
                 <div>

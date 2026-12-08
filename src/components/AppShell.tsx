@@ -508,7 +508,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Core 3,990
+                Solo 6,900
               </button>
               <button
                 type="button"
@@ -519,7 +519,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Full 4,990
+                Pro 19,900
               </button>
             </div>
           </div>
@@ -628,7 +628,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Core 3,990
+                Solo 6,900
               </button>
               <button
                 type="button"
@@ -639,7 +639,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Full + Training 4,990
+                Pro Team 19,900
               </button>
             </div>
 
@@ -776,13 +776,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
             className="ml-auto shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums"
           >
-            {packageTier === 'core' ? 'Core 3,990' : 'Full 4,990'}
+            {packageTier === 'core' ? 'Solo 6,900' : 'Pro 19,900'}
           </button>
         </div>
 
         {/* Page Body */}
         <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 overflow-x-clip px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
-          {/* Non-Blocking On-Top Upgrade Banner when previewing Core 3,990 on On-Top routes */}
+          {/* Non-Blocking Upgrade Banner when previewing Solo 6,900 on Pro Team routes */}
           {packageTier === 'core' && isOnTopPage ? (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/90 bg-blue-50/70 px-5 py-3.5 print:hidden">
               <div className="flex min-w-0 items-center gap-3">
@@ -791,10 +791,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-blue-900">
-                    On-Top Upgrade (+1,000 THB) — พรีวิวแพ็กเกจ Core 3,990
+                    อัปเกรด Pro Team (+13,000 THB) — พรีวิวแพ็กเกจ Solo 6,900
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    ฟีเจอร์ Role-Play Studio, Product Training & 1-on-1 อยู่ในแพ็กเกจ Full + Training 4,990 (เปิดให้ทดลองคลิกพรีวิวได้ทันทีสำหรับเดโมลูกค้า)
+                    ฟีเจอร์ Role-Play Studio, Product Training & 1-on-1 อยู่ในแพ็กเกจ Pro Team 19,900 (เปิดให้ทดลองคลิกพรีวิวได้ทันทีสำหรับเดโมลูกค้า)
                   </p>
                 </div>
               </div>
@@ -803,7 +803,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setPackageTier('full')}
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95"
               >
-                ปลดล็อกพรีวิว Full 4,990
+                ปลดล็อกพรีวิว Pro Team 19,900
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
               </button>
             </div>

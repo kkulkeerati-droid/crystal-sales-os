@@ -249,7 +249,7 @@ export default function WorkflowXrayPage() {
       totalHoursWeek * 4 * activeRole.hourlyCostThb
     );
     const dailySavings = Math.max(1, monthlySavingsThb / 22);
-    const packageInvestment = 4990;
+    const packageInvestment = 19900;
     const paybackDays = Math.max(1, Math.ceil(packageInvestment / dailySavings));
 
     return {
@@ -272,7 +272,7 @@ export default function WorkflowXrayPage() {
       hoursSavedPerWeek: roi.totalHoursWeek,
       thbSavedPerMonth: roi.monthlySavingsThb,
       thbSavedPerYear: roi.annualSavingsThb,
-      paybackDaysOn4990: roi.paybackDays,
+      paybackDaysOn19900: roi.paybackDays,
     },
     architecture: {
       aiAgents: activeBottleneckItems.map((b) => b.aiNode),
@@ -290,7 +290,7 @@ export default function WorkflowXrayPage() {
       `- **ขนาดทีม:** ${bp.profile.teamSize} คน`,
       `- **เวลาที่ประหยัดได้:** ${bp.roiEstimate.hoursSavedPerWeek} ชั่วโมง/สัปดาห์`,
       `- **มูลค่าที่ประหยัดได้:** ${formatThb(bp.roiEstimate.thbSavedPerMonth)} / เดือน (${formatThb(bp.roiEstimate.thbSavedPerYear)} / ปี)`,
-      `- **ระยะเวลาคืนทุน (แพ็กเกจ 4,990 บาท):** ${bp.roiEstimate.paybackDaysOn4990} วันทำการ`,
+      `- **ระยะเวลาคืนทุน (แพ็กเกจ Pro Team 19,900 บาท):** ${bp.roiEstimate.paybackDaysOn19900} วันทำการ`,
       ``,
       `## Lane 1: AI Agent / Bot (อัตโนมัติคิดเองได้)`,
       ...bp.architecture.aiAgents.map(
@@ -558,7 +558,7 @@ export default function WorkflowXrayPage() {
             {roi.paybackDays} วันทำการ
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            เทียบแพ็กเกจ Full + Training (4,990 บาท)
+            เทียบแพ็กเกจ Pro Team + Training (19,900 บาท)
           </p>
         </div>
       </section>
