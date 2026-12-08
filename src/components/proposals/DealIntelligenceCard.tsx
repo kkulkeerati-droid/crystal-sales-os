@@ -193,9 +193,9 @@ export function DealIntelligenceCard({
               <div className="mb-1 flex items-center justify-between gap-1">
                 <label
                   htmlFor="proposal-floor-value"
-                  className="text-[11px] font-medium text-slate-600"
+                  className="truncate text-[11px] font-medium text-slate-600"
                 >
-                  ต้นทุน/ราคาขั้นต่ำ (floor)
+                  ราคาขั้นต่ำ (Floor)
                 </label>
                 <HelpTip
                   title="ต้นทุน / ราคาขั้นต่ำ (Floor)"

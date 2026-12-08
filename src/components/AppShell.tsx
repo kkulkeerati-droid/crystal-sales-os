@@ -158,7 +158,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/crm',
-    label: 'Auto-CRM & Pipeline',
+    label: 'Auto-CRM & ดีล',
     mobileLabel: 'CRM',
     title: 'Auto-CRM & Pipeline',
     stageGroup: 'first',
@@ -198,7 +198,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/insights',
-    label: 'Win/Loss & ที่ปรึกษาธุรกิจ',
+    label: 'Win/Loss & ธุรกิจ',
     mobileLabel: 'Insights',
     title: 'Win/Loss & Business Advisor',
     stageGroup: 'conclusion',
@@ -219,7 +219,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/team',
-    label: '1-on-1 & Product Quiz',
+    label: 'โค้ช 1-on-1 & สินค้า',
     mobileLabel: 'ทีมขาย',
     title: 'Coaching 30-60-90 & Product Quiz',
     stageGroup: 'development',
