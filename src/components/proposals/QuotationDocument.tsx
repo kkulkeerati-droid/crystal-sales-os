@@ -219,11 +219,8 @@ export function QuotationDocument({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="min-w-0 break-words text-xs font-semibold text-slate-900">
-                        {tier.name}
-                      </span>
-                      <div className="flex shrink-0 flex-wrap items-center gap-1">
+                    {recommendedTierKey === tier.key || tier.badge ? (
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
                         {recommendedTierKey === tier.key ? (
                           <span
                             data-no-print="true"
@@ -238,6 +235,11 @@ export function QuotationDocument({
                           </span>
                         ) : null}
                       </div>
+                    ) : (
+                      <div className="mb-2 h-[20px]" aria-hidden="true" />
+                    )}
+                    <div className="text-[13px] font-semibold leading-snug text-slate-900">
+                      {tier.name}
                     </div>
 
                     <p className="mt-2.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">

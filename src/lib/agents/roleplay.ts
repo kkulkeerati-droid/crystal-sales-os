@@ -211,12 +211,15 @@ export function anonymizeTextForPdpa(
   if (!input) return '';
   let out = input;
 
-  // 1. Emails & Thai phone numbers
+  // 1. Emails & Thai phone numbers (+66 / 0xx-xxx-xxxx / dotted / space)
   out = out.replace(
     /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
     '[ปกปิดอีเมล]'
   );
-  out = out.replace(/\b0\d{1,2}[-\s]?\d{3}[-\s]?\d{4}\b/g, '[ปกปิดเบอร์โทร]');
+  out = out.replace(
+    /(?:\+66[\s.-]?|(?<!\d)0)\d{1,2}[\s.-]?\d{3}[\s.-]?\d{3,4}\b/g,
+    '[ปกปิดเบอร์โทร]'
+  );
 
   // 2. Registered company patterns (บริษัท ... จำกัด (มหาชน), หจก. ...)
   out = out.replace(

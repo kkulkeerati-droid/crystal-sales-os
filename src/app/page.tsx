@@ -61,6 +61,7 @@ import {
   STAGE_LABELS,
   TEMP_META,
   downloadTextFile,
+  escapeCsvCell,
   formatCompactThb,
   formatNumber,
   formatPercent,
@@ -82,14 +83,6 @@ function buildWebsiteIntel(
   const domain = deal.email.includes('@') ? deal.email.split('@')[1] : 'corporate-site.co.th';
   const focus = persona.industry.trim() || preset.label;
   return `${domain} (${focus}) — ${preset.websiteIntelHint}`;
-}
-
-function escapeCsv(val: string | number): string {
-  const str = String(val ?? '');
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
 }
 
 export default function DashboardPage() {
@@ -429,17 +422,17 @@ export default function DashboardPage() {
     ];
     const rows = masterBriefRows.map(({ deal, websiteIntel, meetingSummary }) =>
       [
-        escapeCsv(deal.company),
-        escapeCsv(deal.contactName),
-        escapeCsv(deal.contactRole),
-        escapeCsv(deal.temp.toUpperCase()),
-        escapeCsv(STAGE_LABELS[deal.stage]),
-        escapeCsv(deal.value),
-        escapeCsv(deal.owner),
-        escapeCsv(websiteIntel),
-        escapeCsv(meetingSummary),
-        escapeCsv(deal.objection),
-        escapeCsv(deal.nextFollowUpDate),
+        escapeCsvCell(deal.company),
+        escapeCsvCell(deal.contactName),
+        escapeCsvCell(deal.contactRole),
+        escapeCsvCell(deal.temp.toUpperCase()),
+        escapeCsvCell(STAGE_LABELS[deal.stage]),
+        escapeCsvCell(deal.value),
+        escapeCsvCell(deal.owner),
+        escapeCsvCell(websiteIntel),
+        escapeCsvCell(meetingSummary),
+        escapeCsvCell(deal.objection),
+        escapeCsvCell(deal.nextFollowUpDate),
       ].join(',')
     );
     const csvContent = `\uFEFF${headers.join(',')}\n${rows.join('\n')}`;

@@ -402,7 +402,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Crystal Sales OS
             </p>
             <p className="truncate text-[11px] text-slate-400">
-              10 Digital Employee Agents
+              11 Digital Employee Agents
             </p>
           </div>
         </div>

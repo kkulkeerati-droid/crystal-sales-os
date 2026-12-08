@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { INDUSTRY_PRESETS } from '../src/lib/industryPresets';
 import { weightedForecast, dealAgeDays, dealAgingStatus } from '../src/lib/forecast';
 import { marginGuard, formatQuoteNo, allocateQuoteNumber, defaultValidUntil } from '../src/lib/pricing';
-import { localTodayIsoDate, formatDuration } from '../src/lib/formatters';
+import { localTodayIsoDate, formatDuration, escapeCsvCell } from '../src/lib/formatters';
 import { resolveTrustedUpstreamUrl } from '../src/lib/upstreamUrl';
 import { validateAudioUpload, MAX_AUDIO_UPLOAD_BYTES } from '../src/lib/audioUpload';
 import {
@@ -48,6 +48,7 @@ import { generateBusinessInsights } from '../src/lib/agents/business';
 import { deriveTeamCoachingProfiles } from '../src/lib/agents/coaching';
 import { buildProductTrainingQuiz } from '../src/lib/agents/quiz';
 import {
+  anonymizeTextForPdpa,
   buildRoleplayScenariosFromHub,
   verifyScenariosPdpaAnonymized,
 } from '../src/lib/agents/roleplay';
@@ -732,6 +733,40 @@ test('v2-backup-replace-merge', () => {
   assert.equal(merged.actionedInsightIds.length, 2);
   assert.equal(merged.onboarding?.teamSize, 12);
   return 'V2 A4-A8 backup export, nested secret scrub, summary counts & Replace/Merge PASS';
+});
+
+// 20. Fable Final Reverse-Check Hardening (CSV Formula Injection + Phone PDPA + Backup Element Checks)
+test('fable-final-csv-pdpa-backup', () => {
+  // CSV formula neutralization (=, +, -, @, \t, \r)
+  assert.equal(escapeCsvCell('=HYPERLINK("https://evil.test","click")'), `"'=HYPERLINK(""https://evil.test"",""click"")"`);
+  assert.equal(escapeCsvCell('+SUM(A1:A2)'), `'+SUM(A1:A2)`);
+  assert.equal(escapeCsvCell('-cmd|calc'), `'-cmd|calc`);
+  assert.equal(escapeCsvCell('@evil'), `'@evil`);
+  assert.equal(escapeCsvCell(480000), '480000');
+  assert.equal(escapeCsvCell('บริษัท ปกติ จำกัด'), 'บริษัท ปกติ จำกัด');
+
+  // PDPA phone formats (+66 & dotted)
+  const scrubbedPhone = anonymizeTextForPdpa(
+    'ติดต่อ +66 81-234-5678 หรือ 089.771.2340 หรือ 02-555-1234 ได้เลย',
+    [],
+    []
+  );
+  assert.equal(scrubbedPhone.includes('81-234-5678'), false);
+  assert.equal(scrubbedPhone.includes('089.771.2340'), false);
+  assert.equal(scrubbedPhone.includes('02-555-1234'), false);
+
+  // Backup rejects malformed array elements inside meetingRecords / crmDrafts / outcomes
+  const baseValid = buildWorkspaceBackup({
+    persona: { ...EMPTY_PERSONA, companyName: 'Test Co' },
+    deals: INITIAL_DEALS.slice(0, 1),
+    packageTier: 'full',
+    coachingChecks: {},
+    roleplayHistory: [],
+  });
+  assert.equal(validateBackup({ ...baseValid, data: { ...baseValid.data, meetingRecords: ['bad'] } }).ok, false);
+  assert.equal(validateBackup({ ...baseValid, data: { ...baseValid.data, crmDrafts: [{}] } }).ok, false);
+  assert.equal(validateBackup({ ...baseValid, data: { ...baseValid.data, outcomes: [{ dealId: 'd1', result: 'invalid' }] } }).ok, false);
+  return 'CSV formula neutralization, +66/dotted PDPA scrub, & backup item validation PASS';
 });
 
 let failed = 0;

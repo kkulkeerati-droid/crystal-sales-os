@@ -327,3 +327,24 @@ export const TEMP_META: Record<
     badge: 'bg-slate-100 text-slate-600 border-slate-200/80',
   },
 };
+
+/**
+ * Escapes CSV cells per RFC 4180 and neutralizes Excel/Google Sheets
+ * formula injection (=, +, -, @, tab, CR) on non-numeric strings.
+ */
+export function escapeCsvCell(value: string | number | undefined): string {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '';
+  }
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (
+    safe.includes(',') ||
+    safe.includes('"') ||
+    safe.includes('\n') ||
+    safe.includes('\r')
+  ) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}

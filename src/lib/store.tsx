@@ -15,7 +15,7 @@ import {
   prepareBackupImport,
   validateBackup as validateWorkspaceBackup,
 } from './backup';
-import { STAGE_LABELS, localTodayIsoDate } from './formatters';
+import { STAGE_LABELS, escapeCsvCell, localTodayIsoDate } from './formatters';
 import {
   INDUSTRY_PRESETS,
   buildDealsFromPreset,
@@ -107,14 +107,6 @@ import {
 } from './types';
 
 export { DEFAULT_KIE_SETTINGS, EMPTY_KNOWLEDGE_BASE, EMPTY_PERSONA };
-
-function escapeCsvCell(value: string | number | undefined): string {
-  const str = String(value ?? '');
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 function parseCsvLine(line: string): string[] {
   const result: string[] = [];

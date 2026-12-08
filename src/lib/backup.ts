@@ -339,48 +339,107 @@ export function validateBackup(raw: unknown): BackupValidationResult {
     };
   }
 
-  if (
-    rawData.meetingRecords !== undefined &&
-    !Array.isArray(rawData.meetingRecords)
-  ) {
-    return {
-      ok: false,
-      error: 'ข้อมูลบันทึกการประชุม (meetingRecords) ในไฟล์สำรองไม่ถูกต้อง',
-    };
+  if (rawData.meetingRecords !== undefined) {
+    if (!Array.isArray(rawData.meetingRecords)) {
+      return {
+        ok: false,
+        error: 'ข้อมูลบันทึกการประชุม (meetingRecords) ในไฟล์สำรองไม่ถูกต้อง',
+      };
+    }
+    for (let i = 0; i < rawData.meetingRecords.length; i += 1) {
+      const rec = rawData.meetingRecords[i];
+      if (
+        !isPlainObject(rec) ||
+        typeof rec.id !== 'string' ||
+        !rec.id.trim() ||
+        !isPlainObject(rec.mom)
+      ) {
+        return {
+          ok: false,
+          error: `ข้อมูลบันทึกการประชุมลำดับที่ ${i + 1} ในไฟล์สำรองไม่ถูกต้อง`,
+        };
+      }
+    }
   }
 
-  if (rawData.crmDrafts !== undefined && !Array.isArray(rawData.crmDrafts)) {
-    return {
-      ok: false,
-      error: 'ข้อมูลร่างอัปเดต CRM (crmDrafts) ในไฟล์สำรองไม่ถูกต้อง',
-    };
+  if (rawData.crmDrafts !== undefined) {
+    if (!Array.isArray(rawData.crmDrafts)) {
+      return {
+        ok: false,
+        error: 'ข้อมูลร่างอัปเดต CRM (crmDrafts) ในไฟล์สำรองไม่ถูกต้อง',
+      };
+    }
+    for (let i = 0; i < rawData.crmDrafts.length; i += 1) {
+      const draft = rawData.crmDrafts[i];
+      if (
+        !isPlainObject(draft) ||
+        typeof draft.id !== 'string' ||
+        !draft.id.trim() ||
+        typeof draft.dealId !== 'string'
+      ) {
+        return {
+          ok: false,
+          error: `ข้อมูลร่างอัปเดต CRM ลำดับที่ ${i + 1} ในไฟล์สำรองไม่ถูกต้อง`,
+        };
+      }
+    }
   }
 
-  if (rawData.outcomes !== undefined && !Array.isArray(rawData.outcomes)) {
-    return {
-      ok: false,
-      error: 'ข้อมูลผลลัพธ์ดีล (outcomes) ในไฟล์สำรองไม่ถูกต้อง',
-    };
+  if (rawData.outcomes !== undefined) {
+    if (!Array.isArray(rawData.outcomes)) {
+      return {
+        ok: false,
+        error: 'ข้อมูลผลลัพธ์ดีล (outcomes) ในไฟล์สำรองไม่ถูกต้อง',
+      };
+    }
+    for (let i = 0; i < rawData.outcomes.length; i += 1) {
+      const out = rawData.outcomes[i];
+      if (
+        !isPlainObject(out) ||
+        typeof out.dealId !== 'string' ||
+        !out.dealId.trim() ||
+        (out.result !== 'won' && out.result !== 'lost')
+      ) {
+        return {
+          ok: false,
+          error: `ข้อมูลผลลัพธ์ดีลลำดับที่ ${i + 1} ในไฟล์สำรองไม่ถูกต้อง`,
+        };
+      }
+    }
   }
 
-  if (
-    rawData.coachingPlans !== undefined &&
-    !Array.isArray(rawData.coachingPlans)
-  ) {
-    return {
-      ok: false,
-      error: 'ข้อมูลแผนโค้ชทีมขาย (coachingPlans) ในไฟล์สำรองไม่ถูกต้อง',
-    };
+  if (rawData.coachingPlans !== undefined) {
+    if (!Array.isArray(rawData.coachingPlans)) {
+      return {
+        ok: false,
+        error: 'ข้อมูลแผนโค้ชทีมขาย (coachingPlans) ในไฟล์สำรองไม่ถูกต้อง',
+      };
+    }
+    for (let i = 0; i < rawData.coachingPlans.length; i += 1) {
+      const plan = rawData.coachingPlans[i];
+      if (
+        !isPlainObject(plan) ||
+        typeof plan.repId !== 'string' ||
+        !plan.repId.trim()
+      ) {
+        return {
+          ok: false,
+          error: `ข้อมูลแผนโค้ชทีมขายลำดับที่ ${i + 1} ในไฟล์สำรองไม่ถูกต้อง`,
+        };
+      }
+    }
   }
 
-  if (
-    rawData.actionedInsightIds !== undefined &&
-    !Array.isArray(rawData.actionedInsightIds)
-  ) {
-    return {
-      ok: false,
-      error: 'ข้อมูลสถานะ Insight (actionedInsightIds) ในไฟล์สำรองไม่ถูกต้อง',
-    };
+  if (rawData.actionedInsightIds !== undefined) {
+    if (
+      !Array.isArray(rawData.actionedInsightIds) ||
+      rawData.actionedInsightIds.some((id) => typeof id !== 'string')
+    ) {
+      return {
+        ok: false,
+        error: 'ข้อมูลสถานะ Insight (actionedInsightIds) ในไฟล์สำรองไม่ถูกต้อง',
+      };
+    }
   }
 
   const exportedAt =
