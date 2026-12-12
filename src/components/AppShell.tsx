@@ -548,7 +548,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-700">
-                ตั้งค่าธุรกิจ / KB
+                {t('shell.bizKb.full')}
               </span>
               <span className="font-semibold text-blue-600 tabular-nums">
                 {completenessPct}%
@@ -566,7 +566,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="truncate text-[11px] text-slate-500 tabular-nums">
               {persona.companyName.trim()
                 ? `${persona.companyName} · KB ${kbItemCount}`
-                : `คลิกเลือก 1 ใน ${INDUSTRY_PRESETS.length} อุตสาหกรรม`}
+                : t('shell.pickIndustry', { n: INDUSTRY_PRESETS.length })}
             </p>
           </button>
 
@@ -582,7 +582,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setOpenDrawer('settings')}
               className="font-medium text-slate-500 transition-colors hover:text-blue-600"
             >
-              ตั้งค่า AI
+              {t('shell.aiSettings')}
             </button>
           </div>
         </div>
@@ -729,11 +729,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setOpenDrawer('onboarding')}
-              aria-label="ตั้งค่าธุรกิจและคลังความรู้"
+              aria-label={t('shell.bizKb.aria')}
               className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 sm:h-9 sm:gap-2 sm:px-3"
             >
               <UserCog className="h-4 w-4 text-slate-500" strokeWidth={1.75} />
-              <span className="hidden sm:inline">ธุรกิจ / KB</span>
+              <span className="hidden sm:inline">{t('shell.bizKb.short')}</span>
               <span className="hidden rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums sm:inline">
                 {completenessPct}%
               </span>
@@ -758,7 +758,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setOpenDrawer('settings')}
-              aria-label="ตั้งค่า Kie.ai API และสำรองข้อมูล"
+              aria-label={t('shell.aiSettings.aria')}
               className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 sm:h-9 sm:w-9"
             >
               <Settings className="h-4 w-4" strokeWidth={1.75} />
@@ -784,7 +784,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {storageBlocked && !storageNoticeDismissed ? (
           <div
             role="status"
-            aria-label="แจ้งเตือนพื้นที่จัดเก็บเบราว์เซอร์ถูกปิด"
+            aria-label={t('shell.storageBlocked.aria')}
             className="w-full min-w-0 border-b border-amber-200/90 bg-amber-50 px-3.5 py-2 text-amber-900 md:px-7 print:hidden"
           >
             <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center justify-between gap-2">
@@ -794,7 +794,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   strokeWidth={1.75}
                 />
                 <p className="min-w-0 text-xs leading-snug">
-                  เบราว์เซอร์ปิดการบันทึกข้อมูลถาวร (เช่น Private Mode): ข้อมูลที่แก้ไขจะไม่คงอยู่หลังรีเฟรชหน้า แนะนำให้ส่งออกไฟล์สำรอง .json ก่อนปิดแท็บ
+                  {t('shell.storageBlocked.text')}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -803,12 +803,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setOpenDrawer('settings')}
                   className="inline-flex h-7 items-center rounded-lg border border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100/70"
                 >
-                  สำรองข้อมูล .json
+                  {t('shell.storageBlocked.backup')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setStorageNoticeDismissed(true)}
-                  aria-label="ปิดการแจ้งเตือนพื้นที่จัดเก็บ"
+                  aria-label={t('shell.storageBlocked.dismiss')}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100/80"
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -822,7 +822,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {storageQuotaWarning && !quotaNoticeDismissed ? (
           <div
             role="status"
-            aria-label="แจ้งเตือนพื้นที่จัดเก็บใกล้เต็ม"
+            aria-label={t('shell.quota.aria')}
             className="w-full min-w-0 border-b border-amber-200/90 bg-amber-50 px-3.5 py-2 text-amber-900 md:px-7 print:hidden"
           >
             <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center justify-between gap-2">
@@ -841,12 +841,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setOpenDrawer('settings')}
                   className="inline-flex h-7 items-center rounded-lg border border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100/70"
                 >
-                  จัดการพื้นที่ / สำรอง
+                  {t('shell.quota.manage')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setQuotaNoticeDismissed(true)}
-                  aria-label="ปิดแจ้งเตือนพื้นที่ใกล้เต็ม"
+                  aria-label={t('shell.quota.dismiss')}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100/80"
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -910,10 +910,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-blue-900">
-                    อัปเกรด Pro Team (+13,000 THB) — พรีวิวแพ็กเกจ Solo 6,900
+                    {t('shell.upgrade.title')}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    ฟีเจอร์ Role-Play Studio, Coaching 30-60-90 &amp; Product Quiz อยู่ในแพ็กเกจ Pro Team 19,900 (เปิดให้ทดลองคลิกพรีวิวได้ทันทีสำหรับเดโมลูกค้า)
+                    {t('shell.upgrade.body')}
                   </p>
                 </div>
               </div>
@@ -922,7 +922,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setPackageTier('full')}
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
               >
-                ปลดล็อกพรีวิว Pro Team 19,900
+                {t('shell.upgrade.cta')}
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
               </button>
             </div>
@@ -1154,7 +1154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="คู่มือการใช้งานหน้านี้"
+          aria-label={t('shell.guide.dialog')}
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
         >
           <div
@@ -1165,7 +1165,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
               <div>
                 <p className="text-[11px] font-medium text-blue-600">
-                  คู่มือหน้านี้
+                  {t('shell.guide.title')}
                 </p>
                 <div className="mt-0.5 flex items-center gap-2">
                   {activeNav.agent ? (
@@ -1183,7 +1183,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setOpenDrawer('none')}
-                aria-label="ปิดคู่มือ"
+                aria-label={t('shell.guide.close')}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} />

@@ -99,10 +99,23 @@ export function MainConciergeBot() {
     setMessages([{ id: msgId.current, from: 'bot', text: t('bot.chat.hello') }]);
   }, [t]);
 
+  const markTourSeen = () => {
+    safeSet('local', TOUR_SEEN_KEY, '1');
+    setTourSeen(true);
+  };
+
+  const closeBot = () => {
+    markTourSeen();
+    setOpen(false);
+  };
+
+  const closeBotRef = useRef(closeBot);
+  closeBotRef.current = closeBot;
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') closeBotRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -111,11 +124,6 @@ export function MainConciergeBot() {
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [messages, tab]);
-
-  const markTourSeen = () => {
-    safeSet('local', TOUR_SEEN_KEY, '1');
-    setTourSeen(true);
-  };
 
   const step = BOT_AGENTS[tourStep];
   const isLastStep = tourStep === BOT_AGENTS.length - 1;
@@ -205,7 +213,7 @@ export function MainConciergeBot() {
             </div>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={closeBot}
               aria-label={t('bot.close')}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
             >

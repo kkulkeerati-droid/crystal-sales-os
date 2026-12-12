@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildFollowUpAlerts } from '@/lib/v3/followUp';
 import type { Deal } from '@/lib/types';
+import { clientIp, hasValidSecret, rateLimit } from '@/lib/v4/apiGuard';
 
 export const runtime = 'nodejs';
 
@@ -27,7 +28,17 @@ function buildMessage(alerts: ReturnType<typeof buildFollowUpAlerts>): string {
   return `Sale AITeamMate A6: ${overdue.length} overdue follow-up(s)\n${rows.join('\n')}${more}`;
 }
 
+function allowedRecipients(): string[] {
+  const list = (process.env.LINE_ALLOWED_TO ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const def = process.env.LINE_DEFAULT_TO?.trim();
+  if (def) list.push(def);
+  return list;
+}
+
 export async function POST(req: NextRequest) {
+  if (!rateLimit('a6-notify', clientIp(req.headers), 20)) {
+    return NextResponse.json({ ok: false, error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60' } });
+  }
   let body: NotifyBody;
   try {
     body = (await req.json()) as NotifyBody;
@@ -46,8 +57,25 @@ export async function POST(req: NextRequest) {
   const message = buildMessage(alerts);
 
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
-  const to = body.to?.trim() || process.env.LINE_DEFAULT_TO?.trim();
+  const secretConfigured = Boolean(process.env.AITEAMMATE_API_SECRET?.trim());
+  const authorized = hasValidSecret(req.headers);
+  if (secretConfigured && !authorized) {
+    return NextResponse.json({ ok: false, error: 'Missing or invalid x-aiteammate-secret' }, { status: 401 });
+  }
+  const allowed = allowedRecipients();
+  const requested = body.to?.trim();
+  if (requested && !allowed.includes(requested)) {
+    return NextResponse.json({ ok: false, error: 'Recipient is not in the allowlist' }, { status: 403 });
+  }
+  const to = requested || process.env.LINE_DEFAULT_TO?.trim() || allowed[0];
   const dryRun = body.dryRun === true || !token || !to;
+  // Live pushes with a LINE token require a configured shared secret.
+  if (!dryRun && !secretConfigured) {
+    return NextResponse.json(
+      { ok: false, error: 'AITEAMMATE_API_SECRET must be configured for live LINE pushes' },
+      { status: 403 }
+    );
+  }
 
   if (overdue.length === 0) {
     return NextResponse.json({ ok: true, sent: false, dryRun, overdueCount: 0, message: null });

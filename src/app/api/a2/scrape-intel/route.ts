@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { lookup } from 'node:dns/promises';
 import { isBlockedAddress, validatePublicHttpsUrl } from '@/lib/v4/netSafety';
 import { resolveTrustedUpstreamUrl } from '@/lib/upstreamUrl';
+import { clientIp, hasValidSecret, rateLimit } from '@/lib/v4/apiGuard';
 
 export const runtime = 'nodejs';
 
@@ -152,6 +153,9 @@ async function summarizeWithKie(
 }
 
 export async function POST(req: NextRequest) {
+  if (!rateLimit('a2-scrape', clientIp(req.headers), 20)) {
+    return NextResponse.json({ ok: false, error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60' } });
+  }
   let body: ScrapeBody;
   try {
     body = (await req.json()) as ScrapeBody;
@@ -175,7 +179,10 @@ export async function POST(req: NextRequest) {
     }
     const page = extractPage(await readCapped(res));
     const apiKey = process.env.KIE_API_KEY?.trim();
-    const wantAi = body.summarize !== false && Boolean(apiKey);
+    // Server-side KIE quota is only spent for callers presenting the shared secret.
+    const secretConfigured = Boolean(process.env.AITEAMMATE_API_SECRET?.trim());
+    const mayUseServerKey = secretConfigured && hasValidSecret(req.headers);
+    const wantAi = body.summarize !== false && Boolean(apiKey) && mayUseServerKey;
     const ai = wantAi && apiKey ? await summarizeWithKie(page, apiKey) : null;
     const intel = ai ?? heuristicIntel(page);
     return NextResponse.json({

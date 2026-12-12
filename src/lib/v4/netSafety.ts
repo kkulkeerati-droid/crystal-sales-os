@@ -35,6 +35,8 @@ export function isPrivateIPv6(addr: string): boolean {
     return v4 ? isPrivateIPv4(v4) : true;
   }
   if (h.startsWith('::ffff:')) return true; // hex-form mapped, be conservative
+  // NAT64 (64:ff9b::/96 and 64:ff9b:1::/48) and 6to4 (2002::/16) can embed private IPv4 targets
+  if (h.startsWith('64:ff9b:') || h.startsWith('2002:')) return true;
   return (
     h.startsWith('fc') ||
     h.startsWith('fd') || // unique local
