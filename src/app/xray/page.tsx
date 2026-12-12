@@ -323,7 +323,7 @@ export default function WorkflowXrayPage() {
 
   const buildBlueprintPayload = () => ({
     generatedAt: new Date().toISOString(),
-    workspaceBrand: persona.companyName.trim() || 'Crystal Sales OS',
+    workspaceBrand: persona.companyName.trim() || 'Sale AITeamMate',
     profile: {
       role: activeRole.label,
       teamSize,

@@ -32,6 +32,7 @@ import {
 } from '@/lib/formatters';
 import { safeGet, safeSet } from '@/lib/storage';
 import { useSalesOS } from '@/lib/store';
+import { CrmModePanel } from '@/components/crm/CrmModePanel';
 import type {
   BusinessPersona,
   Deal,
@@ -440,6 +441,9 @@ export default function PipelineCrmPage() {
 
   return (
     <div className="w-full max-w-full min-w-0 space-y-5">
+      {/* A5: Companion vs Native Google Sheet CRM */}
+      <CrmModePanel />
+
       {/* Toolbar */}
       <div className="w-full max-w-full min-w-0 space-y-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

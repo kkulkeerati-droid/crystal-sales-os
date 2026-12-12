@@ -260,7 +260,7 @@ export function downloadDealIcs(deal: Deal): void {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Crystal Sales OS//Follow-Up Calendar//TH',
+    'PRODID:-//Sale AITeamMate//Follow-Up Calendar//TH',
     'BEGIN:VEVENT',
     `UID:${uid}`,
     `DTSTART:${dtStart}`,

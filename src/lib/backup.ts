@@ -183,7 +183,7 @@ export function validateBackup(raw: unknown): BackupValidationResult {
   } else {
     return {
       ok: false,
-      error: 'รูปแบบไฟล์สำรองไม่ถูกต้อง กรุณาใช้ไฟล์ .json จาก Crystal Sales OS',
+      error: 'รูปแบบไฟล์สำรองไม่ถูกต้อง กรุณาใช้ไฟล์ .json จาก Sale AITeamMate',
     };
   }
 
@@ -197,7 +197,7 @@ export function validateBackup(raw: unknown): BackupValidationResult {
   if (parsed.app !== 'crystal-sales-os') {
     return {
       ok: false,
-      error: 'ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Crystal Sales OS',
+      error: 'ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Sale AITeamMate',
     };
   }
 

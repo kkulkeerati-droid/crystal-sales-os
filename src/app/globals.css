@@ -80,3 +80,37 @@ body {
     overflow: visible !important;
   }
 }
+
+/* Concierge Bot slide-up panel */
+@keyframes cso-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.cso-slide-up {
+  animation: cso-slide-up 180ms ease-out both;
+}
+@keyframes cso-slide-in-right {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+.cso-slide-in-right {
+  animation: cso-slide-in-right 180ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cso-slide-up,
+  .cso-slide-in-right {
+    animation: none;
+  }
+}

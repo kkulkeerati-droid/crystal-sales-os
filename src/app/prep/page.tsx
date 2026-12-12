@@ -30,6 +30,9 @@ import {
 import { formatThaiDate, formatThb } from '@/lib/formatters';
 import { normalizeHttpsUrl } from '@/lib/migrations';
 import { useSalesOS } from '@/lib/store';
+import { AutoMatchPanel } from '@/components/v3/AutoMatchPanel';
+import { ClientIntelCard } from '@/components/v3/ClientIntelCard';
+import { generateClientIntel, loadIntelMap, saveIntel, type ClientIntel } from '@/lib/v3/intel';
 import type {
   ConfidenceLevel,
   Deal,
@@ -115,6 +118,7 @@ export default function PrepPage() {
     updateDeal,
     upsertDeal,
     setOpenDrawer,
+    t,
   } = useSalesOS();
 
   const [activeTab, setActiveTab] = useState<PrepTab>('research');
@@ -127,6 +131,10 @@ export default function PrepPage() {
   const [copiedMd, setCopiedMd] = useState(false);
   const [boundDealId, setBoundDealId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fanpageUrl, setFanpageUrl] = useState<string>('');
+  const [intel, setIntel] = useState<ClientIntel | null>(null);
+  const [intelLoading, setIntelLoading] = useState(false);
+  const [intelError, setIntelError] = useState<string | null>(null);
 
   // Match tab custom pain override
   const [customPainInput, setCustomPainInput] = useState<string>('');
@@ -154,6 +162,11 @@ export default function PrepPage() {
       }
     }
   }, [deals]);
+
+  // Prefill fanpage from the Knowledge Base once
+  useEffect(() => {
+    if (knowledge.fanpageUrl) setFanpageUrl((cur) => cur || knowledge.fanpageUrl || '');
+  }, [knowledge.fanpageUrl]);
 
   const linkedDeal: Deal | null = useMemo(
     () => deals.find((d) => d.id === selectedDealId) ?? null,
@@ -183,6 +196,39 @@ export default function PrepPage() {
     setUrlError(null);
     setWebsiteUrl(res.value);
   };
+
+  const handleGenerateIntel = () => {
+    const cleanCompany = company.trim() || linkedDeal?.company || '';
+    if (!cleanCompany) {
+      setIntelError('กรุณาระบุชื่อบริษัทลูกค้าก่อน Generate Intel');
+      return;
+    }
+    const check = normalizeHttpsUrl(fanpageUrl);
+    if (!fanpageUrl.trim() || !check.valid) {
+      setIntelError('กรุณาใส่ Fanpage URL ที่ถูกต้อง เช่น facebook.com/yourpage');
+      return;
+    }
+    setIntelError(null);
+    setFanpageUrl(check.value);
+    setIntelLoading(true);
+    window.setTimeout(() => {
+      const next = generateClientIntel(cleanCompany, check.value);
+      saveIntel(next);
+      setIntel(next);
+      setIntelLoading(false);
+    }, 700);
+  };
+
+  // Restore previously generated intel when the company changes
+  useEffect(() => {
+    const name = (company.trim() || linkedDeal?.company || '').toLowerCase();
+    if (!name) return;
+    const saved = loadIntelMap()[name];
+    if (saved) {
+      setIntel(saved);
+      setFanpageUrl((cur) => cur || saved.fanpageUrl);
+    }
+  }, [company, linkedDeal]);
 
   const handleGenerateResearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -457,6 +503,24 @@ export default function PrepPage() {
 
             <div>
               <label
+                htmlFor="prep-fanpage-input"
+                className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700"
+              >
+                <Globe className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
+                {t('a2.fanpage')}
+              </label>
+              <input
+                id="prep-fanpage-input"
+                type="text"
+                value={fanpageUrl}
+                onChange={(e) => setFanpageUrl(e.target.value)}
+                placeholder="เช่น facebook.com/siamlogistics"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
                 htmlFor="prep-notes-textarea"
                 className="mb-1 block text-xs font-medium text-slate-700"
               >
@@ -488,7 +552,13 @@ export default function PrepPage() {
           </form>
 
           {/* Right: 1-Page Structured Brief */}
-          <div className="min-w-0 lg:col-span-7">
+          <div className="min-w-0 space-y-5 lg:col-span-7">
+            <ClientIntelCard
+              intel={intel}
+              loading={intelLoading}
+              error={intelError}
+              onGenerate={handleGenerateIntel}
+            />
             {brief ? (
               <article className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6">
                 {/* Brief Header */}
@@ -677,6 +747,7 @@ export default function PrepPage() {
       ) : (
         /* TAB 2: Match (A3) */
         <div className="space-y-5">
+          <AutoMatchPanel dealId={selectedDealId || undefined} />
           {/* Honest Empty KB Banner */}
           {matchResult.kbEmpty ? (
             <div

@@ -53,6 +53,13 @@ import {
 } from './migrations';
 import { INITIAL_DEALS, INITIAL_ROLEPLAY_HISTORY } from './mock-data';
 import {
+  cloneDefaultTemplates,
+  sanitizeTemplates,
+  type A7Templates,
+  type Industry,
+} from './v3/a7Template';
+import { translate, type Locale } from './v3/i18n';
+import {
   INITIAL_COACHING_PLANS,
   INITIAL_CRM_DRAFTS,
   INITIAL_DEAL_OUTCOMES,
@@ -107,6 +114,11 @@ import {
 } from './types';
 
 export { DEFAULT_KIE_SETTINGS, EMPTY_KNOWLEDGE_BASE, EMPTY_PERSONA };
+
+export type CrmMode = 'companion' | 'native';
+
+/** UI preferences for Sale AITeamMate v3 (kept out of workspace backups on purpose). */
+export const V3_PREFS_KEY = 'cso.v3.prefs';
 
 function parseCsvLine(line: string): string[] {
   const result: string[] = [];
@@ -250,6 +262,20 @@ export interface SalesOSContextValue {
 
   packageTier: PackageTier;
   setPackageTier: React.Dispatch<React.SetStateAction<PackageTier>>;
+
+  /** v3: i18n, tenant industry (admin-locked), CRM mode, A7 template. */
+  locale: Locale;
+  setLocale: (next: Locale) => void;
+  t: (key: string, vars?: Record<string, string | number>) => string;
+  tenantIndustry: Industry;
+  /** True only when the URL contains ?admin=1. */
+  adminUnlocked: boolean;
+  /** No-op unless adminUnlocked. */
+  setTenantIndustry: (next: Industry) => void;
+  crmMode: CrmMode;
+  setCrmMode: (next: CrmMode) => void;
+  a7Templates: A7Templates;
+  setA7Templates: (next: A7Templates) => void;
 }
 
 const SalesOSContext = createContext<SalesOSContextValue | null>(null);
@@ -305,6 +331,68 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   const [kieVerified, setKieVerified] = useState<boolean>(false);
   const [openDrawer, setOpenDrawer] = useState<DrawerType>('none');
   const [packageTier, setPackageTier] = useState<PackageTier>('full');
+  const [locale, setLocaleState] = useState<Locale>('th');
+  const [tenantIndustry, setTenantIndustryState] = useState<Industry>('B2B');
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [crmMode, setCrmModeState] = useState<CrmMode>('companion');
+  const [a7Templates, setA7TemplatesState] = useState<A7Templates>(() =>
+    cloneDefaultTemplates()
+  );
+  const prefsLoadedRef = useRef(false);
+
+  // v3 prefs: load once on mount (client only, avoids SSR mismatch)
+  useEffect(() => {
+    try {
+      const raw = safeGet('local', V3_PREFS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw) as Record<string, unknown>;
+        if (p.locale === 'th' || p.locale === 'en') setLocaleState(p.locale);
+        if (p.tenantIndustry === 'B2B' || p.tenantIndustry === 'B2C') {
+          setTenantIndustryState(p.tenantIndustry);
+        }
+        if (p.crmMode === 'companion' || p.crmMode === 'native') {
+          setCrmModeState(p.crmMode);
+        }
+        if (p.a7Templates) setA7TemplatesState(sanitizeTemplates(p.a7Templates));
+      }
+    } catch {
+      // Corrupt prefs: keep defaults
+    }
+    try {
+      setAdminUnlocked(new URLSearchParams(window.location.search).get('admin') === '1');
+    } catch {
+      setAdminUnlocked(false);
+    }
+    prefsLoadedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!prefsLoadedRef.current) return;
+    safeSet(
+      'local',
+      V3_PREFS_KEY,
+      JSON.stringify({ locale, tenantIndustry, crmMode, a7Templates })
+    );
+    document.documentElement.lang = locale;
+  }, [locale, tenantIndustry, crmMode, a7Templates]);
+
+  const setLocale = useCallback((next: Locale) => setLocaleState(next), []);
+  const setCrmMode = useCallback((next: CrmMode) => setCrmModeState(next), []);
+  const setA7Templates = useCallback(
+    (next: A7Templates) => setA7TemplatesState(next),
+    []
+  );
+  const setTenantIndustry = useCallback(
+    (next: Industry) => {
+      if (adminUnlocked) setTenantIndustryState(next);
+    },
+    [adminUnlocked]
+  );
+  const t = useCallback(
+    (key: string, vars?: Record<string, string | number>) =>
+      translate(locale, key, vars),
+    [locale]
+  );
 
   const setDeals = useCallback(
     (updater: Deal[] | ((prev: Deal[]) => Deal[])) => {
@@ -1703,6 +1791,16 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setOpenDrawer,
       packageTier,
       setPackageTier,
+      locale,
+      setLocale,
+      t,
+      tenantIndustry,
+      adminUnlocked,
+      setTenantIndustry,
+      crmMode,
+      setCrmMode,
+      a7Templates,
+      setA7Templates,
     }),
     [
       hydrated,
@@ -1758,6 +1856,16 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       resetAllWorkspaceData,
       openDrawer,
       packageTier,
+      locale,
+      setLocale,
+      t,
+      tenantIndustry,
+      adminUnlocked,
+      setTenantIndustry,
+      crmMode,
+      setCrmMode,
+      a7Templates,
+      setA7Templates,
     ]
   );
 

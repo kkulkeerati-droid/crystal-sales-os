@@ -44,6 +44,7 @@ import { buildMeetingRecordPayload } from '@/lib/agents/recorder';
 import { formatDuration, formatNumber, formatThaiDate } from '@/lib/formatters';
 import { TEAM_REPS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
+import { RecordsTable } from '@/components/record/RecordsTable';
 import {
   canTranscribeUploadedAudio,
   hasBrowserSpeechRecognition,
@@ -1328,6 +1329,9 @@ export default function RecordMomPage() {
           </p>
         </div>
       )}
+
+      {/* A4: 1 Record = 1 Row compact table + right slide-over */}
+      <RecordsTable />
 
       {/* 4. Collapsible A4 Data Hub Records List */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">

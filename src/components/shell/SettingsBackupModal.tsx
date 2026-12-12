@@ -186,7 +186,7 @@ export function SettingsBackupModal({
 
     if (file.size > MAX_BACKUP_BYTES) {
       setImportError(
-        'ไฟล์สำรองมีขนาดเกิน 5 MB กรุณาเลือกไฟล์สำรองของ Crystal Sales OS ที่ถูกต้อง'
+        'ไฟล์สำรองมีขนาดเกิน 5 MB กรุณาเลือกไฟล์สำรองของ Sale AITeamMate ที่ถูกต้อง'
       );
       return;
     }
@@ -636,7 +636,7 @@ export function SettingsBackupModal({
                     />
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                    รองรับไฟล์ .json จาก Crystal Sales OS (ขนาดไม่เกิน 5 MB) เลือกโหมด Replace หรือ Merge ได้ก่อนยืนยัน
+                    รองรับไฟล์ .json จาก Sale AITeamMate (ขนาดไม่เกิน 5 MB) เลือกโหมด Replace หรือ Merge ได้ก่อนยืนยัน
                   </p>
 
                   <input

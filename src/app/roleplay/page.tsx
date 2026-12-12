@@ -1247,7 +1247,7 @@ export default function RolePlayStudioPage() {
                 <div className="mt-3">
                   <div className="mb-2 flex items-center justify-between text-[11px] text-slate-500">
                     <span>
-                      ต้นแบบ ({persona.companyName.trim() || 'Crystal Sales OS'}) —
+                      ต้นแบบ ({persona.companyName.trim() || 'Sale AITeamMate'}) —
                       4 จุดสำคัญที่ต้องพูดให้ครบ
                     </span>
                     <span className="font-semibold text-blue-700 tabular-nums">

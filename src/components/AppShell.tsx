@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { AgentBadge } from './AgentBadge';
 import { HelpTip } from './HelpTip';
+import { MainConciergeBot } from './MainConciergeBot';
 import { InAppBrowserBanner } from './shell/InAppBrowserBanner';
 import { OnboardingWizard } from './shell/OnboardingWizard';
 import { SettingsBackupModal } from './shell/SettingsBackupModal';
@@ -41,6 +42,7 @@ import {
 } from '@/lib/formatters';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
 import { useSalesOS } from '@/lib/store';
+import { navKeyFromHref } from '@/lib/v3/i18n';
 import type { AgentId, AgentStageGroup, Deal } from '@/lib/types';
 
 interface NavItem {
@@ -281,6 +283,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setOpenDrawer,
     packageTier,
     setPackageTier,
+    locale,
+    setLocale,
+    t,
+    tenantIndustry,
+    adminUnlocked,
+    setTenantIndustry,
   } = useSalesOS();
 
   const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
@@ -303,6 +311,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const isOnTopPage = Boolean(activeNav.isOnTop);
+  const activeTitle = t(`nav.${navKeyFromHref(activeNav.href)}.title`);
 
   // Auto-open OnboardingWizard ONLY when hydrated && onboarding === null && on '/' && not dismissed in this session
   const shouldAutoOpenOnboarding =
@@ -399,10 +408,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
-              Crystal Sales OS
+              {t('brand.name')}
             </p>
             <p className="truncate text-[11px] text-slate-400">
-              11 Digital Employee Agents
+              {t('brand.tagline')}
             </p>
           </div>
         </div>
@@ -410,7 +419,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Navigation Links (5 Agent Stage Groups) */}
         <nav
           className="flex-1 space-y-4 overflow-y-auto px-3 py-3.5"
-          aria-label="เมนูหลัก"
+          aria-label={t('nav.main')}
         >
           {NAV_GROUPS.map((group, groupIdx) => {
             const items = NAV_ITEMS.filter((i) => i.stageGroup === group.id);
@@ -423,7 +432,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <div className="mb-1.5 flex items-center justify-between px-2.5">
                   <p className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                    {group.label}
+                    {t(`group.${group.id}`)}
                   </p>
                   {group.badge ? (
                     <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-slate-500">
@@ -454,7 +463,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           strokeWidth={1.75}
                         />
                         <span className="min-w-0 flex-1 truncate">
-                          {item.label}
+                          {t(`nav.${navKeyFromHref(item.href)}.label`)}
                         </span>
                         <div className="ml-auto flex shrink-0 items-center gap-1">
                           {item.href === '/crm' && pendingDraftCount > 0 ? (
@@ -599,10 +608,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               />
             ) : null}
             <h1 className="truncate text-[14px] font-semibold tracking-tight text-slate-900 sm:text-[15px]">
-              {activeNav.title}
+              {activeTitle}
             </h1>
             <HelpTip
-              title={activeNav.title}
+              title={activeTitle}
               what={activeNav.help.what}
               when={activeNav.help.when}
               result={activeNav.help.result}
@@ -610,6 +619,64 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Tenant Industry: locked badge (switcher only with ?admin=1) */}
+            {adminUnlocked ? (
+              <div
+                role="group"
+                aria-label="Admin industry switcher"
+                className="hidden items-center rounded-xl border border-blue-200 bg-blue-50/60 p-0.5 md:inline-flex"
+              >
+                {(['B2B', 'B2C'] as const).map((ind) => (
+                  <button
+                    key={ind}
+                    type="button"
+                    onClick={() => setTenantIndustry(ind)}
+                    aria-pressed={tenantIndustry === ind}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      tenantIndustry === ind
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-blue-700 hover:bg-white'
+                    }`}
+                  >
+                    {ind}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span
+                title={t('top.industryLockedHint')}
+                className="hidden h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 md:inline-flex"
+              >
+                <Lock className="h-3 w-3 text-slate-400" strokeWidth={2} />
+                <span>
+                  {t('top.industry')}: {tenantIndustry}
+                </span>
+              </span>
+            )}
+
+            {/* TH | EN pill */}
+            <div
+              role="group"
+              aria-label={t('top.localeLabel')}
+              className="inline-flex items-center rounded-full border border-slate-200/90 bg-slate-50 p-0.5"
+            >
+              {(['th', 'en'] as const).map((lng) => (
+                <button
+                  key={lng}
+                  type="button"
+                  onClick={() => setLocale(lng)}
+                  aria-pressed={locale === lng}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase transition-colors ${
+                    locale === lng
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {lng}
+                </button>
+              ))}
+            </div>
+
             {/* Honest AI Mode Pill + HelpTip */}
             <div className="hidden items-center gap-1 sm:inline-flex">
               <button
@@ -808,7 +875,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>{item.mobileLabel}</span>
+                  <span>{t(`nav.${navKeyFromHref(item.href)}.short`)}</span>
                 </Link>
               );
             }
@@ -886,11 +953,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }`}
             >
               <Icon className="h-4 w-4" strokeWidth={isActive ? 2 : 1.75} />
-              <span className="truncate">{item.mobileLabel}</span>
+              <span className="truncate">{t(`nav.${navKeyFromHref(item.href)}.short`)}</span>
             </Link>
           );
         })}
       </nav>
+
+      {/* Main Concierge Bot (floating, all pages) */}
+      <MainConciergeBot />
 
       {/* Backdrop for Drawers & Modals */}
       {openDrawer !== 'none' || isOnboardingOpen ? (
@@ -1106,7 +1176,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     />
                   ) : null}
                   <h2 className="text-base font-semibold text-slate-900">
-                    {activeNav.title}
+                    {activeTitle}
                   </h2>
                 </div>
               </div>

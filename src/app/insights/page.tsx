@@ -43,6 +43,7 @@ import {
 } from '@/lib/formatters';
 import { isKnowledgeBaseEmpty } from '@/lib/selectors';
 import { useSalesOS } from '@/lib/store';
+import { AccountBriefTemplate } from '@/components/v3/AccountBriefTemplate';
 import {
   OBJECTION_CATEGORY_LABELS,
   type BusinessInsightArea,
@@ -51,7 +52,7 @@ import {
   type MeetingStage,
 } from '@/lib/types';
 
-type InsightsTab = 'winloss' | 'business';
+type InsightsTab = 'winloss' | 'business' | 'brief';
 
 const PERIOD_OPTIONS: ReadonlyArray<{
   value: InsightsTimeWindow;
@@ -169,6 +170,7 @@ export default function InsightsAdvisorPage() {
     actionedInsightIds,
     toggleInsightActioned,
     setOpenDrawer,
+    t,
   } = useSalesOS();
 
   const [activeTab, setActiveTab] = useState<InsightsTab>('winloss');
@@ -184,7 +186,9 @@ export default function InsightsAdvisorPage() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab');
-    if (tab === 'business') {
+    if (tab === 'brief') {
+      setActiveTab('brief');
+    } else if (tab === 'business') {
       setActiveTab('business');
     } else if (tab === 'winloss') {
       setActiveTab('winloss');
@@ -206,8 +210,8 @@ export default function InsightsAdvisorPage() {
     setActiveTab(tab);
     if (typeof window !== 'undefined') {
       const nextUrl =
-        tab === 'business'
-          ? `${window.location.pathname}?tab=business`
+        tab === 'business' || tab === 'brief'
+          ? `${window.location.pathname}?tab=${tab}`
           : window.location.pathname;
       window.history.replaceState(null, '', nextUrl);
     }
@@ -363,6 +367,20 @@ export default function InsightsAdvisorPage() {
               }
             />
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'brief'}
+            onClick={() => handleSelectTab('brief')}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+              activeTab === 'brief'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <span>{t('a7.title')}</span>
+          </button>
         </div>
 
         <HelpTip
@@ -374,6 +392,7 @@ export default function InsightsAdvisorPage() {
       </div>
 
       {/* Shared Filter Bar */}
+      {activeTab !== 'brief' ? (
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
@@ -479,8 +498,11 @@ export default function InsightsAdvisorPage() {
           </div>
         </div>
       </section>
+      ) : null}
 
-      {activeTab === 'winloss' ? (
+      {activeTab === 'brief' ? (
+        <AccountBriefTemplate />
+      ) : activeTab === 'winloss' ? (
         /* =====================================================================
            TAB 1: A6 WIN/LOSS ANALYST
            ===================================================================== */

@@ -220,7 +220,7 @@ export async function testKieConnection(
 ): Promise<KieConnectionResult> {
   const apiKey = settings.apiKey.trim();
 
-  let serverEngine = 'Crystal Sales OS';
+  let serverEngine = 'Sale AITeamMate';
   let serverHasEnvKey = false;
   let hasBackendApi = false;
 

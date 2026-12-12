@@ -19,7 +19,7 @@ const ibmPlexSansThai = IBM_Plex_Sans_Thai({
 });
 
 export const metadata: Metadata = {
-  title: 'Crystal Sales OS — AI Sales Ops Engine',
+  title: 'Sale AITeamMate — AI Teammates for Sales Teams',
   description:
     'ระบบปฏิบัติการทีมขายอัจฉริยะ B2B/SME: Pipeline CRM, Voice MoM, AI Role-Play และ Team Command',
 };

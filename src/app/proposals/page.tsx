@@ -41,6 +41,7 @@ import {
   marginGuard,
 } from '@/lib/pricing';
 import { useSalesOS } from '@/lib/store';
+import { AutoMatchPanel } from '@/components/v3/AutoMatchPanel';
 import type { AiMode, Deal } from '@/lib/types';
 
 export default function ProposalsPage() {
@@ -442,6 +443,9 @@ export default function ProposalsPage() {
           data-no-print="true"
           className="min-w-0 space-y-4 md:col-span-5 print:hidden"
         >
+          {/* A3 Zero-input Auto-Match + Self-Learning */}
+          <AutoMatchPanel dealId={selectedDeal.id} />
+
           {/* Card 1: Deal Selection, Dynamic Quote No & Valid Until */}
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5">
             <div className="mb-3.5 flex items-center justify-between gap-2">

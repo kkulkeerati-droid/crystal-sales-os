@@ -50,6 +50,7 @@ import {
   selectStuckQuestions,
 } from '@/lib/selectors';
 import { useSalesOS } from '@/lib/store';
+import { TeamPerformancePanel } from '@/components/dashboard/TeamPerformancePanel';
 import type {
   AgentId,
   BusinessPersona,
@@ -101,6 +102,7 @@ export default function DashboardPage() {
     coachingPlans,
     roleplayHistory,
     actionedInsightIds,
+    t,
   } = useSalesOS();
   const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
   const [selectedTemp, setSelectedTemp] = useState<LeadTemp | 'all'>('all');
@@ -468,6 +470,9 @@ export default function DashboardPage() {
         />
       </section>
 
+      {/* A1: Sales Team Performance first, above pipeline */}
+      <TeamPerformancePanel />
+
       {/* Honest Empty Knowledge Base Warning Banner */}
       {kbEmpty ? (
         <section
@@ -580,7 +585,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">
-                Pipeline รวม
+                {t('kpi.pipeline')}
               </span>
               <HelpTip
                 title="มูลค่า Pipeline รวม"
@@ -603,7 +608,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">
-                Weighted Forecast
+                {t('kpi.weighted')}
               </span>
               <HelpTip
                 title="Weighted Forecast (คาดการณ์ยอดถ่วงน้ำหนัก)"
@@ -647,7 +652,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">
-                Win Rate
+                {t('kpi.winRate')}
               </span>
               <HelpTip
                 title="อัตราปิดการขาย (Win Rate)"
