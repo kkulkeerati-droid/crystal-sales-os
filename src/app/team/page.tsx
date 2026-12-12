@@ -99,6 +99,8 @@ export default function TeamCommandPage() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get('tab');
+      const rep = params.get('rep');
+      if (rep) setCoachingRepId(rep);
       if (tab === 'quiz') {
         setActiveTab('quiz');
       } else if (tab === 'coaching' || tab === 'command') {

@@ -32,6 +32,19 @@ import {
 } from '../src/lib/storage';
 import { INITIAL_DEALS } from '../src/lib/mock-data';
 import {
+  isBlockedAddress,
+  validatePublicHttpsUrl,
+  validateAppsScriptUrl,
+  sanitizePayload,
+} from '../src/lib/v4/netSafety';
+import {
+  buildRepPerformance,
+  sortReps,
+  buildTeamTotals,
+  buildCoachingFixes,
+} from '../src/lib/v4/teamPerformance';
+import { buildFollowUpAlerts } from '../src/lib/v3/followUp';
+import {
   buildInitialMeetingRecords,
   buildInitialDealOutcomes,
   buildInitialCoachingPlans,
@@ -767,6 +780,38 @@ test('fable-final-csv-pdpa-backup', () => {
   assert.equal(validateBackup({ ...baseValid, data: { ...baseValid.data, crmDrafts: [{}] } }).ok, false);
   assert.equal(validateBackup({ ...baseValid, data: { ...baseValid.data, outcomes: [{ dealId: 'd1', result: 'invalid' }] } }).ok, false);
   return 'CSV formula neutralization, +66/dotted PDPA scrub, & backup item validation PASS';
+});
+
+test('v4-ssrf-and-sheets-sanitizer', () => {
+  for (const h of ['127.0.0.1', '10.1.2.3', '169.254.169.254', '192.168.0.5', '172.20.1.1', 'localhost', '[::1]', '::ffff:127.0.0.1', 'fd00::1', '2130706433', 'metadata.google.internal']) {
+    assert.equal(isBlockedAddress(h), true, h);
+  }
+  assert.equal(isBlockedAddress('example.com'), false);
+  assert.equal(isBlockedAddress('8.8.8.8'), false);
+  assert.equal(validatePublicHttpsUrl('http://example.com').ok, false);
+  assert.equal(validatePublicHttpsUrl('https://169.254.169.254/latest').ok, false);
+  assert.equal(validatePublicHttpsUrl('https://user:pw@example.com').ok, false);
+  assert.equal(validatePublicHttpsUrl('example.com').ok, true);
+  assert.equal(validateAppsScriptUrl('https://script.google.com/macros/s/abc/exec').ok, true);
+  assert.equal(validateAppsScriptUrl('https://evil.example.com/macros/s/abc/exec').ok, false);
+  const clean = sanitizePayload({ a: '=HYPERLINK("x")', b: ['+1', 5], __proto__: { x: 1 } }) as Record<string, unknown>;
+  assert.equal(clean.a, `'=HYPERLINK("x")`);
+  assert.deepEqual(clean.b, [`'+1`, 5]);
+  return 'SSRF blocklist, HTTPS/Apps Script URL validation, formula-stripped payloads PASS';
+});
+
+test('v4-team-performance', () => {
+  const records = buildInitialMeetingRecords();
+  const rows = buildRepPerformance(INITIAL_DEALS, records);
+  assert.ok(rows.length > 0);
+  const byRev = sortReps(rows, 'closedRevenue');
+  for (let i = 1; i < byRev.length; i++) assert.ok(byRev[i - 1].closedRevenue >= byRev[i].closedRevenue);
+  const totals = buildTeamTotals(INITIAL_DEALS, records);
+  assert.equal(totals.meetings, records.length);
+  assert.equal(rows.reduce((s, r) => s + r.total, 0), totals.total);
+  const fixes = buildCoachingFixes(INITIAL_DEALS, records, buildFollowUpAlerts(INITIAL_DEALS, '2026-01-01'));
+  assert.ok(fixes.length >= 1 && fixes.length <= 3);
+  return `${rows.length} reps, ${fixes.length} coaching fixes from ${records.length} A4 records PASS`;
 });
 
 let failed = 0;
