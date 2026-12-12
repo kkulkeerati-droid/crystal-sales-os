@@ -10,6 +10,7 @@ import {
   BookOpen,
   Building2,
   Check,
+  ChevronDown,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -110,6 +111,7 @@ export default function DashboardPage() {
   const [showBriefModal, setShowBriefModal] = useState(false);
   const [briefDownloaded, setBriefDownloaded] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [showLegacy, setShowLegacy] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -682,7 +684,7 @@ export default function DashboardPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Users className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
                 <h2 className="text-sm font-semibold text-slate-900">
-                  สรุปผลงานทีมและรายบุคคล (จาก A4 Hub)
+                  {t('a1.teamSummary')}
                 </h2>
                 <AgentBadge agent="A7" variant="inline" />
                 <HelpTip
@@ -807,7 +809,7 @@ export default function DashboardPage() {
                 strokeWidth={1.75}
               />
               <h2 className="text-sm font-semibold text-slate-900">
-                ควรปรับ 3 ข้อ (อ้างอิงหลักฐานจริง)
+                {t('a1.improve3')}
               </h2>
               <HelpTip
                 title="ประเด็นควรปรับ 3 ข้อจากหลักฐานจริง"
@@ -862,6 +864,32 @@ export default function DashboardPage() {
       {/* 1 Compact Tabbed Pipeline Intelligence Card (แหล่งที่มา | Funnel) */}
       <PipelineIntelligenceCard deals={deals} mounted={mounted} />
 
+      {/* Legacy Pipeline Velocity & Funnel drawer (collapsed by default) */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <button
+          type="button"
+          onClick={() => setShowLegacy((v) => !v)}
+          aria-expanded={showLegacy}
+          aria-controls="legacy-pipeline-drawer"
+          className="flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition-colors hover:bg-slate-50 sm:px-5"
+        >
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <span className="text-sm font-semibold text-slate-900">
+              {t('a1.legacyToggle')}
+            </span>
+            <span className="text-xs text-slate-500">{t('a1.legacyHint')}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-blue-600">
+            {showLegacy ? t('a1.legacyHide') : t('a1.legacyShow')}
+            <ChevronDown
+              className={`h-4 w-4 transition-transform ${showLegacy ? 'rotate-180' : ''}`}
+              strokeWidth={1.75}
+            />
+          </span>
+        </button>
+      </section>
+      {showLegacy ? (
+        <div id="legacy-pipeline-drawer" className="space-y-6">
       {/* Main Analytics Grid: BarChart (8 cols) + Funnel & MKT Export (4 cols) */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Recharts BarChart */}
@@ -869,7 +897,7 @@ export default function DashboardPage() {
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-slate-900">
-                Pipeline Velocity
+                {t('a1.velocity')}
               </h2>
               <HelpTip
                 title="กราฟ Pipeline Velocity"
@@ -1003,7 +1031,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Funnel Breakdown
+                  {t('a1.funnel')}
                 </h2>
                 <HelpTip
                   title="สัดส่วน Funnel Hot / Warm / Cold"
@@ -1124,6 +1152,8 @@ export default function DashboardPage() {
           </div>
         </div>
       </section>
+        </div>
+      ) : null}
 
       {/* Stage 6 & Stage 7 Row: 3-Pillar Loss Root-Cause Diagnosis + Master Customer Brief Sheet */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -1132,7 +1162,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <h2 className="text-sm font-semibold text-slate-900">
-                วิเคราะห์สาเหตุปิดไม่ได้: คน vs สินค้า vs ราคา
+                {t('a1.lossDiagnosis')}
               </h2>
               <HelpTip
                 title="วิเคราะห์สาเหตุปิดดีลไม่ได้ 3 แกน"
@@ -1189,7 +1219,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Master Customer Brief
+                  {t('a1.masterBrief')}
                 </h2>
                 <HelpTip
                   title="สรุป Master Brief + ข้อมูลเว็บลงชีท"
@@ -1246,7 +1276,7 @@ export default function DashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-slate-900">
-              Priority Deals
+              {t('a1.priorityDeals')}
             </h2>
             <HelpTip
               title="ดีลเร่งด่วนที่ต้องติดตาม"
@@ -1264,7 +1294,7 @@ export default function DashboardPage() {
             href="/crm"
             className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
           >
-            จัดการทั้งหมดใน Pipeline CRM
+            {t('a1.manageCrm')}
             <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
           </Link>
         </div>
