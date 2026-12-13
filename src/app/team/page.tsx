@@ -96,7 +96,8 @@ export default function TeamCommandPage() {
 
   useEffect(() => {
     setMounted(true);
-    if (typeof window !== 'undefined') {
+    if (typeof window === 'undefined') return;
+    const syncFromUrl = () => {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get('tab');
       const rep = params.get('rep');
@@ -106,7 +107,14 @@ export default function TeamCommandPage() {
       } else if (tab === 'coaching' || tab === 'command') {
         setActiveTab('command');
       }
-    }
+    };
+    syncFromUrl();
+    window.addEventListener('cso:navtab', syncFromUrl);
+    window.addEventListener('popstate', syncFromUrl);
+    return () => {
+      window.removeEventListener('cso:navtab', syncFromUrl);
+      window.removeEventListener('popstate', syncFromUrl);
+    };
   }, []);
 
   useEffect(() => {

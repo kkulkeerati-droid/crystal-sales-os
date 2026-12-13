@@ -181,18 +181,27 @@ export default function InsightsAdvisorPage() {
   const [evidenceDrawer, setEvidenceDrawer] =
     useState<EvidenceDrawerState | null>(null);
 
-  // Respect ?tab=business or ?tab=winloss on mount
+  // Respect ?tab=business or ?tab=winloss on mount & sidebar clicks
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const tab = params.get('tab');
-    if (tab === 'brief') {
-      setActiveTab('brief');
-    } else if (tab === 'business') {
-      setActiveTab('business');
-    } else if (tab === 'winloss') {
-      setActiveTab('winloss');
-    }
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      if (tab === 'brief') {
+        setActiveTab('brief');
+      } else if (tab === 'business') {
+        setActiveTab('business');
+      } else if (tab === 'winloss') {
+        setActiveTab('winloss');
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('cso:navtab', syncFromUrl);
+    window.addEventListener('popstate', syncFromUrl);
+    return () => {
+      window.removeEventListener('cso:navtab', syncFromUrl);
+      window.removeEventListener('popstate', syncFromUrl);
+    };
   }, []);
 
   useEffect(() => {

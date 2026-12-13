@@ -37,6 +37,8 @@ import {
   validateAppsScriptUrl,
   sanitizePayload,
 } from '../src/lib/v4/netSafety';
+import { hasValidSecret, rateLimit } from '../src/lib/v4/apiGuard';
+import { resolveAiMode } from '../src/lib/kieClient';
 import {
   buildRepPerformance,
   sortReps,
@@ -815,6 +817,39 @@ test('v4-team-performance', () => {
   const fixes = buildCoachingFixes(INITIAL_DEALS, records, buildFollowUpAlerts(INITIAL_DEALS, '2026-01-01'));
   assert.ok(fixes.length >= 1 && fixes.length <= 3);
   return `${rows.length} reps, ${fixes.length} coaching fixes from ${records.length} A4 records PASS`;
+});
+
+test('v4-2-ai-mode-server-session', () => {
+  // Guest without BYOK -> smart-template
+  assert.equal(resolveAiMode({ apiKey: '', tier: 'byok' }, false, false), 'smart-template');
+  // Authenticated Cloud session with server AI ready -> kie-ai (no BYOK required!)
+  assert.equal(resolveAiMode({ apiKey: '', tier: 'byok' }, false, true), 'kie-ai');
+  // Explicit demo tier overrides server session
+  assert.equal(resolveAiMode({ apiKey: '', tier: 'demo' }, true, true), 'smart-template');
+  // BYOK verified works even without server session
+  assert.equal(resolveAiMode({ apiKey: 'AIzaTestKey', tier: 'byok' }, true, false), 'kie-ai');
+  return 'Guest=smart-template, Auth+Server=kie-ai (zero BYOK friction), explicit Demo=smart-template PASS';
+});
+
+test('v4-2-api-guard-secret-and-ratelimit', () => {
+  const prev = process.env.AITEAMMATE_API_SECRET;
+  process.env.AITEAMMATE_API_SECRET = 'test-secret-abc12345';
+  try {
+    const good = new Headers({ 'x-aiteammate-secret': 'test-secret-abc12345' });
+    const bad = new Headers({ 'x-aiteammate-secret': 'wrong-secret' });
+    assert.equal(hasValidSecret(good), true);
+    assert.equal(hasValidSecret(bad), false);
+    assert.equal(hasValidSecret(new Headers()), false);
+  } finally {
+    if (prev === undefined) delete process.env.AITEAMMATE_API_SECRET;
+    else process.env.AITEAMMATE_API_SECRET = prev;
+  }
+  const t0 = 1_700_000_000_000;
+  assert.equal(rateLimit('unit-scope', '1.2.3.4', 2, 60_000, t0), true);
+  assert.equal(rateLimit('unit-scope', '1.2.3.4', 2, 60_000, t0 + 100), true);
+  assert.equal(rateLimit('unit-scope', '1.2.3.4', 2, 60_000, t0 + 200), false);
+  assert.equal(rateLimit('unit-scope', '1.2.3.4', 2, 60_000, t0 + 61_000), true);
+  return 'Constant-time secret validation + sliding window rateLimit PASS';
 });
 
 let failed = 0;

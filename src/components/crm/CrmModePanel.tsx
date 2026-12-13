@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useMemo } from 'react';
-import { Download, FileSpreadsheet, Plug } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, Download, FileSpreadsheet, Loader2, Plug } from 'lucide-react';
 import { AgentBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { downloadTextFile, escapeCsvCell, formatNumber } from '@/lib/formatters';
+import { safeGet, safeSet } from '@/lib/storage';
 import { useSalesOS, type CrmMode } from '@/lib/store';
+
+const SHEETS_WEBHOOK_STORAGE_KEY = 'cso.a5.sheets_webhook';
 
 interface MatrixRow {
   name: string;
@@ -67,7 +70,94 @@ function Chip({ tone, children }: { tone: 'blue' | 'slate' | 'amber'; children: 
 }
 
 export function CrmModePanel() {
-  const { crmMode, setCrmMode, deals, t } = useSalesOS();
+  const { crmMode, setCrmMode, deals, meetingRecords, upsertDeal, t } = useSalesOS();
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [syncBusy, setSyncBusy] = useState<'push' | 'pull' | null>(null);
+  const [syncNotice, setSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    const saved = safeGet('local', SHEETS_WEBHOOK_STORAGE_KEY);
+    if (saved) setWebhookUrl(saved);
+  }, []);
+
+  const handleSheetsSync = async (action: 'push' | 'pull') => {
+    const cleanUrl = webhookUrl.trim();
+    if (cleanUrl) {
+      safeSet('local', SHEETS_WEBHOOK_STORAGE_KEY, cleanUrl);
+    }
+    setSyncBusy(action);
+    setSyncNotice(null);
+    try {
+      const res = await fetch('/api/a5/sheets-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          webhookUrl: cleanUrl || undefined,
+          deals: action === 'push' ? deals : undefined,
+          meetings: action === 'push' ? meetingRecords : undefined,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        summary?: string;
+        message?: string;
+        error?: string;
+        remote?: { deals?: Array<Record<string, unknown>> } | null;
+      };
+      if (!res.ok || !json.ok) {
+        setSyncNotice({
+          ok: false,
+          text:
+            json.message ||
+            json.error ||
+            'ซิงก์ Google Sheets ไม่สำเร็จ กรุณาเข้าสู่ระบบและตรวจสอบ Apps Script URL',
+        });
+        return;
+      }
+
+      if (action === 'pull' && Array.isArray(json.remote?.deals)) {
+        let imported = 0;
+        for (const row of json.remote.deals) {
+          const company = typeof row.company === 'string' ? row.company.trim() : '';
+          if (!company) continue;
+          upsertDeal({
+            id: typeof row.id === 'string' && row.id ? row.id : undefined,
+            company,
+            contactName: typeof row.contactName === 'string' ? row.contactName : '',
+            owner: typeof row.owner === 'string' ? row.owner : undefined,
+            value: typeof row.value === 'number' ? row.value : Number(row.value || 0),
+            nextFollowUpDate:
+              typeof row.nextFollowUpDate === 'string' ? row.nextFollowUpDate : undefined,
+            notes:
+              typeof row.notes === 'string' && row.notes
+                ? row.notes
+                : typeof row.nextAction === 'string'
+                ? row.nextAction
+                : undefined,
+          });
+          imported += 1;
+        }
+        setSyncNotice({
+          ok: true,
+          text: `ดึงข้อมูลจาก Google Sheets สำเร็จ (${formatNumber(imported)} ดีล)`,
+        });
+        return;
+      }
+
+      setSyncNotice({
+        ok: true,
+        text: json.summary || 'ซิงก์ข้อมูลกับ Google Sheets สำเร็จแล้ว',
+      });
+    } catch {
+      setSyncNotice({
+        ok: false,
+        text: 'ไม่สามารถเชื่อมต่อ /api/a5/sheets-sync ได้ในขณะนี้',
+      });
+    } finally {
+      setSyncBusy(null);
+    }
+  };
 
   const statusCounts = useMemo(() => {
     const c = { Hot: 0, Warm: 0, Cold: 0, Win: 0, Lost: 0 };
@@ -180,9 +270,73 @@ export function CrmModePanel() {
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-slate-400">
-            Google Sheets API sync: Planned (Cloud). Static demo reads deals saved in this browser.
-          </p>
+          {process.env.NEXT_PUBLIC_STATIC_EXPORT !== '1' ? (
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="flex items-center gap-1.5">
+                <p className="text-xs font-semibold text-slate-900">
+                  Google Sheets 2-Way Sync (A5 Live Webhook)
+                </p>
+                <HelpTip
+                  title="ซิงก์ข้อมูลกับ Google Sheets จริง"
+                  what="เชื่อมต่อ Google Apps Script Web App เพื่อส่งดีล/บันทึกประชุมขึ้น Sheet (Push) หรือดึงรายการล่าสุดจาก Sheet กลับมาในแอป (Pull)"
+                  when="ใช้เมื่อต้องการให้ทีมขายดูและแก้ไข Pipeline ร่วมกันบน Google Sheets"
+                  result="ส่งคำขอผ่านเซิร์ฟเวอร์อย่างปลอดภัยพร้อมป้องกัน CSV Formula Injection"
+                />
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="url"
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="h-9 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={syncBusy !== null}
+                    onClick={() => handleSheetsSync('push')}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {syncBusy === 'push' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ArrowUpFromLine className="h-3.5 w-3.5" />
+                    )}
+                    ส่งขึ้น Sheet
+                  </button>
+                  <button
+                    type="button"
+                    disabled={syncBusy !== null}
+                    onClick={() => handleSheetsSync('pull')}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {syncBusy === 'pull' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ArrowDownToLine className="h-3.5 w-3.5" />
+                    )}
+                    ดึงจาก Sheet
+                  </button>
+                </div>
+              </div>
+              {syncNotice ? (
+                <p
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                    syncNotice.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-rose-200 bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  {syncNotice.text}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400">
+              Google Sheets API sync พร้อมใช้งานในโหมด Cloud Server (Vercel)
+            </p>
+          )}
         </div>
       )}
     </section>

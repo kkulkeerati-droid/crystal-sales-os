@@ -258,6 +258,8 @@ export default function RecordMomPage() {
 
   /**
    * Calls server `/api/audio/transcribe` for REAL audio only.
+   * Files > 3.5 MB automatically upload directly to Supabase Storage via `/api/audio/upload-url`
+   * to bypass Vercel's 4.5 MB serverless body cap cleanly.
    * NEVER sends `mode: 'demo'` and NEVER fabricates a transcript on failure.
    */
   const requestServerAudioTranscription = async (
@@ -273,26 +275,96 @@ export default function RecordMomPage() {
       };
     }
 
-    const formData = new FormData();
-    formData.append('file', file, filename);
-    if (
-      typeof durationSec === 'number' &&
-      Number.isFinite(durationSec) &&
-      durationSec > 0
-    ) {
-      formData.append('durationSec', String(durationSec));
-    }
-
+    const LARGE_FILE_THRESHOLD = 3.5 * 1024 * 1024;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 28_000);
+    const timer = window.setTimeout(() => controller.abort(), 58_000);
 
     try {
-      const res = await fetch('/api/audio/transcribe', {
-        method: 'POST',
-        headers: buildAuthHeaders(),
-        body: formData,
-        signal: controller.signal,
-      });
+      let res: Response;
+
+      if (file.size > LARGE_FILE_THRESHOLD) {
+        // Step 1: Request signed Supabase Storage upload URL
+        const urlRes = await fetch('/api/audio/upload-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename,
+            size: file.size,
+            type: file.type || 'audio/mpeg',
+          }),
+          signal: controller.signal,
+        });
+        const urlJson = (await urlRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          path?: string;
+          signedUrl?: string;
+          error?: string;
+          message?: string;
+        };
+        if (!urlRes.ok || !urlJson.ok || !urlJson.signedUrl || !urlJson.path) {
+          window.clearTimeout(timer);
+          return {
+            ok: false,
+            error:
+              urlJson.message ||
+              urlJson.error ||
+              'ไฟล์เสียงใหญ่กว่า 3.5 MB กรุณาเข้าสู่ระบบ Cloud Workspace เพื่ออัปโหลดไฟล์สูงสุด 25 MB',
+          };
+        }
+
+        // Step 2: PUT file directly into private Supabase Storage bucket
+        const putRes = await fetch(urlJson.signedUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': file.type || 'audio/mpeg',
+          },
+          body: file,
+          signal: controller.signal,
+        });
+        if (!putRes.ok) {
+          window.clearTimeout(timer);
+          return {
+            ok: false,
+            error: `อัปโหลดไฟล์เสียงขึ้นพื้นที่จัดเก็บชั่วคราวไม่สำเร็จ (HTTP ${putRes.status})`,
+          };
+        }
+
+        // Step 3: Trigger server-to-server Gemini/Whisper transcription by storage path
+        res = await fetch('/api/audio/transcribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...buildAuthHeaders(),
+          },
+          body: JSON.stringify({
+            path: urlJson.path,
+            filename,
+            mimeType: file.type || 'audio/mpeg',
+            durationSec:
+              typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0
+                ? durationSec
+                : undefined,
+          }),
+          signal: controller.signal,
+        });
+      } else {
+        const formData = new FormData();
+        formData.append('file', file, filename);
+        if (
+          typeof durationSec === 'number' &&
+          Number.isFinite(durationSec) &&
+          durationSec > 0
+        ) {
+          formData.append('durationSec', String(durationSec));
+        }
+
+        res = await fetch('/api/audio/transcribe', {
+          method: 'POST',
+          headers: buildAuthHeaders(),
+          body: formData,
+          signal: controller.signal,
+        });
+      }
       window.clearTimeout(timer);
 
       const ct = res.headers.get('content-type') || '';

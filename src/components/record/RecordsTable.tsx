@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { AgentBadge } from '@/components/AgentBadge';
 import { useDialogFocus } from '@/components/shell/useDialogFocus';
@@ -18,6 +18,24 @@ export function RecordsTable() {
   const [query, setQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [missingDeepLinkMsg, setMissingDeepLinkMsg] = useState<string | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  // Auto-open & scroll when linked via /record?recordId=... from /insights or /team
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const recId = params.get('recordId');
+    if (!recId) return;
+    const found = meetingRecords.find((r) => r.id === recId);
+    if (found) {
+      setSelectedId(found.id);
+      setMissingDeepLinkMsg(null);
+      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (meetingRecords.length > 0) {
+      setMissingDeepLinkMsg(`ไม่พบบันทึกการประชุมรหัส "${recId}" ใน Workspace นี้`);
+    }
+  }, [meetingRecords]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -67,9 +85,18 @@ export function RecordsTable() {
 
   return (
     <section
+      ref={sectionRef}
       aria-label={t('a4.table')}
       className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
     >
+      {missingDeepLinkMsg ? (
+        <div
+          role="status"
+          className="border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-xs font-medium text-amber-900"
+        >
+          {missingDeepLinkMsg}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div className="flex items-center gap-2">
           <AgentBadge agent="A4" />

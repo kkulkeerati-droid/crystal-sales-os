@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Award,
   BarChart3,
   Bell,
   Briefcase,
@@ -16,18 +17,23 @@ import {
   Copy,
   Cpu,
   FileText,
+  GraduationCap,
   Headphones,
   HelpCircle,
   Layers,
   LayoutDashboard,
+  Lightbulb,
   Lock,
   Mic,
+  Send,
   Settings,
+  Sparkles,
   UserCog,
   Users,
   X,
 } from 'lucide-react';
 import { AgentBadge } from './AgentBadge';
+import { WorkspaceAuthControls } from './auth/WorkspaceAuthControls';
 import { HelpTip } from './HelpTip';
 import { MainConciergeBot } from './MainConciergeBot';
 import { InAppBrowserBanner } from './shell/InAppBrowserBanner';
@@ -118,24 +124,41 @@ const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    href: '/prep',
-    label: 'เตรียมก่อนพบ & จับคู่',
-    mobileLabel: 'ก่อนพบ',
-    title: 'Pre-Meeting Research & Match',
+    href: '/prep?tab=research',
+    label: 'เตรียมก่อนพบลูกค้า',
+    mobileLabel: 'A2 ก่อนพบ',
+    title: 'Pre-Meeting Research (A2)',
     stageGroup: 'first',
     agent: 'A2',
-    secondaryAgent: 'A3',
     icon: Compass,
     help: {
-      what: 'สร้าง Pre-Meeting Brief 1 หน้าก่อนพบลูกค้า (A2) และจับคู่สินค้ากับ Case Study จากคลัง KB (A3)',
-      when: 'ใช้ก่อนเข้าประชุม First Meeting 15 นาทีเพื่อเตรียมคำถามและเคสอ้างอิงให้ตรงประเด็น',
+      what: 'สร้าง Pre-Meeting Brief 1 หน้าและดึง Client Intel จริงก่อนพบลูกค้า (A2)',
+      when: 'ใช้ก่อนเข้าประชุม First Meeting 15 นาทีเพื่อเตรียมคำถามและข้อมูลลูกค้าให้ตรงประเด็น',
       result: 'ได้ Brief แยกป้าย Source/Confidence ชัดเจน สามารถคัดลอก พิมพ์ หรือผูกเก็บไว้กับ Deal ใน CRM ได้ทันที',
     },
     guideSteps: [
-      'กรอกชื่อบริษัทลูกค้า URL และโน้ตหรือข้อความจากเว็บลูกค้าในแท็บ Research (A2)',
-      'ตรวจผล Brief 5 ส่วนพร้อมป้ายแหล่งข้อมูล (URL / ข้อความที่วาง / สมมติฐานต้องยืนยัน)',
-      'กดปุ่ม ผูกกับ Deal เพื่อบันทึก Brief ลงใน Pipeline CRM หรือสั่ง Copy / Print',
-      'สลับไปแท็บ Match (A3) เพื่อดูสินค้าและ Case Study ที่จับคู่กับ Pain Point ของลูกค้าพร้อมเหตุผล 1 บรรทัด',
+      'กรอกชื่อบริษัทลูกค้า เว็บไซต์/เพจ และโน้ตหรือข้อความจากลูกค้า',
+      'กด Generate Client Intel เพื่อดึงข้อมูลจริงและวิเคราะห์ด้วย AI',
+      'ตรวจผล Brief 5 ส่วนพร้อมป้ายแหล่งข้อมูลและกดผูกกับ Deal ใน CRM',
+    ],
+  },
+  {
+    href: '/prep?tab=match',
+    label: 'จับคู่สินค้า & Case',
+    mobileLabel: 'A3 จับคู่',
+    title: 'Product & Case Matcher (A3)',
+    stageGroup: 'first',
+    agent: 'A3',
+    icon: Sparkles,
+    help: {
+      what: 'จับคู่สินค้า แพ็กเกจ และ Case Study จากคลัง KB ให้ตรงกับ Pain Point ของลูกค้า (A3)',
+      when: 'ใช้หลังได้ Pain Point จากหน้า A2 หรือ A4 เพื่อเลือกสินค้าและเคสอ้างอิงที่ปิดการขายได้จริง',
+      result: 'ได้รายการสินค้า/เคสที่แนะนำพร้อมเหตุผล 1 บรรทัดและระดับความพร้อมของความรู้ทีม (Knowledge Level)',
+    },
+    guideSteps: [
+      'เลือกดีลลูกค้าหรือกรอก Pain Points ที่ลูกค้ากำลังเจอ',
+      'ตรวจรายการสินค้าและ Case Study ที่ระบบจับคู่ให้อัตโนมัติจากคลัง KB',
+      'ส่งต่อไปสร้างใบเสนอราคา 3 แพ็กเกจในหน้า Proposal ได้ทันที',
     ],
   },
   {
@@ -199,46 +222,81 @@ const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    href: '/insights',
-    label: 'Win/Loss & ธุรกิจ',
-    mobileLabel: 'Insights',
-    title: 'Win/Loss & Business Advisor',
+    href: '/insights?tab=winloss',
+    label: 'วิเคราะห์ Win/Loss',
+    mobileLabel: 'A6 ชนะ-แพ้',
+    title: 'Win/Loss Intelligence (A6)',
     stageGroup: 'conclusion',
     agent: 'A6',
-    secondaryAgent: 'A8',
     icon: BarChart3,
     help: {
-      what: 'รวมผลวิเคราะห์ดีลชนะ-แพ้ (A6) และข้อเสนอแนะธุรกิจ 4 มิติ Product/Service/Pricing/Promotion (A8)',
-      when: 'ใช้ทบทวนรายสัปดาห์/รายเดือนเพื่อปรับสินค้า ราคา โปรโมชัน และปิดจุดอ่อนจากหลักฐานจริง',
-      result: 'เห็นเหตุผลแพ้-ชนะพร้อมลิงก์หลักฐาน A4 และแยกชัดเจนเมื่อกลุ่มตัวอย่างน้อยกว่า 3 (Insufficient data)',
+      what: 'วิเคราะห์สาเหตุดีลชนะ-แพ้จากหลักฐานจริงในบันทึกประชุม A4 และติดตามสัญญาณเสี่ยงหลุดดีล (A6)',
+      when: 'ใช้ทบทวนรายสัปดาห์/รายเดือนเพื่อปิดจุดรั่วของทีมขาย',
+      result: 'เห็นเหตุผลแพ้-ชนะพร้อมลิงก์หลักฐาน A4 และแยกชัดเจนเมื่อกลุ่มตัวอย่างน้อยกว่า 3',
     },
     guideSteps: [
-      'ในแท็บ Win/Loss (A6) ตรวจตารางดีลที่ปิดได้และหลุดดีล พร้อมเหตุผลและหลักฐานจากบันทึกประชุม A4',
-      'สลับไปแท็บ Business Advisor (A8) เพื่อดูข้อเสนอแนะ 4 คอลัมน์: Product / Service / Pricing / Promotion',
-      'กรองข้อมูลตามช่วงเวลา (7/30/90 วัน) หรือ Stage การประชุม และคลิกลิงก์เพื่อตรวจ Quote ต้นทาง',
-      'กด Mark as Actioned เมื่อทีมนำข้อเสนอแนะไปดำเนินการแล้วเพื่อติดตามความคืบหน้า',
+      'ตรวจตารางดีลที่ปิดได้และหลุดดีล พร้อมเหตุผลและหลักฐานจากบันทึกประชุม A4',
+      'กรองข้อมูลตามช่วงเวลา (7/30/90 วัน) หรือ Stage การประชุม',
+      'คลิกลิงก์บันทึกประชุมเพื่อตรวจคำพูดต้นทางของลูกค้าใน A4',
     ],
   },
   {
-    href: '/team',
-    label: 'โค้ช 1-on-1 & สินค้า',
-    mobileLabel: 'ทีมขาย',
-    title: 'Coaching 30-60-90 & Product Quiz',
+    href: '/insights?tab=business',
+    label: 'ที่ปรึกษาธุรกิจ 4 มิติ',
+    mobileLabel: 'A8 ธุรกิจ',
+    title: 'Business Advisor 4 Pillars (A8)',
+    stageGroup: 'conclusion',
+    agent: 'A8',
+    icon: Lightbulb,
+    help: {
+      what: 'ข้อเสนอแนะเชิงกลยุทธ์ 4 มิติ (Product / Service / Pricing / Promotion) จากข้อมูลเสียงลูกค้าจริง (A8)',
+      when: 'ใช้ประชุมผู้บริหารเพื่อปรับแพ็กเกจ ราคา สินค้า และโปรโมชันให้ขายง่ายขึ้น',
+      result: 'ได้ข้อเสนอแนะที่มีหลักฐานอ้างอิงและสามารถกด Mark as Actioned เพื่อติดตามผลได้',
+    },
+    guideSteps: [
+      'ตรวจข้อเสนอแนะ 4 คอลัมน์: Product / Service / Pricing / Promotion',
+      'กดดูหลักฐานคำพูดลูกค้าต้นทางจากบันทึกประชุม A4',
+      'กด Mark as Actioned เมื่อทีมนำข้อเสนอแนะไปดำเนินการแล้ว',
+    ],
+  },
+  {
+    href: '/team?tab=coaching',
+    label: 'โค้ชทีมขาย 30-60-90',
+    mobileLabel: 'A7 โค้ชทีม',
+    title: 'Coaching 30-60-90 (A7)',
     stageGroup: 'development',
     isOnTop: true,
     agent: 'A7',
-    secondaryAgent: 'A9',
     icon: Users,
     help: {
-      what: 'ศูนย์พัฒนาทีมขาย รวมแผนโค้ช 30-60-90 วันรายบุคคล (A7) และแบบทดสอบจากคำถามที่ติดจริง (A9)',
-      when: 'ใช้ประชุม 1-on-1 รายสัปดาห์และทดสอบความแม่นยำความรู้สินค้าของทีมขาย',
-      result: 'ได้แผนพัฒนา 30/60/90 วันจากคะแนน A4 จริง และแบบทดสอบที่เจาะจงคำถามที่เซลส์ยังตอบไม่ได้',
+      what: 'แผนพัฒนาทีมขาย 30-60-90 วันรายบุคคลที่สร้างจากคะแนนทักษะจริงในบันทึกประชุม A4 (A7)',
+      when: 'ใช้ประชุม 1-on-1 รายสัปดาห์กับพนักงานขายแต่ละคน',
+      result: 'เห็นจุดแข็ง-จุดอ่อนรายคนและส่งข้อโต้แย้งที่พลาดไปซ้อมต่อใน A10 Role-Play ได้ทันที',
     },
     guideSteps: [
-      'ในแท็บ Coaching (A7) ตรวจอันดับทีมขายและเปิดดูการ์ดแผน 30-60-90 วันรายบุคคลจากบันทึกประชุม A4',
-      'คลิก โค้ช 1-on-1 เพื่อตรวจจุดแข็ง-จุดอ่อนและส่งข้อโต้แย้งของคนนั้นไปซ้อมต่อใน A10 Role-Play',
-      'สลับไปแท็บ Product Training Quiz (A9) เพื่อทำแบบทดสอบที่สร้างจากคำถามที่ติดจริงในห้องประชุมและคลัง KB',
-      'ตรวจผลคะแนนและเฉลยมาตรฐานเพื่อใช้ตอบลูกค้าในครั้งถัดไปได้ทันที',
+      'ตรวจอันดับทีมขายและเปิดดูการ์ดแผน 30-60-90 วันรายบุคคลจากบันทึกประชุม A4',
+      'คลิก โค้ช 1-on-1 เพื่อตรวจจุดแข็ง-จุดอ่อนและติ๊กความคืบหน้า',
+      'ส่งข้อโต้แย้งของคนนั้นไปซ้อมต่อใน A10 Role-Play',
+    ],
+  },
+  {
+    href: '/team?tab=quiz',
+    label: 'คลังข้อสอบสินค้า',
+    mobileLabel: 'A9 ข้อสอบ',
+    title: 'Product Training Quiz (A9)',
+    stageGroup: 'development',
+    isOnTop: true,
+    agent: 'A9',
+    icon: GraduationCap,
+    help: {
+      what: 'แบบทดสอบความรู้สินค้าที่สร้างจากคำถามที่เซลส์ตอบลูกค้าไม่ได้จริงใน A4 และคลัง KB (A9)',
+      when: 'ใช้ทดสอบความรู้สินค้าของเซลส์ใหม่หรือหลังออกโปรโมชัน/ฟีเจอร์ใหม่',
+      result: 'ได้คะแนนประเมินพร้อมเฉลยมาตรฐานสำหรับใช้ตอบลูกค้าจริงในครั้งถัดไป',
+    },
+    guideSteps: [
+      'ตรวจสอบข้อสอบที่ดึงมาจากคำถามที่เซลส์ติดจริงในห้องประชุม (A4) และคลังสินค้า (KB)',
+      'ทำแบบทดสอบและตรวจผลคะแนนพร้อมคำตอบมาตรฐาน',
+      'เพิ่มสเปกสินค้าเพิ่มเติมเพื่อสร้างชุดคำถามเฉพาะทางได้ทันที',
     ],
   },
   {
@@ -289,6 +347,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     tenantIndustry,
     adminUnlocked,
     setTenantIndustry,
+    supabaseConfigured,
+    cloudSession,
+    cloudSyncStatus,
+    signOutCloud,
   } = useSalesOS();
 
   const [storageNoticeDismissed, setStorageNoticeDismissed] = useState(false);
@@ -299,19 +361,108 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     'slack' | 'telegram' | 'line'
   >('line');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [linePushLoading, setLinePushLoading] = useState(false);
+  const [linePushFeedback, setLinePushFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  const handleSendLineFollowUpAlert = async () => {
+    setLinePushLoading(true);
+    setLinePushFeedback(null);
+    try {
+      const res = await fetch('/api/a6/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deals,
+          today: localTodayIsoDate(0),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sent?: boolean;
+        dryRun?: boolean;
+        summary?: string;
+        message?: string;
+        error?: string;
+      };
+      if (res.ok && json.ok) {
+        setLinePushFeedback({
+          ok: true,
+          text:
+            json.summary ||
+            (json.sent
+              ? 'ส่งแจ้งเตือนเข้า LINE เรียบร้อยแล้ว'
+              : 'ตรวจสอบแจ้งเตือนเรียบร้อย (Dry Run)'),
+        });
+      } else {
+        setLinePushFeedback({
+          ok: false,
+          text:
+            json.message ||
+            json.error ||
+            'ส่งแจ้งเตือน LINE ไม่สำเร็จ กรุณาเข้าสู่ระบบก่อนใช้งาน',
+        });
+      }
+    } catch {
+      setLinePushFeedback({
+        ok: false,
+        text: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์แจ้งเตือน A6 ได้ในขณะนี้',
+      });
+    } finally {
+      setLinePushLoading(false);
+    }
+  };
 
   const normalizedPath = useMemo(() => {
     if (!pathname || pathname === '/') return '/';
     return pathname.replace(/\/+$/, '') || '/';
   }, [pathname]);
 
+  const [currentTabQuery, setCurrentTabQuery] = useState<string>('');
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncTab = () => {
+      const sp = new URLSearchParams(window.location.search);
+      setCurrentTabQuery(sp.get('tab') || '');
+    };
+    syncTab();
+    window.addEventListener('popstate', syncTab);
+    window.addEventListener('cso:navtab', syncTab);
+    return () => {
+      window.removeEventListener('popstate', syncTab);
+      window.removeEventListener('cso:navtab', syncTab);
+    };
+  }, [pathname]);
+
+  const isNavItemActive = (href: string): boolean => {
+    const [basePath, qs] = href.split('?');
+    if (normalizedPath !== basePath) return false;
+    if (!qs) return true;
+    const targetTab = new URLSearchParams(qs).get('tab') || '';
+    if (!currentTabQuery) {
+      return (
+        targetTab === 'research' ||
+        targetTab === 'winloss' ||
+        targetTab === 'coaching'
+      );
+    }
+    return currentTabQuery === targetTab;
+  };
+
   const activeNav = useMemo(
-    () => NAV_ITEMS.find((item) => item.href === normalizedPath) ?? NAV_ITEMS[0],
-    [normalizedPath]
+    () => NAV_ITEMS.find((item) => isNavItemActive(item.href)) ?? NAV_ITEMS[0],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedPath, currentTabQuery]
   );
 
   const isOnTopPage = Boolean(activeNav.isOnTop);
-  const activeTitle = t(`nav.${navKeyFromHref(activeNav.href)}.title`);
+  const activeTitle =
+    activeNav.href.includes('?tab=')
+      ? activeNav.title
+      : t(`nav.${navKeyFromHref(activeNav.href)}.title`);
 
   // Auto-open OnboardingWizard ONLY when hydrated && onboarding === null && on '/' && not dismissed in this session
   const shouldAutoOpenOnboarding =
@@ -397,6 +548,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const kbItemCount =
     knowledge.productFiles.length + knowledge.caseStudies.length;
 
+  if (normalizedPath === '/login') {
+    return <>{children}</>;
+  }
+
   return (
     <div className="flex min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-slate-900">
       {/* Slim 244px Desktop Sidebar */}
@@ -443,11 +598,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="space-y-0.5">
                   {items.map((item) => {
                     const Icon = item.icon;
-                    const isActive = normalizedPath === item.href;
+                    const isActive = isNavItemActive(item.href);
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
+                        onClick={() => {
+                          const [, qs] = item.href.split('?');
+                          const tabVal = qs ? new URLSearchParams(qs).get('tab') || '' : '';
+                          setCurrentTabQuery(tabVal);
+                          if (typeof window !== 'undefined') {
+                            window.setTimeout(() => {
+                              window.dispatchEvent(new CustomEvent('cso:navtab', { detail: { tab: tabVal } }));
+                            }, 0);
+                          }
+                        }}
                         className={`group flex items-center gap-2 rounded-xl px-2.5 py-2 text-[12.5px] transition-colors ${
                           isActive
                             ? 'bg-blue-50/90 font-semibold text-blue-700'
@@ -463,7 +628,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           strokeWidth={1.75}
                         />
                         <span className="min-w-0 flex-1 truncate">
-                          {t(`nav.${navKeyFromHref(item.href)}.label`)}
+                          {item.href.includes('?tab=')
+                            ? item.label
+                            : t(`nav.${navKeyFromHref(item.href)}.label`)}
                         </span>
                         <div className="ml-auto flex shrink-0 items-center gap-1">
                           {item.href === '/crm' && pendingDraftCount > 0 ? (
@@ -653,6 +820,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </span>
             )}
+
+            {/* Cloud Auth / Guest Sandbox Controls */}
+            <WorkspaceAuthControls
+              supabaseConfigured={supabaseConfigured}
+              session={cloudSession}
+              syncStatus={cloudSyncStatus}
+              onSignOut={() => {
+                void signOutCloud();
+              }}
+            />
 
             {/* TH | EN pill */}
             <div
@@ -1009,25 +1186,61 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          {/* Copy Channel Selector */}
-          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-3">
-            <span className="text-xs text-slate-500">รูปแบบข้อความคัดลอก</span>
-            <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
-              {(['line', 'slack', 'telegram'] as const).map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  onClick={() => setNoticeChannel(ch)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium uppercase transition-colors ${
-                    noticeChannel === ch
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  {ch}
-                </button>
-              ))}
+          {/* Copy Channel Selector + Live A6 LINE Push */}
+          <div className="space-y-2.5 border-b border-slate-100 px-6 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-500">รูปแบบข้อความคัดลอก</span>
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+                {(['line', 'slack', 'telegram'] as const).map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => setNoticeChannel(ch)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium uppercase transition-colors ${
+                      noticeChannel === ch
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    {ch}
+                  </button>
+                ))}
+              </div>
             </div>
+            {process.env.NEXT_PUBLIC_STATIC_EXPORT !== '1' ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={linePushLoading}
+                    onClick={handleSendLineFollowUpAlert}
+                    className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {linePushLoading
+                      ? 'กำลังส่งแจ้งเตือน A6...'
+                      : 'ส่งสรุปดีลเลยกำหนดเข้า LINE (A6)'}
+                  </button>
+                  <HelpTip
+                    title="ส่งแจ้งเตือนเข้า LINE (A6)"
+                    what="เรียกใช้ LINE Messaging API บนเซิร์ฟเวอร์เพื่อส่งสรุปดีลที่เลยกำหนดติดตามเข้าห้อง LINE ของทีมขาย"
+                    when="กดเมื่อต้องการแจ้งเตือนทีมขายทันทีหลังอัปเดต CRM"
+                    result="ส่งข้อความจริงเข้า LINE (หากยังไม่ได้ใส่ LINE Token จะแสดงผล Dry Run อย่างปลอดภัย)"
+                  />
+                </div>
+                {linePushFeedback ? (
+                  <p
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                      linePushFeedback.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-rose-200 bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {linePushFeedback.text}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           <div className="flex-1 divide-y divide-slate-100 overflow-y-auto px-6 py-2">

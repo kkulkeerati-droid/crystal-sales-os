@@ -21,7 +21,18 @@ import {
   buildDealsFromPreset,
   resolveActivePreset,
 } from './industryPresets';
-import { resolveAiMode } from './kieClient';
+import { fetchServerHealth, resolveAiMode } from './kieClient';
+import {
+  bootstrapAuthenticatedWorkspace,
+  loadCloudWorkspace,
+  saveCloudWorkspace,
+  signOutCloudSession,
+  type CloudWorkspaceSession,
+} from './cloud/supabaseSync';
+import {
+  getSupabaseBrowserClient,
+  isSupabaseClientConfigured,
+} from './supabase/client';
 import { allocateQuoteNumber, formatQuoteNo } from './pricing';
 import {
   DEFAULT_KIE_SETTINGS,
@@ -276,6 +287,14 @@ export interface SalesOSContextValue {
   setCrmMode: (next: CrmMode) => void;
   a7Templates: A7Templates;
   setA7Templates: (next: A7Templates) => void;
+
+  /** v4.2 Production Cloud Auth & Supabase Sync */
+  supabaseConfigured: boolean;
+  serverAiAvailable: boolean;
+  cloudSession: CloudWorkspaceSession | null;
+  cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  uploadLocalToCloud: () => Promise<{ ok: boolean; summary: string }>;
+  signOutCloud: () => Promise<void>;
 }
 
 const SalesOSContext = createContext<SalesOSContextValue | null>(null);
@@ -328,6 +347,16 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   const [kieSettings, setKieSettingsState] = useState<KieSettings>(
     DEFAULT_KIE_SETTINGS
   );
+  const supabaseConfigured = isSupabaseClientConfigured();
+  const [serverAiAvailable, setServerAiAvailable] = useState(false);
+  const [cloudSession, setCloudSession] = useState<CloudWorkspaceSession | null>(
+    null
+  );
+  const cloudSessionRef = useRef<CloudWorkspaceSession | null>(null);
+  const cloudVersionRef = useRef<number>(0);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<
+    'idle' | 'syncing' | 'synced' | 'error'
+  >('idle');
   const [kieVerified, setKieVerified] = useState<boolean>(false);
   const [openDrawer, setOpenDrawer] = useState<DrawerType>('none');
   const [packageTier, setPackageTier] = useState<PackageTier>('full');
@@ -467,7 +496,143 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       JSON.stringify(payload.coachingChecks)
     );
     refreshStorageStats(res.quotaExceeded ? res.error ?? null : null);
+
+    const activeCloud = cloudSessionRef.current;
+    if (activeCloud) {
+      setCloudSyncStatus('syncing');
+      saveCloudWorkspace(activeCloud, payload, cloudVersionRef.current)
+        .then((saved) => {
+          if (saved.ok) {
+            cloudVersionRef.current = saved.version;
+            setCloudSyncStatus('synced');
+          } else {
+            setCloudSyncStatus('error');
+          }
+        })
+        .catch(() => {
+          setCloudSyncStatus('error');
+        });
+    }
   }, [refreshStorageStats]);
+
+  // Probe server /api/health and hydrate authenticated Supabase Cloud Workspace
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+
+    fetchServerHealth().then((health) => {
+      if (!cancelled && health) {
+        setServerAiAvailable(Boolean(health.aiConfigured));
+      }
+    });
+
+    if (!supabaseConfigured) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const hydrateCloudSession = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+      if (cancelled) return;
+      if (!user) {
+        cloudSessionRef.current = null;
+        setCloudSession(null);
+        setCloudSyncStatus('idle');
+        return;
+      }
+
+      const ws = await bootstrapAuthenticatedWorkspace();
+      if (cancelled || !ws) return;
+      cloudSessionRef.current = ws;
+      setCloudSession(ws);
+
+      const loaded = await loadCloudWorkspace(ws.tenantId);
+      if (cancelled) return;
+      if (loaded.workspace) {
+        cloudVersionRef.current = loaded.version;
+        const w = loaded.workspace;
+        skipNextPersistRef.current = true;
+        setPersona(migratePersona(w.persona));
+        setDeals(migrateDeals(w.deals));
+        setPackageTier(w.packageTier === 'core' ? 'core' : 'full');
+        setCoachingChecks(migrateCoachingChecks(w.coachingChecks));
+        setRoleplayHistory(migrateRoleplayHistory(w.roleplayHistory));
+        setOnboarding(migrateOnboarding(w.onboarding));
+        setKnowledge(migrateKnowledgeBase(w.knowledge));
+        setMeetingRecords(migrateMeetingRecords(w.meetingRecords));
+        setCrmDrafts(migrateCrmDrafts(w.crmDrafts));
+        setOutcomes(migrateDealOutcomes(w.outcomes));
+        setCoachingPlans(migrateCoachingPlans(w.coachingPlans));
+        setActionedInsightIds(migrateActionedInsightIds(w.actionedInsightIds));
+        setCloudSyncStatus('synced');
+      } else {
+        setCloudSyncStatus('idle');
+      }
+    };
+
+    hydrateCloudSession();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        hydrateCloudSession();
+      } else if (event === 'SIGNED_OUT') {
+        cloudSessionRef.current = null;
+        cloudVersionRef.current = 0;
+        setCloudSession(null);
+        setCloudSyncStatus('idle');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      authSub.subscription.unsubscribe();
+    };
+  }, [hydrated, supabaseConfigured, setCrmDrafts, setDeals, setMeetingRecords]);
+
+  const uploadLocalToCloud = useCallback(async (): Promise<{
+    ok: boolean;
+    summary: string;
+  }> => {
+    const activeCloud = cloudSessionRef.current;
+    const payload = latestWorkspaceRef.current;
+    if (!activeCloud) {
+      return {
+        ok: false,
+        summary: 'กรุณาเข้าสู่ระบบก่อนอัปโหลดข้อมูลขึ้น Cloud Workspace',
+      };
+    }
+    if (!payload) {
+      return { ok: false, summary: 'ไม่พบข้อมูลในเครื่องสำหรับอัปโหลด' };
+    }
+    setCloudSyncStatus('syncing');
+    const res = await saveCloudWorkspace(
+      activeCloud,
+      payload,
+      cloudVersionRef.current
+    );
+    if (res.ok) {
+      cloudVersionRef.current = res.version;
+      setCloudSyncStatus('synced');
+      return {
+        ok: true,
+        summary: `อัปโหลดข้อมูลขึ้น Cloud (${activeCloud.tenantName}) สำเร็จ: ${payload.deals.length} ดีล · ${payload.meetingRecords.length} บันทึกประชุม`,
+      };
+    }
+    setCloudSyncStatus('error');
+    return {
+      ok: false,
+      summary: `อัปโหลดขึ้น Cloud ไม่สำเร็จ: ${res.error || 'กรุณาลองใหม่'}`,
+    };
+  }, []);
+
+  const signOutCloud = useCallback(async () => {
+    await signOutCloudSession();
+    cloudSessionRef.current = null;
+    cloudVersionRef.current = 0;
+    setCloudSession(null);
+    setCloudSyncStatus('idle');
+  }, []);
 
   // Client-only hydration & V1 -> V2 migration
   useEffect(() => {
@@ -717,8 +882,13 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const aiMode = useMemo<AiMode>(
-    () => resolveAiMode(kieSettings, kieVerified),
-    [kieSettings, kieVerified]
+    () =>
+      resolveAiMode(
+        kieSettings,
+        kieVerified,
+        Boolean(cloudSession && serverAiAvailable)
+      ),
+    [kieSettings, kieVerified, cloudSession, serverAiAvailable]
   );
 
   const activePreset = useMemo(() => resolveActivePreset(persona), [persona]);
@@ -1801,6 +1971,12 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setCrmMode,
       a7Templates,
       setA7Templates,
+      supabaseConfigured,
+      serverAiAvailable,
+      cloudSession,
+      cloudSyncStatus,
+      uploadLocalToCloud,
+      signOutCloud,
     }),
     [
       hydrated,
@@ -1866,6 +2042,12 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       setCrmMode,
       a7Templates,
       setA7Templates,
+      supabaseConfigured,
+      serverAiAvailable,
+      cloudSession,
+      cloudSyncStatus,
+      uploadLocalToCloud,
+      signOutCloud,
     ]
   );
 

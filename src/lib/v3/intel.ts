@@ -3,6 +3,8 @@ import type { Deal, MeetingRecord } from '../types';
 
 export const INTEL_STORAGE_KEY = 'cso.v3.intel';
 
+export type ClientIntelSource = 'live-ai' | 'live-scrape' | 'pasted-ai' | 'demo-sample';
+
 export interface ClientIntel {
   company: string;
   fanpageUrl: string;
@@ -11,8 +13,7 @@ export interface ClientIntel {
   sellingPoints: string[];
   insights: string[];
   generatedAt: string;
-  /** Always honest: the static demo never fetches live pages. */
-  source: 'demo-sample';
+  source: ClientIntelSource;
   sourceLabel: string;
 }
 
@@ -87,7 +88,12 @@ export function loadIntelMap(): IntelMap {
         sellingPoints: Array.isArray(r.sellingPoints) ? r.sellingPoints.filter((x): x is string => typeof x === 'string') : [],
         insights: Array.isArray(r.insights) ? r.insights.filter((x): x is string => typeof x === 'string') : [],
         generatedAt: typeof r.generatedAt === 'string' ? r.generatedAt : '',
-        source: 'demo-sample',
+        source:
+          r.source === 'live-ai' ||
+          r.source === 'live-scrape' ||
+          r.source === 'pasted-ai'
+            ? r.source
+            : 'demo-sample',
         sourceLabel: typeof r.sourceLabel === 'string' ? r.sourceLabel : 'Demo Sample',
       };
     }

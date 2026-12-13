@@ -112,9 +112,11 @@ function BriefItemRow({ item }: { item: PrepBriefItem }) {
 export default function PrepPage() {
   const {
     deals,
+    meetingRecords,
     persona,
     activePreset,
     knowledge,
+    kieSettings,
     updateDeal,
     upsertDeal,
     setOpenDrawer,
@@ -135,6 +137,8 @@ export default function PrepPage() {
   const [intel, setIntel] = useState<ClientIntel | null>(null);
   const [intelLoading, setIntelLoading] = useState(false);
   const [intelError, setIntelError] = useState<string | null>(null);
+  const [intelNeedsPasted, setIntelNeedsPasted] = useState(false);
+  const [pastedPageText, setPastedPageText] = useState('');
 
   // Match tab custom pain override
   const [customPainInput, setCustomPainInput] = useState<string>('');
@@ -142,25 +146,34 @@ export default function PrepPage() {
   // Sync URL ?tab=match & ?dealId= cleanly inside useEffect (static export safe)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab');
-    if (tabParam === 'match' || tabParam === 'research') {
-      setActiveTab(tabParam);
-    }
-    const dealParam = params.get('dealId');
-    if (dealParam) {
-      const matchedDeal = deals.find((d) => d.id === dealParam);
-      if (matchedDeal) {
-        setSelectedDealId(matchedDeal.id);
-        setCompany(matchedDeal.company);
-        if (matchedDeal.prepBrief) {
-          setBrief(matchedDeal.prepBrief);
-          if (matchedDeal.prepBrief.url) {
-            setWebsiteUrl(matchedDeal.prepBrief.url);
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      if (tabParam === 'match' || tabParam === 'research') {
+        setActiveTab(tabParam);
+      }
+      const dealParam = params.get('dealId');
+      if (dealParam) {
+        const matchedDeal = deals.find((d) => d.id === dealParam);
+        if (matchedDeal) {
+          setSelectedDealId(matchedDeal.id);
+          setCompany(matchedDeal.company);
+          if (matchedDeal.prepBrief) {
+            setBrief(matchedDeal.prepBrief);
+            if (matchedDeal.prepBrief.url) {
+              setWebsiteUrl(matchedDeal.prepBrief.url);
+            }
           }
         }
       }
-    }
+    };
+    syncFromUrl();
+    window.addEventListener('cso:navtab', syncFromUrl);
+    window.addEventListener('popstate', syncFromUrl);
+    return () => {
+      window.removeEventListener('cso:navtab', syncFromUrl);
+      window.removeEventListener('popstate', syncFromUrl);
+    };
   }, [deals]);
 
   // Prefill fanpage from the Knowledge Base once
@@ -197,26 +210,114 @@ export default function PrepPage() {
     setWebsiteUrl(res.value);
   };
 
-  const handleGenerateIntel = () => {
+  const handleGenerateIntel = async () => {
     const cleanCompany = company.trim() || linkedDeal?.company || '';
     if (!cleanCompany) {
       setIntelError('กรุณาระบุชื่อบริษัทลูกค้าก่อน Generate Intel');
       return;
     }
-    const check = normalizeHttpsUrl(fanpageUrl);
-    if (!fanpageUrl.trim() || !check.valid) {
-      setIntelError('กรุณาใส่ Fanpage URL ที่ถูกต้อง เช่น facebook.com/yourpage');
+
+    const cleanPasted = pastedPageText.trim();
+    const rawUrl = fanpageUrl.trim() || websiteUrl.trim();
+    const check = rawUrl ? normalizeHttpsUrl(rawUrl) : { valid: true, value: '' };
+    if (cleanPasted.length < 20 && (!rawUrl || !check.valid)) {
+      setIntelError('กรุณาใส่เว็บไซต์หรือ Fanpage URL ที่ถูกต้อง เช่น company.co.th หรือวางข้อความจากเพจ');
       return;
     }
+
     setIntelError(null);
-    setFanpageUrl(check.value);
+    if (check.value) setFanpageUrl(check.value);
     setIntelLoading(true);
-    window.setTimeout(() => {
+
+    // Static export fallback (no server API)
+    if (process.env.NEXT_PUBLIC_STATIC_EXPORT === '1') {
       const next = generateClientIntel(cleanCompany, check.value);
       saveIntel(next);
       setIntel(next);
       setIntelLoading(false);
-    }, 700);
+      return;
+    }
+
+    try {
+      const recentPains = meetingRecords
+        .flatMap((r) => r.mom.painPoints)
+        .filter(Boolean)
+        .slice(0, 6);
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (kieSettings.apiKey.trim()) {
+        headers['x-kie-api-key'] = kieSettings.apiKey.trim();
+      }
+      if (kieSettings.baseUrl.trim()) {
+        headers['x-kie-base-url'] = kieSettings.baseUrl.trim();
+      }
+
+      const res = await fetch('/api/a2/scrape-intel', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          url: check.value || undefined,
+          company: cleanCompany,
+          pastedText: cleanPasted.length >= 20 ? cleanPasted : undefined,
+          recentPains,
+          summarize: true,
+        }),
+      });
+
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        source?: string;
+        mode?: 'live-ai' | 'live-scrape' | 'pasted-ai';
+        provider?: string;
+        products?: string[];
+        price?: string;
+        usp?: string[];
+        insights?: string[];
+        needsPastedText?: boolean;
+        error?: string;
+        message?: string;
+      };
+
+      if (!res.ok || !json.ok) {
+        if (json.needsPastedText) {
+          setIntelNeedsPasted(true);
+        }
+        setIntelError(
+          json.message ||
+            json.error ||
+            'ดึงข้อมูลหน้าเว็บไม่สำเร็จ กรุณาเข้าสู่ระบบหรือวางข้อความจากเพจลูกค้าแทน'
+        );
+        return;
+      }
+
+      const mode = json.mode ?? 'live-scrape';
+      const sourceLabel =
+        mode === 'live-ai'
+          ? `Live Web Scrape + AI (${json.provider || 'Gemini'})`
+          : mode === 'pasted-ai'
+          ? `วิเคราะห์จากข้อความเพจด้วย AI (${json.provider || 'Gemini'})`
+          : 'Live Web Scrape (HTML)';
+
+      const next: ClientIntel = {
+        company: cleanCompany,
+        fanpageUrl: json.source || check.value || 'pasted-text',
+        products: Array.isArray(json.products) && json.products.length > 0 ? json.products : [cleanCompany],
+        priceRange: json.price || 'ยังไม่ระบุราคาชัดเจน',
+        sellingPoints: Array.isArray(json.usp) ? json.usp : [],
+        insights: Array.isArray(json.insights) ? json.insights : [],
+        generatedAt: new Date().toISOString(),
+        source: mode,
+        sourceLabel,
+      };
+      saveIntel(next);
+      setIntel(next);
+      setIntelNeedsPasted(false);
+    } catch {
+      setIntelNeedsPasted(true);
+      setIntelError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ A2 ได้ กรุณาลองใหม่หรือวางข้อความจากเพจลูกค้า');
+    } finally {
+      setIntelLoading(false);
+    }
   };
 
   // Restore previously generated intel when the company changes
@@ -557,7 +658,10 @@ export default function PrepPage() {
               intel={intel}
               loading={intelLoading}
               error={intelError}
-              onGenerate={handleGenerateIntel}
+              needsPastedText={intelNeedsPasted}
+              pastedPageText={pastedPageText}
+              onPastedPageTextChange={setPastedPageText}
+              onGenerate={() => void handleGenerateIntel()}
             />
             {brief ? (
               <article className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6">
