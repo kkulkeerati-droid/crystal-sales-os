@@ -872,11 +872,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               />
             </div>
 
-            {/* Compact Topbar Tier Switcher for Live C-Level Demos */}
+            {/* Compact Topbar Tier Switcher for Live C-Level Demos (2xl+ only; sidebar always has it) */}
             <div
               role="group"
               aria-label="สลับพรีวิวแพ็กเกจ"
-              className="hidden items-center rounded-xl border border-slate-200/90 bg-slate-50 p-0.5 lg:inline-flex"
+              className="hidden items-center rounded-xl border border-slate-200/90 bg-slate-50 p-0.5 2xl:inline-flex"
             >
               <button
                 type="button"

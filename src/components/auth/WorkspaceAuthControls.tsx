@@ -59,8 +59,8 @@ export function WorkspaceAuthControls({
         ) : (
           <CloudOff className="h-3 w-3 text-amber-600" />
         )}
-        <span className="hidden sm:inline">โหมดทดลอง (Guest Sandbox)</span>
-        <span className="sm:hidden">Sandbox</span>
+        <span className="hidden 2xl:inline">โหมดทดลอง (Sandbox)</span>
+        <span className="2xl:hidden">Sandbox</span>
       </span>
       <Link
         href="/login"
