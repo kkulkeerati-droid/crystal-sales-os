@@ -6,7 +6,6 @@ import { usePathname } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowUpRight,
-  Award,
   BarChart3,
   Bell,
   Briefcase,
@@ -17,7 +16,6 @@ import {
   Copy,
   Cpu,
   FileText,
-  GraduationCap,
   Headphones,
   HelpCircle,
   Layers,
@@ -25,6 +23,7 @@ import {
   Lightbulb,
   Lock,
   Mic,
+  ScrollText,
   Send,
   Settings,
   Sparkles,
@@ -78,29 +77,29 @@ const NAV_GROUPS: Array<{
   { id: 'command', label: 'COMMAND' },
   { id: 'first', label: 'FIRST MEETING' },
   { id: 'proposal', label: 'PROPOSAL' },
-  { id: 'conclusion', label: 'CONCLUSION' },
-  { id: 'development', label: 'DEVELOPMENT', badge: 'ADD-ON' },
+  { id: 'conclusion', label: 'CRM ADD-ON', badge: 'ADD-ON' },
+  { id: 'development', label: 'DEVELOPMENT', badge: 'PRO' },
 ];
 
 const NAV_ITEMS: NavItem[] = [
   {
     href: '/',
-    label: 'Dashboard & Report',
+    label: 'Dashboard พัฒนาเซลล์',
     mobileLabel: 'ภาพรวม',
-    title: 'Dashboard & Report',
+    title: 'Dashboard พัฒนาเซลล์ (A1)',
     stageGroup: 'command',
     agent: 'A1',
     icon: LayoutDashboard,
     help: {
-      what: 'หน้าสรุปตัวเลข Pipeline, ประสิทธิภาพทีมรายบุคคล และประเด็นควรปรับที่มีหลักฐานจากบันทึกประชุม A4',
-      when: 'เปิดดูช่วงเช้าและก่อนประชุมอัปเดตยอดประจำสัปดาห์',
-      result: 'เห็นมูลค่าดีลพร้อมปิด จุดรั่วของทีม และส่งออก CSV ให้ทีม MKT หรือ Master Sheet ได้ใน 1 คลิก',
+      what: 'หน้าสรุปผลงานพัฒนาทักษะเซลล์ รายบุคคลและทั้งทีม จากบันทึกประชุม A4 (แยกส่วน CRM Pipeline เป็น Add-on เพื่อไม่ซ้ำซ้อนกับ CRM เดิม)',
+      when: 'เปิดดูช่วงเช้าและก่อนประชุมโค้ชทีมประจำสัปดาห์',
+      result: 'เห็นคะแนนการคุยจริง จุดแข็ง-จุดอ่อน และประเด็นควรปรับที่มีหลักฐานอ้างอิง พร้อมปุ่มเปิดดู CRM Pipeline Add-on ได้ใน 1 คลิก',
     },
     guideSteps: [
-      'ตรวจ 4 การ์ด KPI ด้านบนและกราฟ Pipeline Velocity (รายสัปดาห์ / รายเดือน)',
-      'ดูแผง "ควรปรับ" และสาเหตุปิดไม่ได้ที่อ้างอิงหลักฐานจากบันทึกประชุมจริง (A4 Hub)',
+      'ตรวจผลงานทีมขายและอันดับคะแนนคอลจริงจากบันทึกประชุม A4 Hub',
+      'ดู 3 แนวทางโค้ชทีมที่ลงมือได้ทันทีและสาเหตุปิดไม่ได้ 3 แกน (คน / สินค้า / ราคา)',
+      'หากต้องการดูตัวเลข CRM Pipeline Value ให้กดสวิตช์ "แสดง CRM Pipeline (A5 Add-on)" ด้านบน',
       'กดปุ่ม สรุป Master Brief ลงชีท เพื่อส่งออกไฟล์ CSV รวมประวัติลูกค้าทุกดีล',
-      'ใช้ Funnel Breakdown กด Export CSV ส่งรายชื่อ Hot / Warm / Cold ให้ทีม MKT ได้ทันที',
     ],
   },
   {
@@ -112,12 +111,12 @@ const NAV_ITEMS: NavItem[] = [
     monoTag: 'X-Ray',
     icon: Cpu,
     help: {
-      what: 'ผังไหลข้อมูลจริงจาก A4 -> A5-A11 พร้อมเครื่องมือสแกนคอขวดและคำนวณ ROI รายสัปดาห์',
-      when: 'ใช้ตรวจภาพรวมการเชื่อมต่อ 11 Agents และคำนวณจุดคุ้มทุนของทีมขาย',
+      what: 'ผังไหลข้อมูลจริงจาก A4 -> A5-A10 พร้อมเครื่องมือสแกนคอขวดและคำนวณ ROI รายสัปดาห์',
+      when: 'ใช้ตรวจภาพรวมการเชื่อมต่อระบบ AI Agents และคำนวณจุดคุ้มทุนของทีมขาย',
       result: 'เห็นจำนวนรายการจริงในแต่ละ Agent, ตัวเลข ROI คืนทุน และส่งออก Blueprint (.md/.json) ได้ทันที',
     },
     guideSteps: [
-      'ตรวจผังการไหลข้อมูล A4 Recorder Hub -> A5-A11 พร้อมตัวเลขรายการจริงในระบบ',
+      'ตรวจผังการไหลข้อมูล A4 Recorder Hub -> A5-A10 พร้อมตัวเลขรายการจริงในระบบ',
       'เลือกกลุ่มธุรกิจ ปรับขนาดทีม (1-500 คน) และเลือกคอขวดที่กำลังเจออยู่ตอนนี้',
       'ดูตัวเลข ROI สดด้านบน (ชั่วโมงที่ประหยัด/สัปดาห์, มูลค่าประหยัด/เดือน และวันคืนทุน)',
       'กด Export Markdown / JSON เพื่อส่งให้ลูกค้า หรือส่ง Workflow เข้า CRM & Team',
@@ -127,7 +126,7 @@ const NAV_ITEMS: NavItem[] = [
     href: '/prep?tab=research',
     label: 'เตรียมก่อนพบลูกค้า',
     mobileLabel: 'A2 ก่อนพบ',
-    title: 'Pre-Meeting Research (A2)',
+    title: 'เตรียมก่อนพบลูกค้า (A2)',
     stageGroup: 'first',
     agent: 'A2',
     icon: Compass,
@@ -146,7 +145,7 @@ const NAV_ITEMS: NavItem[] = [
     href: '/prep?tab=match',
     label: 'จับคู่สินค้า & Case',
     mobileLabel: 'A3 จับคู่',
-    title: 'Product & Case Matcher (A3)',
+    title: 'จับคู่สินค้า & Case (A3)',
     stageGroup: 'first',
     agent: 'A3',
     icon: Sparkles,
@@ -165,14 +164,14 @@ const NAV_ITEMS: NavItem[] = [
     href: '/record',
     label: 'บันทึกประชุม (Hub)',
     mobileLabel: 'อัดเสียง',
-    title: 'Record & MoM Hub',
+    title: 'บันทึกประชุม (Hub)',
     stageGroup: 'first',
     agent: 'A4',
     icon: Mic,
     help: {
       what: 'ศูนย์กลางเก็บข้อมูลการประชุม (A4 Hub) แยก First Meeting และ Proposal Meeting เพื่อส่งต่อให้ A5-A10 อัตโนมัติ',
       when: 'ใช้ทันทีหลังจบสายหรือประชุมกับลูกค้า เพื่อสรุป MoM, ข้อโต้แย้ง, คำถามที่ติด และคะแนนทักษะ',
-      result: 'บันทึก 1 ครั้งสร้างร่าง CRM Draft (A5), อัปเดตแผนโค้ช (A7) และป้อนข้อมูลให้ A6/A8/A9/A10 ทันที',
+      result: 'บันทึก 1 ครั้งสร้างร่าง CRM Draft (A5), อัปเดตแผนโค้ช (A8) และป้อนข้อมูลให้ A6/A7/A9/A10 ทันที',
     },
     guideSteps: [
       'เลือกประเภทการประชุม: First Meeting (สำรวจปัญหา) หรือ Proposal Meeting (เสนอราคา & ปิดดีล)',
@@ -182,30 +181,10 @@ const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    href: '/crm',
-    label: 'Auto-CRM & ดีล',
-    mobileLabel: 'CRM',
-    title: 'Auto-CRM & Pipeline',
-    stageGroup: 'first',
-    agent: 'A5',
-    icon: Briefcase,
-    help: {
-      what: 'ตารางและบอร์ด Kanban จัดการดีล พร้อม Drawer ตรวจร่างอัปเดต CRM (A5 Draft Diff) จากบันทึกประชุม A4',
-      when: 'ใช้คัดกรองลูกค้า ตรวจ Diff ก่อนกด Apply อัปเดตดีล และติดตามดีลที่ใกล้ครบกำหนด',
-      result: 'อัปเดต Stage, BANT, Pain Points และวันนัดติดตามจาก A4 ได้แม่นยำพร้อมบันทึกประวัติทุกครั้ง',
-    },
-    guideSteps: [
-      'ตรวจรายการร่าง CRM Draft (A5) ที่รอการอนุมัติเพื่อดู Diff ค่าเดิมเทียบค่าใหม่ก่อนกด Apply',
-      'สลับมุมมองตารางและ Kanban เพื่อย้าย Stage ดีล (กรณีย้ายเป็นหลุดดีลระบบจะบันทึกเหตุผลลง A6 อัตโนมัติ)',
-      'คลิกแถวลูกค้าเพื่อเปิด Deal Inspector ดู Pre-Meeting Brief, ข้อความ 3 โทน และบทตอบข้อโต้แย้ง',
-      'นำเข้า Lead จาก CSV หรือ Export รายชื่อกลุ่ม Hot/Warm/Cold ส่งต่อทีม Marketing ได้ทันที',
-    ],
-  },
-  {
     href: '/proposals',
     label: 'Proposal & ใบเสนอราคา',
     mobileLabel: 'Proposal',
-    title: 'Proposal & Package Matcher',
+    title: 'Proposal & ใบเสนอราคา (A3)',
     stageGroup: 'proposal',
     agent: 'A3',
     icon: FileText,
@@ -223,15 +202,15 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/insights?tab=winloss',
-    label: 'วิเคราะห์ Win/Loss',
-    mobileLabel: 'A6 ชนะ-แพ้',
-    title: 'Win/Loss Intelligence (A6)',
-    stageGroup: 'conclusion',
+    label: 'แจ้งเตือนติดตามลูกค้า',
+    mobileLabel: 'A6 ติดตาม',
+    title: 'Follow-Up & Win/Loss (A6)',
+    stageGroup: 'proposal',
     agent: 'A6',
     icon: BarChart3,
     help: {
-      what: 'วิเคราะห์สาเหตุดีลชนะ-แพ้จากหลักฐานจริงในบันทึกประชุม A4 และติดตามสัญญาณเสี่ยงหลุดดีล (A6)',
-      when: 'ใช้ทบทวนรายสัปดาห์/รายเดือนเพื่อปิดจุดรั่วของทีมขาย',
+      what: 'ติดตามดีลที่ใกล้ครบกำหนด แจ้งเตือนเข้า LINE และวิเคราะห์สาเหตุดีลชนะ-แพ้จากหลักฐานจริงในบันทึกประชุม A4 (A6)',
+      when: 'ใช้ติดตามดีลหลังส่ง Proposal และทบทวนรายสัปดาห์เพื่อปิดจุดรั่วของทีมขาย',
       result: 'เห็นเหตุผลแพ้-ชนะพร้อมลิงก์หลักฐาน A4 และแยกชัดเจนเมื่อกลุ่มตัวอย่างน้อยกว่า 3',
     },
     guideSteps: [
@@ -241,15 +220,75 @@ const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
+    href: '/insights?tab=brief',
+    label: 'สรุปข้อมูลลูกค้า 1 หน้า',
+    mobileLabel: 'A7 Brief',
+    title: 'One-Page Account Brief (A7)',
+    stageGroup: 'proposal',
+    agent: 'A7',
+    icon: ScrollText,
+    help: {
+      what: 'สรุปข้อมูลลูกค้า 1 หน้า (One-Page Account Brief) รวมโปรไฟล์บริษัท Pain Point ข้อโต้แย้ง และประวัติประชุมจาก A4 (A7)',
+      when: 'ใช้ก่อนเข้าพบผู้บริหาร ส่งต่อบัญชีข้ามทีม หรือปรับโครงสร้างหัวข้อ Brief ให้เหมาะกับธุรกิจ',
+      result: 'ได้ Account Brief 1 หน้าที่อ่านจบใน 1 นาที พร้อมส่งออกหรือปรับ Template ได้ทันที',
+    },
+    guideSteps: [
+      'เลือกดีลลูกค้าที่ต้องการดูสรุปข้อมูลแบบ 1 หน้า',
+      'ตรวจหัวข้อสำคัญจากข้อมูลจริงใน A2 Intel และบันทึกประชุม A4',
+      'ปรับเพิ่ม-ลดหัวข้อ Template หรือคัดลอกส่งต่อให้ทีมที่เกี่ยวข้องได้ทันที',
+    ],
+  },
+  {
+    href: '/crm',
+    label: 'Auto-CRM & Pipeline',
+    mobileLabel: 'CRM',
+    title: 'Auto-CRM & Pipeline (A5)',
+    stageGroup: 'conclusion',
+    agent: 'A5',
+    icon: Briefcase,
+    help: {
+      what: 'ตารางและบอร์ด Kanban จัดการดีล (CRM Add-on) พร้อม Drawer ตรวจร่างอัปเดต CRM (A5 Draft Diff) จากบันทึกประชุม A4',
+      when: 'ใช้เมื่อต้องการจัดการ Pipeline ในตัว หรือตรวจ Diff ก่อนกด Apply อัปเดตดีลจาก A4',
+      result: 'อัปเดต Stage, BANT, Pain Points และวันนัดติดตามจาก A4 ได้แม่นยำพร้อมบันทึกประวัติทุกครั้ง',
+    },
+    guideSteps: [
+      'ตรวจรายการร่าง CRM Draft (A5) ที่รอการอนุมัติเพื่อดู Diff ค่าเดิมเทียบค่าใหม่ก่อนกด Apply',
+      'สลับมุมมองตารางและ Kanban เพื่อย้าย Stage ดีล (กรณีย้ายเป็นหลุดดีลระบบจะบันทึกเหตุผลลง A6 อัตโนมัติ)',
+      'คลิกแถวลูกค้าเพื่อเปิด Deal Inspector ดู Pre-Meeting Brief, ข้อความ 3 โทน และบทตอบข้อโต้แย้ง',
+      'นำเข้า Lead จาก CSV หรือ Export รายชื่อกลุ่ม Hot/Warm/Cold ส่งต่อทีม Marketing ได้ทันที',
+    ],
+  },
+  {
+    href: '/team?tab=coaching',
+    label: 'โค้ชทีมขาย (Manager)',
+    mobileLabel: 'A8 โค้ชทีม',
+    title: 'โค้ชทีมขาย 30-60-90 (A8)',
+    stageGroup: 'development',
+    isOnTop: true,
+    agent: 'A8',
+    icon: Users,
+    help: {
+      what: 'แผนพัฒนาทีมขาย 30-60-90 วันรายบุคคลสำหรับ Manager ที่สร้างจากคะแนนทักษะจริงในบันทึกประชุม A4 (A8)',
+      when: 'ใช้ประชุม 1-on-1 รายสัปดาห์กับพนักงานขายแต่ละคน',
+      result: 'เห็นจุดแข็ง-จุดอ่อนรายคนและส่งข้อโต้แย้งที่พลาดไปซ้อมต่อใน A10 AI Role-Play Coach ได้ทันที',
+    },
+    guideSteps: [
+      'ตรวจอันดับทีมขายและเปิดดูการ์ดแผน 30-60-90 วันรายบุคคลจากบันทึกประชุม A4',
+      'คลิก โค้ช 1-on-1 เพื่อตรวจจุดแข็ง-จุดอ่อนและติ๊กความคืบหน้า',
+      'ส่งข้อโต้แย้งของคนนั้นไปซ้อมต่อใน A10 AI Role-Play Coach',
+    ],
+  },
+  {
     href: '/insights?tab=business',
     label: 'ที่ปรึกษาธุรกิจ 4 มิติ',
-    mobileLabel: 'A8 ธุรกิจ',
-    title: 'Business Advisor 4 Pillars (A8)',
-    stageGroup: 'conclusion',
-    agent: 'A8',
+    mobileLabel: 'A9 ธุรกิจ',
+    title: 'ที่ปรึกษาธุรกิจ 4 มิติ (A9)',
+    stageGroup: 'development',
+    isOnTop: true,
+    agent: 'A9',
     icon: Lightbulb,
     help: {
-      what: 'ข้อเสนอแนะเชิงกลยุทธ์ 4 มิติ (Product / Service / Pricing / Promotion) จากข้อมูลเสียงลูกค้าจริง (A8)',
+      what: 'ข้อเสนอแนะเชิงกลยุทธ์ 4 มิติ (Product / Service / Pricing / Promotion) จากข้อมูลเสียงลูกค้าจริง (A9)',
       when: 'ใช้ประชุมผู้บริหารเพื่อปรับแพ็กเกจ ราคา สินค้า และโปรโมชันให้ขายง่ายขึ้น',
       result: 'ได้ข้อเสนอแนะที่มีหลักฐานอ้างอิงและสามารถกด Mark as Actioned เพื่อติดตามผลได้',
     },
@@ -260,50 +299,10 @@ const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    href: '/team?tab=coaching',
-    label: 'โค้ชทีมขาย 30-60-90',
-    mobileLabel: 'A7 โค้ชทีม',
-    title: 'Coaching 30-60-90 (A7)',
-    stageGroup: 'development',
-    isOnTop: true,
-    agent: 'A7',
-    icon: Users,
-    help: {
-      what: 'แผนพัฒนาทีมขาย 30-60-90 วันรายบุคคลที่สร้างจากคะแนนทักษะจริงในบันทึกประชุม A4 (A7)',
-      when: 'ใช้ประชุม 1-on-1 รายสัปดาห์กับพนักงานขายแต่ละคน',
-      result: 'เห็นจุดแข็ง-จุดอ่อนรายคนและส่งข้อโต้แย้งที่พลาดไปซ้อมต่อใน A10 Role-Play ได้ทันที',
-    },
-    guideSteps: [
-      'ตรวจอันดับทีมขายและเปิดดูการ์ดแผน 30-60-90 วันรายบุคคลจากบันทึกประชุม A4',
-      'คลิก โค้ช 1-on-1 เพื่อตรวจจุดแข็ง-จุดอ่อนและติ๊กความคืบหน้า',
-      'ส่งข้อโต้แย้งของคนนั้นไปซ้อมต่อใน A10 Role-Play',
-    ],
-  },
-  {
-    href: '/team?tab=quiz',
-    label: 'คลังข้อสอบสินค้า',
-    mobileLabel: 'A9 ข้อสอบ',
-    title: 'Product Training Quiz (A9)',
-    stageGroup: 'development',
-    isOnTop: true,
-    agent: 'A9',
-    icon: GraduationCap,
-    help: {
-      what: 'แบบทดสอบความรู้สินค้าที่สร้างจากคำถามที่เซลส์ตอบลูกค้าไม่ได้จริงใน A4 และคลัง KB (A9)',
-      when: 'ใช้ทดสอบความรู้สินค้าของเซลส์ใหม่หรือหลังออกโปรโมชัน/ฟีเจอร์ใหม่',
-      result: 'ได้คะแนนประเมินพร้อมเฉลยมาตรฐานสำหรับใช้ตอบลูกค้าจริงในครั้งถัดไป',
-    },
-    guideSteps: [
-      'ตรวจสอบข้อสอบที่ดึงมาจากคำถามที่เซลส์ติดจริงในห้องประชุม (A4) และคลังสินค้า (KB)',
-      'ทำแบบทดสอบและตรวจผลคะแนนพร้อมคำตอบมาตรฐาน',
-      'เพิ่มสเปกสินค้าเพิ่มเติมเพื่อสร้างชุดคำถามเฉพาะทางได้ทันที',
-    ],
-  },
-  {
     href: '/roleplay',
-    label: 'Role-Play Coach',
+    label: 'AI Role-Play Coach',
     mobileLabel: 'ซ้อมขาย',
-    title: 'Role-Play Coach Studio',
+    title: 'AI Role-Play Coach (A10)',
     stageGroup: 'development',
     isOnTop: true,
     agent: 'A10',
@@ -317,7 +316,7 @@ const NAV_ITEMS: NavItem[] = [
       'เลือกโจทย์ซ้อมจากข้อโต้แย้งจริงในบันทึกประชุม A4 หรือเลือกโหมด Discovery / Cold Call 15 วินาที',
       'เลือกระดับตำแหน่งผู้ซื้อ (C-Level / Manager / จัดซื้อ / Staff) ให้ตรงสถานการณ์จริง',
       'พิมพ์คำตอบหรือกดปุ่มไมโครโฟนเพื่อโต้ตอบภาษาไทย พร้อมติดตามคะแนน 4 แกนด้านขวา',
-      'บันทึกผลซ้อมเข้าประวัติทีมขาย (เกณฑ์ผ่าน 80+) เพื่อใช้วัดผลในหน้า A7 Team Coaching',
+      'บันทึกผลซ้อมเข้าประวัติทีมขาย (เกณฑ์ผ่าน 80+) เพื่อใช้วัดผลในหน้า A8 โค้ชทีมขาย',
     ],
   },
 ];
@@ -459,10 +458,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const isOnTopPage = Boolean(activeNav.isOnTop);
-  const activeTitle =
-    activeNav.href.includes('?tab=')
-      ? activeNav.title
-      : t(`nav.${navKeyFromHref(activeNav.href)}.title`);
+  const activeTitle = activeNav.title;
 
   // Auto-open OnboardingWizard ONLY when hydrated && onboarding === null && on '/' && not dismissed in this session
   const shouldAutoOpenOnboarding =
@@ -591,10 +587,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <div className="mb-1.5 flex items-center justify-between px-2.5">
                   <p className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                    {t(`group.${group.id}`)}
+                    {group.label}
                   </p>
                   {group.badge ? (
-                    <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide text-slate-500">
+                    <span
+                      className={`rounded border px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide ${
+                        group.badge === 'PRO'
+                          ? 'border-blue-200 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-500'
+                      }`}
+                    >
                       {group.badge}
                     </span>
                   ) : null}
@@ -632,9 +634,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           strokeWidth={1.75}
                         />
                         <span className="min-w-0 flex-1 truncate">
-                          {item.href.includes('?tab=')
-                            ? item.label
-                            : t(`nav.${navKeyFromHref(item.href)}.label`)}
+                          {item.label}
                         </span>
                         <div className="ml-auto flex shrink-0 items-center gap-1">
                           {item.href === '/crm' && pendingDraftCount > 0 ? (
@@ -683,31 +683,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="space-y-2.5 border-t border-slate-200/70 p-3.5">
           {/* Live Package Tier Preview Switcher */}
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2">
-            <p className="mb-1.5 px-1 text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
-              Package Preview
-            </p>
+            <div className="mb-1.5 flex items-center justify-between gap-1 px-1">
+              <p className="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
+                Package Preview
+              </p>
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700">
+                Free Trial 30 วัน
+              </span>
+            </div>
             <div className="grid grid-cols-2 gap-1">
               <button
                 type="button"
                 onClick={() => setPackageTier('core')}
-                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors tabular-nums ${
+                className={`rounded-lg px-1.5 py-1.5 text-[10.5px] font-semibold whitespace-nowrap transition-colors tabular-nums ${
                   packageTier === 'core'
                     ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Solo 6,900
+                Beginner 6,000/ด.
               </button>
               <button
                 type="button"
                 onClick={() => setPackageTier('full')}
-                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors tabular-nums ${
+                className={`rounded-lg px-1.5 py-1.5 text-[10.5px] font-semibold whitespace-nowrap transition-colors tabular-nums ${
                   packageTier === 'full'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Pro 19,900
+                Pro 9,900/ด.
               </button>
             </div>
           </div>
@@ -880,7 +885,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div
               role="group"
               aria-label="สลับพรีวิวแพ็กเกจ"
-              className="hidden items-center rounded-xl border border-slate-200/90 bg-slate-50 p-0.5 2xl:inline-flex"
+              className="hidden items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-50 p-0.5 2xl:inline-flex"
             >
               <button
                 type="button"
@@ -891,7 +896,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Solo 6,900
+                Beginner 6,000/ด.
               </button>
               <button
                 type="button"
@@ -902,8 +907,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                Pro Team 19,900
+                Pro 9,900/ด.
               </button>
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                Free Trial 30 วัน
+              </span>
             </div>
 
             {/* Persona & KB Wizard Trigger */}
@@ -1039,28 +1047,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Secondary Quick-Links Strip (/prep, /proposals, /insights, /xray + AI & Tier) */}
         <div className="flex max-w-full items-center gap-1.5 overflow-x-auto border-b border-slate-200/70 bg-white px-3.5 py-2 md:hidden print:hidden">
-          {(['/prep', '/proposals', '/insights', '/xray'] as const).map(
-            (href) => {
-              const item = NAV_ITEMS.find((n) => n.href === href);
-              if (!item) return null;
-              const Icon = item.icon;
-              const active = normalizedPath === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                    active
-                      ? 'border-blue-200 bg-blue-50 text-blue-700'
-                      : 'border-slate-200 bg-white text-slate-600'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>{t(`nav.${navKeyFromHref(item.href)}.short`)}</span>
-                </Link>
-              );
-            }
-          )}
+          {(
+            [
+              '/prep?tab=research',
+              '/proposals',
+              '/insights?tab=winloss',
+              '/xray',
+            ] as const
+          ).map((href) => {
+            const item = NAV_ITEMS.find((n) => n.href === href);
+            if (!item) return null;
+            const Icon = item.icon;
+            const active = isNavItemActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                  active
+                    ? 'border-blue-200 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <span>{item.mobileLabel}</span>
+              </Link>
+            );
+          })}
           <button
             type="button"
             onClick={() => setOpenDrawer('settings')}
@@ -1076,13 +1089,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
             className="ml-auto shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums"
           >
-            {packageTier === 'core' ? 'Solo 6,900' : 'Pro 19,900'}
+            {packageTier === 'core' ? 'Beginner 6,000/ด.' : 'Pro 9,900/ด.'}
           </button>
         </div>
 
         {/* Page Body */}
         <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 overflow-x-clip px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
-          {/* Non-Blocking Upgrade Banner when previewing Solo 6,900 on Pro Team routes */}
+          {/* Non-Blocking Upgrade Banner when previewing Beginner 6,000/ด. on Pro routes */}
           {packageTier === 'core' && isOnTopPage ? (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/90 bg-blue-50/70 px-5 py-3.5 print:hidden">
               <div className="flex min-w-0 items-center gap-3">
@@ -1091,10 +1104,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-blue-900">
-                    {t('shell.upgrade.title')}
+                    อัปเกรด Pro 9,900/ด. (+3,900 บาท/ด.) — พรีวิวแพ็กเกจ Beginner 6,000/ด.
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    {t('shell.upgrade.body')}
+                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด. (Free Trial 30 วัน)
                   </p>
                 </div>
               </div>
@@ -1103,7 +1116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setPackageTier('full')}
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
               >
-                {t('shell.upgrade.cta')}
+                ปลดล็อกพรีวิว Pro 9,900/ด.
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
               </button>
             </div>
@@ -1119,10 +1132,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-slate-200/80 bg-white/95 px-2 backdrop-blur-md md:hidden print:hidden"
       >
         {NAV_ITEMS.filter((item) =>
-          ['/', '/crm', '/record', '/roleplay', '/team'].includes(item.href)
+          ['/', '/crm', '/record', '/roleplay', '/team?tab=coaching'].includes(
+            item.href
+          )
         ).map((item) => {
           const Icon = item.icon;
-          const isActive = normalizedPath === item.href;
+          const baseHref = item.href.split('?')[0];
+          const isActive = normalizedPath === baseHref;
           return (
             <Link
               key={item.href}
@@ -1134,7 +1150,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }`}
             >
               <Icon className="h-4 w-4" strokeWidth={isActive ? 2 : 1.75} />
-              <span className="truncate">{t(`nav.${navKeyFromHref(item.href)}.short`)}</span>
+              <span className="truncate">
+                {t(`nav.${navKeyFromHref(baseHref)}.short`)}
+              </span>
             </Link>
           );
         })}

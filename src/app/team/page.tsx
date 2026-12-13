@@ -36,6 +36,7 @@ import {
 import { AgentBadge, AgentHeader } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { RoleplayProgressSection } from '@/components/team/RoleplayProgressSection';
+import { ShadowLearningCard } from '@/components/team/ShadowLearningCard';
 import { TeamMembersPanel } from '@/components/team/TeamMembersPanel';
 import {
   SKILL_KEYS,
@@ -274,7 +275,7 @@ export default function TeamCommandPage() {
           : profile.rep.role === 'SDR'
           ? 'staff'
           : 'c_level',
-      scenario: `จุดโฟกัส A7: ${weakTag}`,
+      scenario: `จุดโฟกัส A8: ${weakTag}`,
       objectionToPractice: cleanObj,
       source: 'team',
     });
@@ -307,22 +308,22 @@ export default function TeamCommandPage() {
 
   return (
     <div className="min-w-0 space-y-6">
-      {/* Clean 2-Tab Switcher: A7 Coaching | A9 Quiz */}
+      {/* Primary A8 Sales Team Coach Bar + Subtle Optional Quiz Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex min-w-0 flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('command')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'command'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                ? 'border-blue-600 bg-blue-600 text-white shadow-[0_1px_2px_rgba(29,78,216,0.18)]'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700'
             }`}
           >
             <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>1-on-1 Coaching 30-60-90</span>
+            <span>Sales Team Coach</span>
             <AgentBadge
-              agent="A7"
+              agent="A8"
               variant="inline"
               className={
                 activeTab === 'command'
@@ -331,34 +332,26 @@ export default function TeamCommandPage() {
               }
             />
           </button>
+
           <button
             type="button"
             onClick={() => setActiveTab('quiz')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
               activeTab === 'quiz'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                ? 'border-slate-300 bg-slate-100 text-slate-900'
+                : 'border-slate-200/80 bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700'
             }`}
           >
             <GraduationCap className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Product Training Quiz</span>
-            <AgentBadge
-              agent="A9"
-              variant="inline"
-              className={
-                activeTab === 'quiz'
-                  ? 'border-blue-400/60 bg-blue-500/30 text-white'
-                  : ''
-              }
-            />
+            <span>แบบทดสอบเสริม (Optional)</span>
           </button>
         </div>
 
         <HelpTip
-          title="การพัฒนาทีม A7 (30-60-90) และแบบทดสอบ A9"
-          what="สลับระหว่างหน้าโค้ชทีมขายรายบุคคล 30-60-90 วันจากคะแนนบันทึกประชุมจริง (A7) และห้องแบบทดสอบจากคำถามที่ติดจริงใน A4 + คลัง KB (A9)"
-          when="ใช้ประชุมโค้ช 1-on-1 รายสัปดาห์และทดสอบความแม่นยำความรู้สินค้าก่อนพบลูกค้า"
-          result="เช็กลิสต์โค้ชและคะแนนซ้อมบันทึกใน Workspace เครื่องนี้และรวมอยู่ในไฟล์สำรอง .json อัตโนมัติ"
+          title="A8 · Sales Team Coach และ Shadow Learning"
+          what="ศูนย์โค้ชทีมขายรายบุคคล 30-60-90 วันจากคะแนนบันทึกประชุมจริง (A8) พร้อมระบบ Shadow Learning ให้ Sales Manager สอนสไตล์ทีมให้ AI และปุ่มแบบทดสอบเสริมความรู้สินค้า"
+          when="ใช้ประชุมโค้ช 1-on-1 รายสัปดาห์และบันทึกสไตล์การโค้ชของหัวหน้าทีมให้ AI นำไปใช้ช่วยทีมขาย"
+          result="บันทึก Shadow Learning ซิงก์ขึ้น Cloud อัตโนมัติ ส่วนเช็กลิสต์โค้ชบันทึกใน Workspace และรวมในไฟล์สำรอง .json"
         />
       </div>
 
@@ -367,10 +360,15 @@ export default function TeamCommandPage() {
           {/* Real Team Members & Invite Management (Cloud Workspace / Guest Sandbox) */}
           <TeamMembersPanel />
 
-          {/* Agent A7 Header + Shared Workspace Limitation Notice */}
+          {/* A8 Shadow Learning — Sales Manager Coaching Style */}
+          <ShadowLearningCard />
+
+          {/* Agent A8 Header + Shared Workspace Limitation Notice */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-6">
             <AgentHeader
-              agent="A7"
+              agent="A8"
+              title="A8 · Sales Team Coach — โค้ชทีมขายและแผนพัฒนา 30-60-90 วัน"
+              subtitle="วิเคราะห์ทักษะรายบุคคลจากบันทึกประชุม A4 สร้างแผนพัฒนา 30/60/90 วัน และนำสไตล์การโค้ชจาก Shadow Learning ไปช่วยยกระดับทีมขาย"
               rightSlot={
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 tabular-nums">
                   อ้างอิงบันทึก A4 ทั้งหมด {formatNumber(teamSummary.totalA4Records)}{' '}
@@ -388,7 +386,7 @@ export default function TeamCommandPage() {
             <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">
-                  คะแนนทักษะเฉลี่ยทีม (A4 + A7)
+                  คะแนนทักษะเฉลี่ยทีม (A4 + A8)
                 </span>
                 <Award className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
               </div>
@@ -451,7 +449,7 @@ export default function TeamCommandPage() {
                   strokeWidth={1.75}
                 />
                 <h2 className="text-sm font-semibold text-slate-900">
-                  แผนพัฒนาทักษะรายบุคคล 30-60-90 วัน (A7 Coaching Cards)
+                  แผนพัฒนาทักษะรายบุคคล 30-60-90 วัน (A8 Coaching Cards)
                 </h2>
                 <HelpTip
                   title="การ์ดแผนโค้ช 30-60-90 วันจากข้อมูลจริง"
@@ -1297,9 +1295,9 @@ export default function TeamCommandPage() {
             <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <AgentBadge agent="A7" variant="inline" />
+                  <AgentBadge agent="A8" variant="inline" />
                   <p className="text-[11px] font-medium text-blue-600">
-                    1-on-1 Coaching & 30-60-90 Plan
+                    A8 · Sales Team Coach · 30-60-90 Plan
                   </p>
                 </div>
                 <h2 className="mt-1 text-base font-semibold text-slate-900">

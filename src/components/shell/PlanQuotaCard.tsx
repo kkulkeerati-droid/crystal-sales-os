@@ -4,19 +4,21 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  CalendarCheck,
   Check,
   Copy,
+  Cpu,
   Crown,
   Landmark,
+  Layers,
   RefreshCw,
   Sparkles,
   Users,
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
-import { formatNumber, formatThb } from '@/lib/formatters';
+import { formatNumber } from '@/lib/formatters';
 import {
   PLAN_LIMITS,
-  PLAN_TIER_ORDER,
   type PlanLimitSpec,
   type PlanTier,
 } from '@/lib/server/planLimits';
@@ -35,6 +37,58 @@ interface PlanQuotaResponse {
   aiQuotaExceeded?: boolean;
   summary?: string;
 }
+
+interface SubscriptionTierDisplay {
+  id: 'beginner' | 'pro_team' | 'crm_addon' | 'corporate_custom';
+  mappedPlanTier?: PlanTier;
+  name: string;
+  priceText: string;
+  priceUnit?: string;
+  badge?: string;
+  scope: string;
+  highlights: string;
+}
+
+const SUBSCRIPTION_TIERS: readonly SubscriptionTierDisplay[] = [
+  {
+    id: 'beginner',
+    mappedPlanTier: 'solo',
+    name: 'Beginner',
+    priceText: '฿6,000',
+    priceUnit: '/ด.',
+    scope: 'A1–A7 ครบชุดปิดการขายหลัก',
+    highlights:
+      'แดชบอร์ด, วิจัยก่อนพบลูกค้า, จับคู่สินค้า/เคส, บันทึกประชุม A4, Auto-CRM, Win/Loss และ One-Page Brief',
+  },
+  {
+    id: 'pro_team',
+    mappedPlanTier: 'pro_team',
+    name: 'Pro Team',
+    priceText: '฿9,900',
+    priceUnit: '/ด.',
+    badge: 'แนะนำสำหรับทีมขาย',
+    scope: 'A1–A10 + Shadow Coach + Role-Play',
+    highlights:
+      'ครบทุกเอเจนต์ A1–A10 พร้อม A8 Shadow Learning สอนสไตล์หัวหน้าทีม และห้องซ้อมขายจำลอง A10 Role-Play',
+  },
+  {
+    id: 'crm_addon',
+    name: 'CRM Add-on',
+    priceText: 'ส่วนเสริมรายเดือน',
+    scope: 'เชื่อมต่อและซิงก์ CRM องค์กร',
+    highlights:
+      'เพิ่มตัวเชื่อมต่อ HubSpot, Salesforce, Zoho, Pipedrive หรือ Webhook API เข้ากับ Pipeline ทีมขาย',
+  },
+  {
+    id: 'corporate_custom',
+    mappedPlanTier: 'corporate',
+    name: 'Corporate Custom',
+    priceText: 'ใบเสนอราคาองค์กร',
+    scope: 'ติดตั้งแยก / เก็บข้อมูลฝั่งลูกค้า',
+    highlights:
+      'Dedicated Cloud หรือ On-Premise เก็บข้อมูลภายในองค์กร ปรับสิทธิ์และ SLA เฉพาะบริษัท',
+  },
+];
 
 function barColorClass(pct: number): string {
   if (pct >= 90) return 'bg-rose-500';
@@ -134,13 +188,13 @@ export function PlanQuotaCard() {
             strokeWidth={1.75}
           />
           <h3 className="truncate text-xs font-semibold text-slate-900">
-            แพ็กเกจและโควตาการใช้งาน
+            แพ็กเกจ Subscription และโควตาการใช้งาน
           </h3>
           <HelpTip
-            title="แพ็กเกจและโควตาการใช้งาน (Plan & Quota)"
-            what="แสดงระดับแพ็กเกจปัจจุบัน จำนวนที่นั่งทีมขาย และจำนวนครั้งการใช้งาน AI ประจำวันของ Workspace คุณ"
-            when="ตรวจสอบก่อนเพิ่มสมาชิกในทีม หรือเมื่อใกล้เต็มโควตา AI ประจำวัน"
-            result="หากต้องการอัปเกรด สามารถโอนชำระผ่าน PromptPay หรือขอใบเสนอราคาและส่งรหัส Workspace ให้ทีมดูแลเปิดสิทธิ์ได้ทันที"
+            title="แพ็กเกจ Subscription และทดลองใช้ฟรี 30 วัน"
+            what="แสดงสิทธิ์ทดลองใช้ฟรี 30 วัน ระดับแพ็กเกจปัจจุบัน (Beginner / Pro Team / CRM Add-on / Corporate Custom) จำนวนที่นั่งทีมขาย และโควตา AI ประจำวัน"
+            when="ตรวจสอบก่อนเพิ่มสมาชิกในทีม เปรียบเทียบแพ็กเกจ หรือวางแผนงบประมาณ AI Token ของบริษัท"
+            result="กดดูตารางแพ็กเกจเพื่อเปรียบเทียบฟีเจอร์และขั้นตอนอัปเกรดผ่าน PromptPay หรือใบเสนอราคาได้ทันที"
           />
         </div>
 
@@ -163,6 +217,27 @@ export function PlanQuotaCard() {
             </button>
           ) : null}
         </div>
+      </div>
+
+      {/* 30-Day Free Trial Highlight */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/90 bg-emerald-50/70 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <CalendarCheck
+            className="h-4 w-4 shrink-0 text-emerald-700"
+            strokeWidth={1.75}
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-emerald-900">
+              ทดลองใช้ฟรี 30 วัน (Free Trial)
+            </p>
+            <p className="text-[11px] text-emerald-800/90">
+              เริ่มใช้งานแบบ Self-Serve ได้ทันทีโดยไม่ต้องผูกสัญญา และอัปเกรดเมื่อทีมพร้อม
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 tabular-nums">
+          ฟรี 30 วัน
+        </span>
       </div>
 
       {/* Live Quota Meters or Guest Notice */}
@@ -251,15 +326,37 @@ export function PlanQuotaCard() {
           ) : null}
         </div>
       ) : (
-        <p className="mt-2 text-xs leading-relaxed text-slate-500">
+        <p className="mt-2.5 text-xs leading-relaxed text-slate-500">
           เข้าสู่ระบบ Cloud Workspace เพื่อตรวจสอบจำนวนที่นั่งทีมขายและโควตา AI ประจำวันแบบเรียลไทม์
         </p>
       )}
 
+      {/* Pay-per-use AI Token Info Callout */}
+      <div className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/50 px-3 py-2.5">
+        <div className="flex min-w-0 items-start gap-2">
+          <Cpu
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1D4ED8]"
+            strokeWidth={1.75}
+          />
+          <p className="text-[11px] leading-relaxed text-slate-700">
+            <strong className="font-semibold text-slate-900">
+              ค่า AI Token (Pay-per-use):
+            </strong>{' '}
+            ใช้ Google Gemini API ตามการใช้งานจริงของบริษัท (ประหยัดและควบคุมโควตาได้)
+          </p>
+        </div>
+        <HelpTip
+          title="ค่า AI Token แบบจ่ายตามจริง (Pay-per-use)"
+          what="แยกค่าแพ็กเกจซอฟต์แวร์รายเดือนออกจากค่า Google Gemini API Token เพื่อให้บริษัทจ่ายเฉพาะปริมาณที่ทีมขายใช้งานจริง"
+          when="ใช้เมื่อต้องการตั้งงบประมาณ AI รายเดือน หรือเชื่อมต่อ Gemini API Key ของบริษัทเองเพื่อคุมต้นทุน"
+          result="ไม่มีการบวกค่า AI เหมารวมเกินจำเป็น และสามารถกำหนดเพดานโควตาการใช้งานรายวันได้จากหน้าตั้งค่า"
+        />
+      </div>
+
       {/* Upgrade & PromptPay Toggle */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
         <span className="text-[11px] text-slate-500 tabular-nums">
-          แพ็กเกจเริ่มต้น {formatThb(PLAN_LIMITS.solo.priceThb)}/เดือน · รองรับใบกำกับภาษี
+          Beginner ฿6,000/ด. · Pro Team ฿9,900/ด. · รองรับใบกำกับภาษี
         </span>
         <button
           type="button"
@@ -267,47 +364,70 @@ export function PlanQuotaCard() {
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
         >
           <Landmark className="h-3.5 w-3.5" strokeWidth={1.75} />
-          {showUpgradeGuide ? 'ซ่อนตารางแพ็กเกจ' : 'อัปเกรด / โอน PromptPay'}
+          {showUpgradeGuide ? 'ซ่อนตารางแพ็กเกจ' : 'ดูแพ็กเกจ / อัปเกรด'}
         </button>
       </div>
 
-      {/* 4-Tier Plan Comparison & Manual PromptPay Upgrade Guide */}
+      {/* 4-Tier Subscription Comparison & Upgrade Guide */}
       {showUpgradeGuide ? (
         <div className="mt-3 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+              <Layers className="h-3.5 w-3.5 text-[#1D4ED8]" strokeWidth={1.75} />
+              ตารางแพ็กเกจ Self-Serve Subscription (ทดลองใช้ฟรี 30 วัน)
+            </span>
+            <span className="text-[11px] text-slate-500">
+              ไม่รวมค่า AI Token ตามใช้จริง
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {PLAN_TIER_ORDER.map((tierKey) => {
-              const spec = PLAN_LIMITS[tierKey];
-              const isCurrent = Boolean(cloudSession) && activeTier === tierKey;
+            {SUBSCRIPTION_TIERS.map((tier) => {
+              const isCurrent =
+                Boolean(cloudSession) &&
+                Boolean(tier.mappedPlanTier) &&
+                activeTier === tier.mappedPlanTier;
+
               return (
                 <div
-                  key={tierKey}
-                  className={`rounded-xl border p-2.5 ${
+                  key={tier.id}
+                  className={`rounded-xl border p-3 ${
                     isCurrent
                       ? 'border-blue-500 bg-blue-50/60'
+                      : tier.id === 'pro_team'
+                      ? 'border-blue-200/90 bg-white'
                       : 'border-slate-200 bg-white'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="text-xs font-semibold text-slate-900">
-                      {spec.label}
+                      {tier.name}
                     </span>
                     {isCurrent ? (
                       <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                         ใช้งานอยู่
                       </span>
+                    ) : tier.badge ? (
+                      <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-[#1D4ED8]">
+                        {tier.badge}
+                      </span>
                     ) : null}
                   </div>
+
                   <p className="mt-1 text-sm font-bold text-slate-900 tabular-nums">
-                    {formatThb(spec.priceThb)}
-                    <span className="text-[11px] font-normal text-slate-500">
-                      {' '}
-                      / เดือน
-                    </span>
+                    {tier.priceText}
+                    {tier.priceUnit ? (
+                      <span className="text-[11px] font-normal text-slate-500">
+                        {tier.priceUnit}
+                      </span>
+                    ) : null}
                   </p>
-                  <p className="mt-1 text-[11px] text-slate-600 tabular-nums">
-                    สูงสุด {formatNumber(spec.maxSeats)} ที่นั่ง · AI{' '}
-                    {formatNumber(spec.dailyAiLimit)} ครั้ง/วัน · ถอดเสียง{' '}
-                    {formatNumber(spec.dailyAudioLimit)}/วัน
+
+                  <p className="mt-1 text-[11px] font-semibold text-[#1D4ED8]">
+                    {tier.scope}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                    {tier.highlights}
                   </p>
                 </div>
               );
@@ -320,17 +440,17 @@ export function PlanQuotaCard() {
                 className="h-3.5 w-3.5 text-blue-600"
                 strokeWidth={1.75}
               />
-              ขั้นตอนอัปเกรดผ่าน PromptPay / โอนบัญชีบริษัท / ใบแจ้งหนี้
+              ขั้นตอนอัปเกรดหลังทดลองใช้ฟรี 30 วัน (PromptPay / โอนบัญชีบริษัท / ใบแจ้งหนี้)
             </div>
             <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] text-slate-600">
               <li>
-                เลือกแพ็กเกจที่ต้องการ (Solo, Pro Team, Executive Coaching หรือ Corporate On-Site)
+                เลือกแพ็กเกจที่ต้องการ (Beginner ฿6,000/ด., Pro Team ฿9,900/ด., CRM Add-on หรือ Corporate Custom)
               </li>
               <li>
                 โอนชำระผ่าน PromptPay หรือขอใบเสนอราคา/ใบกำกับภาษี (VAT 7%) กับทีมดูแลลูกค้า
               </li>
               <li>
-                แจ้งสลิปพร้อมรหัส Workspace ID ด้านล่าง ทีมผู้ดูแลจะปรับสิทธิ์และเพิ่มโควตาให้ทันที
+                แจ้งสลิปพร้อมรหัส Workspace ID ด้านล่าง ทีมผู้ดูแลจะปรับสิทธิ์และเปิดใช้งานแพ็กเกจให้ทันที
               </li>
             </ol>
 

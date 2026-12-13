@@ -103,6 +103,7 @@ export default function DashboardPage() {
     coachingPlans,
     roleplayHistory,
     actionedInsightIds,
+    crmMode,
     t,
   } = useSalesOS();
   const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
@@ -112,6 +113,10 @@ export default function DashboardPage() {
   const [briefDownloaded, setBriefDownloaded] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showLegacy, setShowLegacy] = useState(false);
+  const [crmPipelineOverride, setCrmPipelineOverride] = useState<
+    boolean | null
+  >(null);
+  const showCrmPipeline = crmPipelineOverride ?? crmMode === 'native';
 
   useEffect(() => {
     setMounted(true);
@@ -288,13 +293,13 @@ export default function DashboardPage() {
       );
       items.push({
         id: 'imp-stuck-questions',
-        agent: 'A9',
+        agent: 'A8',
         title: `ปิดช่องว่างคำถามที่เซลส์ยังตอบไม่ได้ (${formatNumber(unansweredStuck.length)} ข้อ)`,
         detail: `คำถามล่าสุดที่ติดในห้องประชุม: "${unansweredStuck[0].question}" — ควรเพิ่มคำตอบมาตรฐานเข้าคลัง KB และให้ทีมทำ Quiz`,
         evidenceLabel: `หลักฐาน A4: ${recIds.slice(0, 2).join(', ')}`,
         recordIds: recIds,
-        href: '/team',
-        ctaLabel: 'เปิด Product Quiz (A9)',
+        href: '/team?tab=quiz',
+        ctaLabel: 'เปิดคลังข้อสอบสินค้า',
       });
     } else {
       items.push({
@@ -302,7 +307,7 @@ export default function DashboardPage() {
         agent: 'A4',
         title: 'เพิ่มบันทึกประชุมเข้าสู่ A4 Data Hub อย่างต่อเนื่อง',
         detail:
-          'ทุกการบันทึก First/Proposal Meeting จะสร้างร่าง A5, อัปเดตแผนโค้ช A7 และสะสมหลักฐานให้ A6/A8 อัตโนมัติ',
+          'ทุกการบันทึก First/Proposal Meeting จะสร้างร่าง A5, อัปเดตแผนโค้ช A8 และสะสมหลักฐานให้ A6/A9 อัตโนมัติ',
         evidenceLabel: `บันทึกใน Hub ปัจจุบัน: ${formatNumber(meetingRecords.length)} รายการ`,
         recordIds: meetingRecords.slice(0, 2).map((r) => r.id),
         href: '/record',
@@ -325,23 +330,23 @@ export default function DashboardPage() {
             ? `หลักฐาน A4 (${topLoss.evidenceRecordIds.length}): ${topLoss.evidenceRecordIds.slice(0, 2).join(', ')}`
             : `n=${topLoss.count} ดีลปิดแพ้`,
         recordIds: topLoss.evidenceRecordIds,
-        href: '/insights',
-        ctaLabel: 'วิเคราะห์ Win/Loss & A8',
+        href: '/insights?tab=winloss',
+        ctaLabel: 'วิเคราะห์ Win/Loss & A9',
       });
     } else {
       items.push({
         id: 'imp-winloss-empty',
-        agent: 'A8',
+        agent: 'A9',
         title: 'ติดตามดีลค้างกำหนดและเก็บเหตุผลแพ้-ชนะให้ครบ',
-        detail: `ขณะนี้มีดีลเลยกำหนด ${formatNumber(metrics.overdueCount)} รายการ ควรอัปเดตสถานะใน CRM เพื่อสร้างฐานข้อมูลวิเคราะห์ A6/A8`,
+        detail: `ขณะนี้มีดีลเลยกำหนด ${formatNumber(metrics.overdueCount)} รายการ ควรอัปเดตสถานะใน CRM เพื่อสร้างฐานข้อมูลวิเคราะห์ A6/A9`,
         evidenceLabel: `ดีลปิดแล้ว ${formatNumber(winLossSummary.totalClosed)} รายการ`,
         recordIds: [],
-        href: '/insights',
-        ctaLabel: 'เปิดหน้า Insights (A6/A8)',
+        href: '/insights?tab=business',
+        ctaLabel: 'เปิดหน้า Insights (A6/A9)',
       });
     }
 
-    // Item 3: Weakest Rep/Skill from A7 Coaching Profiles or Unanswered Questions
+    // Item 3: Weakest Rep/Skill from A8 Coaching Profiles or Unanswered Questions
     const weakestProfile = [...coachingProfiles].sort(
       (a, b) => a.overallSkillAvg - b.overallSkillAvg
     )[0];
@@ -349,7 +354,7 @@ export default function DashboardPage() {
       const weakSkill = weakestProfile.weakestSkills[0];
       items.push({
         id: 'imp-rep-coaching',
-        agent: 'A7',
+        agent: 'A8',
         title: `โค้ชเร่งด่วน: ${weakestProfile.rep.name} (${weakestProfile.rep.role}) — ${weakSkill.shortLabel} ${weakSkill.score}/100`,
         detail: `แผน 30 วันแรก: ${weakestProfile.plan.d30[0] ?? weakestProfile.rep.coachingFocus}`,
         evidenceLabel:
@@ -357,22 +362,22 @@ export default function DashboardPage() {
             ? `หลักฐาน A4 (${weakestProfile.basedOnRecordIds.length}): ${weakestProfile.basedOnRecordIds.slice(0, 2).join(', ')}`
             : `จากคะแนนทีมปัจจุบัน ${weakestProfile.overallSkillAvg}/100`,
         recordIds: weakestProfile.basedOnRecordIds,
-        href: weakestProfile.rep.status === 'NEEDS_DRILL' ? '/roleplay' : '/team',
+        href: weakestProfile.rep.status === 'NEEDS_DRILL' ? '/roleplay' : '/team?tab=coaching',
         ctaLabel:
           weakestProfile.rep.status === 'NEEDS_DRILL'
             ? 'ส่งซ้อม Role-Play (A10)'
-            : 'เปิดแผนโค้ช 30-60-90 (A7)',
+            : 'เปิดแผนโค้ช 30-60-90 (A8)',
       });
     } else if (unansweredStuck.length > 0) {
       items.push({
         id: 'imp-stuck-fallback',
-        agent: 'A9',
+        agent: 'A8',
         title: `คำถามลูกค้าค้างตอบ (${formatNumber(unansweredStuck.length)} ข้อ)`,
         detail: unansweredStuck[0].question,
         evidenceLabel: `หลักฐาน A4: ${unansweredStuck[0].recordId}`,
         recordIds: [unansweredStuck[0].recordId],
-        href: '/team',
-        ctaLabel: 'เปิดคลังข้อสอบ A9',
+        href: '/team?tab=quiz',
+        ctaLabel: 'เปิดคลังข้อสอบสินค้า',
       });
     }
 
@@ -451,12 +456,48 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* A1 Conclusion Dashboard Header */}
+      {/* A1 Sales Performance & Coaching Header */}
       <section className="rounded-2xl border border-slate-200/80 bg-white px-4 py-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-5">
         <AgentHeader
           agent="A1"
+          title="A1 · Sales Performance & Coaching — Dashboard พัฒนาเซลล์"
+          subtitle={
+            showCrmPipeline
+              ? 'มุมมองพัฒนาทีมขายจากบันทึกประชุม A4 + การ์ดมูลค่า CRM Pipeline (A5 Add-on)'
+              : 'โฟกัสผลงานทีมขาย การโค้ช และคะแนนการคุยจริงจาก A4 (แยกการ์ด CRM Pipeline เพื่อไม่ซ้ำซ้อนกับ Salesforce / HubSpot)'
+          }
           rightSlot={
             <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showCrmPipeline}
+                  onClick={() => setCrmPipelineOverride(!showCrmPipeline)}
+                  className={`inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                    showCrmPipeline
+                      ? 'border-blue-600 bg-blue-50 text-blue-700'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    className={`inline-flex h-3.5 w-6 items-center rounded-full p-0.5 transition-colors ${
+                      showCrmPipeline
+                        ? 'justify-end bg-blue-600'
+                        : 'justify-start bg-slate-300'
+                    }`}
+                  >
+                    <span className="h-2.5 w-2.5 rounded-full bg-white shadow-xs" />
+                  </span>
+                  <span>แสดง CRM Pipeline (A5 Add-on)</span>
+                </button>
+                <HelpTip
+                  title="ทำไม A1 แยก Sales Performance ออกจาก CRM Pipeline?"
+                  what="บริษัทที่มี CRM อยู่แล้ว (เช่น Salesforce หรือ HubSpot) มักดูมูลค่า Pipeline ใน CRM หลักอยู่แล้ว หน้า A1 จึงเน้นพัฒนาทักษะเซลล์ คะแนนคอล A4 และแผนโค้ชเป็นค่าเริ่มต้น"
+                  when="กดเปิดสวิตช์นี้เมื่อใช้ A5 Auto-CRM (Native) หรือต้องการดู Pipeline Value, Funnel และ Priority Deals บนหน้านี้ชั่วคราว"
+                  result="ซ่อน/แสดงการ์ด Pipeline Value และ Funnel ได้ทันทีใน 1 คลิก (เปิดอัตโนมัติเมื่อตั้งค่าโหมด Native CRM)"
+                />
+              </div>
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-600 tabular-nums">
                 {t('kpi.meetings')}: {formatNumber(hubCounts.totalRecords)}
               </span>
@@ -578,9 +619,10 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Top 4 KPI Cards */}
+      {/* Top 4 CRM Pipeline KPI Cards (A5 Add-on — hidden by default in Companion CRM mode) */}
+      {showCrmPipeline ? (
       <section
-        aria-label="ตัวชี้วัดหลัก"
+        aria-label="ตัวชี้วัดหลัก CRM Pipeline"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
@@ -674,6 +716,7 @@ export default function DashboardPage() {
           </p>
         </div>
       </section>
+      ) : null}
 
       {/* A1 Team & Individual Summary + Top 3 Evidence-Backed Improvements */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -686,7 +729,7 @@ export default function DashboardPage() {
                 <h2 className="text-sm font-semibold text-slate-900">
                   {t('a1.teamSummary')}
                 </h2>
-                <AgentBadge agent="A7" variant="inline" />
+                <AgentBadge agent="A8" variant="inline" />
                 <HelpTip
                   title="ตารางสรุปผลงานทีมจากบันทึกประชุมจริง"
                   what="คำนวณคะแนนเฉลี่ย 4 ทักษะ (Discovery, Objection, Closing, Rapport) และจุดอ่อนรายบุคคลจากบันทึกประชุม A4"
@@ -706,10 +749,10 @@ export default function DashboardPage() {
               </p>
             </div>
             <Link
-              href="/team"
+              href="/team?tab=coaching"
               className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
             >
-              เปิดแผนโค้ช A7
+              เปิดแผนโค้ช A8
               <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
             </Link>
           </div>
@@ -861,34 +904,37 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* 1 Compact Tabbed Pipeline Intelligence Card (แหล่งที่มา | Funnel) */}
-      <PipelineIntelligenceCard deals={deals} mounted={mounted} />
+      {/* CRM Pipeline Intelligence & Velocity (A5 Add-on) */}
+      {showCrmPipeline ? (
+        <>
+          {/* 1 Compact Tabbed Pipeline Intelligence Card (แหล่งที่มา | Funnel) */}
+          <PipelineIntelligenceCard deals={deals} mounted={mounted} />
 
-      {/* Legacy Pipeline Velocity & Funnel drawer (collapsed by default) */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-        <button
-          type="button"
-          onClick={() => setShowLegacy((v) => !v)}
-          aria-expanded={showLegacy}
-          aria-controls="legacy-pipeline-drawer"
-          className="flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition-colors hover:bg-slate-50 sm:px-5"
-        >
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <span className="text-sm font-semibold text-slate-900">
-              {t('a1.legacyToggle')}
-            </span>
-            <span className="text-xs text-slate-500">{t('a1.legacyHint')}</span>
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-blue-600">
-            {showLegacy ? t('a1.legacyHide') : t('a1.legacyShow')}
-            <ChevronDown
-              className={`h-4 w-4 transition-transform ${showLegacy ? 'rotate-180' : ''}`}
-              strokeWidth={1.75}
-            />
-          </span>
-        </button>
-      </section>
-      {showLegacy ? (
+          {/* Legacy Pipeline Velocity & Funnel drawer (collapsed by default) */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <button
+              type="button"
+              onClick={() => setShowLegacy((v) => !v)}
+              aria-expanded={showLegacy}
+              aria-controls="legacy-pipeline-drawer"
+              className="flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition-colors hover:bg-slate-50 sm:px-5"
+            >
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <span className="text-sm font-semibold text-slate-900">
+                  {t('a1.legacyToggle')}
+                </span>
+                <span className="text-xs text-slate-500">{t('a1.legacyHint')}</span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-blue-600">
+                {showLegacy ? t('a1.legacyHide') : t('a1.legacyShow')}
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${showLegacy ? 'rotate-180' : ''}`}
+                  strokeWidth={1.75}
+                />
+              </span>
+            </button>
+          </section>
+          {showLegacy ? (
         <div id="legacy-pipeline-drawer" className="space-y-6">
       {/* Main Analytics Grid: BarChart (8 cols) + Funnel & MKT Export (4 cols) */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -1154,6 +1200,8 @@ export default function DashboardPage() {
       </section>
         </div>
       ) : null}
+        </>
+      ) : null}
 
       {/* Stage 6 & Stage 7 Row: 3-Pillar Loss Root-Cause Diagnosis + Master Customer Brief Sheet */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -1271,7 +1319,8 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Priority Follow-Up Snapshot */}
+      {/* Priority Follow-Up Snapshot (A5 CRM Add-on) */}
+      {showCrmPipeline ? (
       <section className="min-w-0 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2">
@@ -1405,6 +1454,7 @@ export default function DashboardPage() {
           </table>
         </div>
       </section>
+      ) : null}
 
       {/* Stage 7 Master Account Brief Preview & CSV Export Modal */}
       {showBriefModal ? (

@@ -170,7 +170,6 @@ export default function InsightsAdvisorPage() {
     actionedInsightIds,
     toggleInsightActioned,
     setOpenDrawer,
-    t,
   } = useSalesOS();
 
   const [activeTab, setActiveTab] = useState<InsightsTab>('winloss');
@@ -223,6 +222,11 @@ export default function InsightsAdvisorPage() {
           ? `${window.location.pathname}?tab=${tab}`
           : window.location.pathname;
       window.history.replaceState(null, '', nextUrl);
+      window.dispatchEvent(
+        new CustomEvent('cso:navtab', {
+          detail: { tab: tab === 'winloss' ? '' : tab },
+        })
+      );
     }
   };
 
@@ -324,11 +328,11 @@ export default function InsightsAdvisorPage() {
 
   return (
     <div className="min-w-0 space-y-6">
-      {/* 2-Tab Switcher: A6 Win/Loss | A8 Business Advisor */}
+      {/* 3-Tab Switcher: A6 Follow-Up & Win/Loss | A7 One-Page Account Brief | A9 Business Advisor 4 มิติ */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div
           role="tablist"
-          aria-label="มุมมองวิเคราะห์ผลและกลยุทธ์ธุรกิจ"
+          aria-label="มุมมองติดตามลูกค้า สรุปบัญชี และกลยุทธ์ธุรกิจ"
           className="flex min-w-0 flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
         >
           <button
@@ -342,35 +346,12 @@ export default function InsightsAdvisorPage() {
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
             }`}
           >
-            <span>Win/Loss (A6)</span>
+            <span>Follow-Up &amp; Win/Loss</span>
             <AgentBadge
               agent="A6"
               variant="inline"
               className={
                 activeTab === 'winloss'
-                  ? 'border-blue-400/60 bg-blue-500/30 text-white'
-                  : ''
-              }
-            />
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'business'}
-            onClick={() => handleSelectTab('business')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-              activeTab === 'business'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-            }`}
-          >
-            <span>Business Advisor (A8)</span>
-            <AgentBadge
-              agent="A8"
-              variant="inline"
-              className={
-                activeTab === 'business'
                   ? 'border-blue-400/60 bg-blue-500/30 text-white'
                   : ''
               }
@@ -388,13 +369,45 @@ export default function InsightsAdvisorPage() {
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
             }`}
           >
-            <span>{t('a7.title')}</span>
+            <span>One-Page Account Brief</span>
+            <AgentBadge
+              agent="A7"
+              variant="inline"
+              className={
+                activeTab === 'brief'
+                  ? 'border-blue-400/60 bg-blue-500/30 text-white'
+                  : ''
+              }
+            />
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'business'}
+            onClick={() => handleSelectTab('business')}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+              activeTab === 'business'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <span>Business Advisor 4 มิติ</span>
+            <AgentBadge
+              agent="A9"
+              variant="inline"
+              className={
+                activeTab === 'business'
+                  ? 'border-blue-400/60 bg-blue-500/30 text-white'
+                  : ''
+              }
+            />
           </button>
         </div>
 
         <HelpTip
-          title="หน้าวิเคราะห์ชนะ-แพ้ & ที่ปรึกษาธุรกิจ (A6 / A8)"
-          what="สรุปปัจจัยดีลปิดสำเร็จและหลุดดีล (A6) พร้อมข้อเสนอแนะเชิงกลยุทธ์ 4 มิติ Product, Service, Pricing, Promotion (A8) จากบันทึกประชุม A4 จริง"
+          title="หน้าติดตามดีล สรุปบัญชี 1 หน้า & ที่ปรึกษาธุรกิจ (A6 / A7 / A9)"
+          what="แจ้งเตือนติดตามลูกค้าและวิเคราะห์ปัจจัยชนะ-แพ้ (A6), สรุปข้อมูลลูกค้า 1 หน้า One-Page Account Brief (A7) และข้อเสนอแนะเชิงกลยุทธ์ 4 มิติ Product, Service, Pricing, Promotion (A9) จากบันทึกประชุม A4 จริง"
           when="ใช้ทบทวนแผนการขายรายสัปดาห์หรือรายเดือนโดยอ้างอิงหลักฐาน MoM และ Quote จริง ไม่ใช้การคาดเดา"
           result="เมื่อกลุ่มตัวอย่างน้อยกว่า 3 รายการ (n < 3) ระบบจะขึ้นป้าย Insufficient data ตามจริง และสามารถกด Mark as Actioned เก็บสถานะงานที่ปรับปรุงแล้วได้ทันที"
         />
@@ -519,6 +532,7 @@ export default function InsightsAdvisorPage() {
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-6">
             <AgentHeader
               agent="A6"
+              title="A6 · Follow-Up & Win/Loss — แจ้งเตือนติดตามลูกค้าและวิเคราะห์ชนะ-แพ้"
               stateBadge={
                 winLoss.insufficientData ? (
                   <StateBadge state="Insufficient data" />
@@ -1021,12 +1035,14 @@ export default function InsightsAdvisorPage() {
         </div>
       ) : (
         /* =====================================================================
-           TAB 2: A8 BUSINESS ADVISOR (4 PILLARS)
+           TAB 3: A9 BUSINESS ADVISOR (4 PILLARS)
            ===================================================================== */
         <div className="min-w-0 space-y-5">
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-6">
             <AgentHeader
-              agent="A8"
+              agent="A9"
+              title="A9 · Business Advisor 4 มิติ — ที่ปรึกษาธุรกิจจากเสียงลูกค้าจริง"
+              subtitle="สรุปข้อเสนอแนะเชิงกลยุทธ์ด้าน Product, Service, Pricing และ Promotion จากหลักฐานจริง (n >= 3)"
               stateBadge={
                 filteredAdvisorRecords.length < BUSINESS_ADVISOR_MIN_SAMPLE ? (
                   <StateBadge state="Insufficient data" />

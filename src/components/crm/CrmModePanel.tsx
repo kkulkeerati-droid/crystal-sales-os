@@ -1,7 +1,19 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Download, FileSpreadsheet, Loader2, Plug } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  KeyRound,
+  Loader2,
+  Plug,
+  Send,
+  Webhook,
+} from 'lucide-react';
 import { AgentBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { downloadTextFile, escapeCsvCell, formatNumber } from '@/lib/formatters';
@@ -9,6 +21,7 @@ import { safeGet, safeSet } from '@/lib/storage';
 import { useSalesOS, type CrmMode } from '@/lib/store';
 
 const SHEETS_WEBHOOK_STORAGE_KEY = 'cso.a5.sheets_webhook';
+const CRM_WEBHOOK_STORAGE_KEY = 'cso.a5.crm_webhook';
 
 interface MatrixRow {
   name: string;
@@ -74,11 +87,74 @@ export function CrmModePanel() {
   const [webhookUrl, setWebhookUrl] = useState('');
   const [syncBusy, setSyncBusy] = useState<'push' | 'pull' | null>(null);
   const [syncNotice, setSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [crmWebhookUrl, setCrmWebhookUrl] = useState('');
+  const [crmSigningSecret, setCrmSigningSecret] = useState('');
+  const [crmBusy, setCrmBusy] = useState(false);
+  const [crmNotice, setCrmNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     const saved = safeGet('local', SHEETS_WEBHOOK_STORAGE_KEY);
     if (saved) setWebhookUrl(saved);
+    const savedCrm = safeGet('local', CRM_WEBHOOK_STORAGE_KEY);
+    if (savedCrm) setCrmWebhookUrl(savedCrm);
   }, []);
+
+  const handleCrmWebhookDispatch = async () => {
+    const cleanUrl = crmWebhookUrl.trim();
+    if (!cleanUrl) {
+      setCrmNotice({
+        ok: false,
+        text: 'กรุณากรอก HTTPS Webhook URL ของ Make / Zapier / n8n ก่อนส่งข้อมูล',
+      });
+      return;
+    }
+    safeSet('local', CRM_WEBHOOK_STORAGE_KEY, cleanUrl);
+    setCrmBusy(true);
+    setCrmNotice(null);
+    try {
+      const res = await fetch('/api/a5/crm-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event: 'deal.synced',
+          webhookUrl: cleanUrl,
+          signingSecret: crmSigningSecret.trim() || undefined,
+          deals,
+          meetings: meetingRecords,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: number;
+        summary?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setCrmNotice({
+          ok: false,
+          text:
+            json.message ||
+            json.error ||
+            'ส่งข้อมูลไปยัง CRM Webhook ไม่สำเร็จ กรุณาเข้าสู่ระบบและตรวจสอบ URL ปลายทาง',
+        });
+        return;
+      }
+      setCrmNotice({
+        ok: true,
+        text:
+          json.summary ||
+          `ส่งข้อมูลไปยัง CRM Webhook สำเร็จแล้ว (HTTP ${json.status ?? 200})`,
+      });
+    } catch {
+      setCrmNotice({
+        ok: false,
+        text: 'ไม่สามารถเชื่อมต่อ /api/a5/crm-webhook ได้ในขณะนี้',
+      });
+    } finally {
+      setCrmBusy(false);
+    }
+  };
 
   const handleSheetsSync = async (action: 'push' | 'pull') => {
     const cleanUrl = webhookUrl.trim();
@@ -210,40 +286,145 @@ export function CrmModePanel() {
       </div>
 
       {crmMode === 'companion' ? (
-        <div className="space-y-3 p-5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-            <Plug className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
-            {t('crm.matrix.title')}
-          </div>
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
-                  <th className="px-4 py-2.5">CRM</th>
-                  <th className="px-3 py-2.5">Connect via</th>
-                  <th className="px-3 py-2.5">Read</th>
-                  <th className="px-3 py-2.5">Write</th>
-                  <th className="px-3 py-2.5">Webhook</th>
-                  <th className="px-4 py-2.5">Note</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {MATRIX.map((r) => (
-                  <tr key={r.name}>
-                    <td className="px-4 py-2.5 font-semibold text-slate-900">{r.name}</td>
-                    <td className="px-3 py-2.5 text-slate-600">{r.via}</td>
-                    <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
-                    <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
-                    <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
-                    <td className="px-4 py-2.5 text-slate-500">{r.note}</td>
+        <div className="space-y-4 p-5">
+          {process.env.NEXT_PUBLIC_STATIC_EXPORT !== '1' ? (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Webhook className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+                  <h3 className="text-xs font-semibold text-slate-900">
+                    Outbound CRM Webhook (Make / Zapier / n8n → Salesforce / HubSpot)
+                  </h3>
+                  <HelpTip
+                    title="วิธีเชื่อม Make.com ไป Salesforce / HubSpot (3 ขั้นตอน)"
+                    what="1) สร้าง Scenario ใน Make.com แล้วเพิ่มโมดูล Webhooks (Custom webhook) เพื่อคัดลอก URL มาวางที่นี่ 2) ต่อโมดูล Salesforce / HubSpot / Zoho / Pipedrive (เช่น Create หรือ Update Deal/Opportunity) 3) กดส่งข้อมูลเพื่อรับ JSON ฟิลด์ deals และ meetings ไปแมปลง CRM"
+                    when="ใช้เมื่อต้องการส่งข้อมูลดีลและบันทึกประชุม (MoM) จาก Sale AITeamMate เข้าระบบ CRM เดิมขององค์กร"
+                    result="ส่ง JSON ผ่าน HTTPS จากเซิร์ฟเวอร์พร้อมลายเซ็น HMAC-SHA256 (ถ้ากรอก Secret) และป้องกัน SSRF อัตโนมัติ"
+                  />
+                </div>
+                <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                  {formatNumber(deals.length)} ดีล · {formatNumber(meetingRecords.length)} MoM
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
+                <div className="md:col-span-7">
+                  <label
+                    htmlFor="a5-crm-webhook-url"
+                    className="mb-1 block text-[11px] font-medium text-slate-600"
+                  >
+                    Webhook URL (HTTPS)
+                  </label>
+                  <input
+                    id="a5-crm-webhook-url"
+                    type="url"
+                    value={crmWebhookUrl}
+                    onChange={(e) => {
+                      setCrmWebhookUrl(e.target.value);
+                      safeSet('local', CRM_WEBHOOK_STORAGE_KEY, e.target.value.trim());
+                    }}
+                    placeholder="https://hook.eu2.make.com/... หรือ https://hooks.zapier.com/..."
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                  />
+                </div>
+                <div className="md:col-span-5">
+                  <label
+                    htmlFor="a5-crm-signing-secret"
+                    className="mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-600"
+                  >
+                    <KeyRound className="h-3 w-3 text-slate-400" strokeWidth={1.75} />
+                    Signing Secret (ไม่บังคับ · HMAC-SHA256)
+                  </label>
+                  <input
+                    id="a5-crm-signing-secret"
+                    type="password"
+                    autoComplete="off"
+                    value={crmSigningSecret}
+                    onChange={(e) => setCrmSigningSecret(e.target.value)}
+                    placeholder="กรอกเพื่อแนบ Header x-aiteammate-signature"
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-500">
+                  ส่งออกสูงสุด 100 ดีล และ 50 บันทึกการประชุม (Event: deal.synced)
+                </p>
+                <button
+                  type="button"
+                  disabled={crmBusy}
+                  onClick={handleCrmWebhookDispatch}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {crmBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" strokeWidth={2} />
+                  )}
+                  ส่งข้อมูลดีล &amp; MoM ไปยัง CRM Webhook
+                </button>
+              </div>
+
+              {crmNotice ? (
+                <div
+                  role="status"
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[11.5px] font-medium ${
+                    crmNotice.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-rose-200 bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  {crmNotice.ok ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                  )}
+                  <span>{crmNotice.text}</span>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400">
+              Outbound CRM Webhook พร้อมใช้งานในโหมด Cloud Server (Vercel)
+            </p>
+          )}
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+              <Plug className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+              {t('crm.matrix.title')}
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
+                    <th className="px-4 py-2.5">CRM</th>
+                    <th className="px-3 py-2.5">Connect via</th>
+                    <th className="px-3 py-2.5">Read</th>
+                    <th className="px-3 py-2.5">Write</th>
+                    <th className="px-3 py-2.5">Webhook</th>
+                    <th className="px-4 py-2.5">Note</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {MATRIX.map((r) => (
+                    <tr key={r.name}>
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{r.name}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{r.via}</td>
+                      <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
+                      <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
+                      <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
+                      <td className="px-4 py-2.5 text-slate-500">{r.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] leading-relaxed text-amber-900">
+              {t('crm.matrix.note')}
+            </p>
           </div>
-          <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] leading-relaxed text-amber-900">
-            {t('crm.matrix.note')}
-          </p>
         </div>
       ) : (
         <div className="space-y-4 p-5">

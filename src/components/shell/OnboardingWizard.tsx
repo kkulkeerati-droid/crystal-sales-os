@@ -6,12 +6,14 @@ import {
   BookOpen,
   Building2,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   FileText,
   Globe,
+  Loader2,
   Minus,
   Plus,
   RotateCcw,
@@ -99,6 +101,8 @@ const PERSONA_FIELDS: Array<{
   },
 ];
 
+const MAX_PDF_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB cap (under Vercel 4.5 MB limit)
+
 const CRM_OPTIONS: CrmName[] = [
   'hubspot',
   'salesforce',
@@ -130,6 +134,7 @@ export function OnboardingWizard({
     removeProductFile,
     addCaseStudy,
     removeCaseStudy,
+    kieSettings,
   } = useSalesOS();
 
   const [step, setStep] = useState<1 | 2 | 3>(initialStep);
@@ -169,6 +174,7 @@ export function OnboardingWizard({
   const [specText, setSpecText] = useState('');
   const [specError, setSpecError] = useState<string | null>(null);
   const [specNotice, setSpecNotice] = useState<string | null>(null);
+  const [isExtractingPdf, setIsExtractingPdf] = useState(false);
   const specFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [csCustomer, setCsCustomer] = useState('');
@@ -195,6 +201,7 @@ export function OnboardingWizard({
     setFanpageError(null);
     setSpecError(null);
     setSpecNotice(null);
+    setIsExtractingPdf(false);
     setCsError(null);
   }, [isOpen, initialStep, onboarding, knowledge.websiteUrl, knowledge.fanpageUrl]);
 
@@ -321,6 +328,80 @@ export function OnboardingWizard({
     setSpecError(null);
     setSpecNotice(null);
 
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+    if (isPdf) {
+      if (process.env.NEXT_PUBLIC_STATIC_EXPORT === '1') {
+        setSpecError(
+          'โหมด Static Export ไม่รองรับการสกัดไฟล์ PDF อัตโนมัติ กรุณาคัดลอกข้อความมาวางหรืออัปโหลดไฟล์ .txt / .md แทน'
+        );
+        return;
+      }
+      if (file.size > MAX_PDF_UPLOAD_BYTES) {
+        setSpecError(
+          `ไฟล์ PDF ${file.name} มีขนาดเกิน 4 MB กรุณาย่อขนาดไฟล์หรือแบ่งเฉพาะหน้าสินค้าสำคัญ`
+        );
+        return;
+      }
+
+      setIsExtractingPdf(true);
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const headers: Record<string, string> = {};
+        const trimmedKey = kieSettings?.apiKey?.trim();
+        if (trimmedKey) {
+          headers['x-kie-api-key'] = trimmedKey;
+        }
+
+        const response = await fetch('/api/kb/extract', {
+          method: 'POST',
+          headers,
+          body: formData,
+        });
+
+        const json = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          extractedText?: string;
+          summary?: string;
+          error?: string;
+          message?: string;
+        };
+
+        if (!response.ok || !json.ok || !json.extractedText) {
+          setSpecError(
+            json.message ||
+              json.error ||
+              'ไม่สามารถสกัดข้อมูลจากไฟล์ PDF ได้ กรุณาลองใหม่อีกครั้ง'
+          );
+          return;
+        }
+
+        const added = addProductFile({
+          name: file.name,
+          text: json.extractedText,
+        });
+        if (!added.ok) {
+          setSpecError(added.error);
+          return;
+        }
+
+        setSpecNotice(
+          json.summary ||
+            `สกัดข้อมูลโบรชัวร์ PDF "${added.file.name}" เข้าคลัง KB เรียบร้อยแล้ว`
+        );
+      } catch {
+        setSpecError(
+          'ไม่สามารถเชื่อมต่อระบบสกัดไฟล์ PDF ได้ในขณะนี้ กรุณาลองใหม่หรือวางข้อความแทน'
+        );
+      } finally {
+        setIsExtractingPdf(false);
+      }
+      return;
+    }
+
     if (file.size > MAX_PRODUCT_FILE_BYTES) {
       setSpecError(
         `ไฟล์ ${file.name} มีขนาดเกิน 200 KB กรุณาตัดเฉพาะข้อความสเปกสำคัญ`
@@ -336,7 +417,9 @@ export function OnboardingWizard({
       }
       setSpecNotice(`เพิ่มเอกสาร "${res.file.name}" เข้าคลัง KB เรียบร้อยแล้ว`);
     } catch {
-      setSpecError('ไม่สามารถอ่านไฟล์ข้อความได้ กรุณาใช้ไฟล์ .txt, .md หรือ .csv');
+      setSpecError(
+        'ไม่สามารถอ่านไฟล์ข้อความได้ กรุณาใช้ไฟล์ .pdf, .txt, .md หรือ .csv'
+      );
     }
   };
 
@@ -993,26 +1076,61 @@ export function OnboardingWizard({
                       strokeWidth={1.75}
                     />
                     <h3 className="text-xs font-semibold text-slate-900">
-                      เอกสารสเปกสินค้า / ราคา (.txt, .md, .csv ไม่เกิน 200 KB)
+                      เอกสารสเปกสินค้า / โบรชัวร์ราคา (.pdf สูงสุด 4 MB หรือ .txt, .md, .csv)
                     </h3>
+                    <HelpTip
+                      title="สกัดข้อมูลโบรชัวร์ PDF ด้วย AI (Gemini)"
+                      what="อัปโหลดไฟล์แคตตาล็อกสินค้า โบรชัวร์ หรือ Price List แบบ PDF (สูงสุด 4 MB) เพื่อให้ AI อ่านและสรุปเป็น Markdown โครงสร้างมาตรฐานเข้าคลัง KB"
+                      when="เมื่อมีเอกสารขายหรือใบราคาเป็น PDF และต้องการให้ AI Agents (A2, A3, A8, A10) อ้างอิงข้อมูลสินค้า ราคา และคำตอบข้อโต้แย้งได้ทันที"
+                      result="ระบบจะส่งไฟล์ให้ Gemini AI สกัดจุดเด่น USP ช่วงราคา กลุ่มเป้าหมาย และคำตอบข้อโต้แย้ง แล้วบันทึกเข้าคลังความรู้ให้อัตโนมัติ"
+                    />
                   </div>
                   <input
                     ref={specFileInputRef}
                     type="file"
-                    accept=".txt,.md,.csv,text/plain,text/markdown,text/csv"
+                    accept=".pdf,.txt,.md,.csv,application/pdf,text/plain,text/markdown,text/csv"
                     onChange={handleSpecFileUpload}
+                    disabled={isExtractingPdf}
                     className="sr-only"
-                    aria-label="อัปโหลดไฟล์สเปกสินค้า"
+                    aria-label="อัปโหลดไฟล์สเปกสินค้าหรือโบรชัวร์ PDF"
                   />
                   <button
                     type="button"
                     onClick={() => specFileInputRef.current?.click()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+                    disabled={isExtractingPdf}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 disabled:cursor-wait disabled:opacity-60"
                   >
-                    <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    อัปโหลดไฟล์
+                    {isExtractingPdf ? (
+                      <>
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin text-blue-600"
+                          strokeWidth={1.75}
+                        />
+                        กำลังสกัด PDF...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        อัปโหลด PDF / ไฟล์
+                      </>
+                    )}
                   </button>
                 </div>
+
+                {isExtractingPdf ? (
+                  <div
+                    role="status"
+                    className="mt-3 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-blue-800"
+                  >
+                    <Loader2
+                      className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600"
+                      strokeWidth={1.75}
+                    />
+                    <span>
+                      กำลังให้ Gemini AI อ่านและสรุปข้อมูลสินค้าจากไฟล์ PDF (ใช้เวลาประมาณ 5-15 วินาที)...
+                    </span>
+                  </div>
+                ) : null}
 
                 <div className="mt-3 space-y-2">
                   <input
@@ -1049,14 +1167,28 @@ export function OnboardingWizard({
                 </div>
 
                 {specError ? (
-                  <p className="mt-2 text-xs font-medium text-rose-600">
-                    {specError}
-                  </p>
+                  <div
+                    role="alert"
+                    className="mt-2.5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 px-3 py-2 text-xs font-medium text-rose-700"
+                  >
+                    <AlertTriangle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600"
+                      strokeWidth={1.75}
+                    />
+                    <span>{specError}</span>
+                  </div>
                 ) : null}
                 {specNotice ? (
-                  <p className="mt-2 text-xs font-medium text-emerald-700">
-                    {specNotice}
-                  </p>
+                  <div
+                    role="status"
+                    className="mt-2.5 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs font-medium text-emerald-800"
+                  >
+                    <CheckCircle2
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600"
+                      strokeWidth={1.75}
+                    />
+                    <span>{specNotice}</span>
+                  </div>
                 ) : null}
 
                 {knowledge.productFiles.length > 0 ? (
