@@ -36,6 +36,7 @@ import {
 import { AgentBadge, AgentHeader } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { RoleplayProgressSection } from '@/components/team/RoleplayProgressSection';
+import { TeamMembersPanel } from '@/components/team/TeamMembersPanel';
 import {
   SKILL_KEYS,
   SKILL_SHORT_LABELS,
@@ -363,6 +364,9 @@ export default function TeamCommandPage() {
 
       {activeTab === 'command' ? (
         <>
+          {/* Real Team Members & Invite Management (Cloud Workspace / Guest Sandbox) */}
+          <TeamMembersPanel />
+
           {/* Agent A7 Header + Shared Workspace Limitation Notice */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-6">
             <AgentHeader

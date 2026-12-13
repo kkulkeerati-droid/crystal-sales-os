@@ -9,5 +9,11 @@
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
       ]
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/daily-followup",
+      "schedule": "0 2 * * *"
+    }
   ]
 }

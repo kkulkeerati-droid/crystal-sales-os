@@ -32,6 +32,7 @@ import type {
   BackupSummary,
   WorkspaceBackupV1,
 } from '@/lib/types';
+import { PlanQuotaCard } from './PlanQuotaCard';
 import { useDialogFocus } from './useDialogFocus';
 
 type SettingsTab = 'ai' | 'backup';
@@ -642,9 +643,11 @@ export function SettingsBackupModal({
                   ) : null}
                 </section>
 
-                {/* Cloud Sync Migration Card */}
+                {/* Cloud Sync Migration Card & Plan Quota */}
                 {process.env.NEXT_PUBLIC_STATIC_EXPORT !== '1' ? (
-                  <section className="rounded-xl border border-blue-200/90 bg-blue-50/40 p-4">
+                  <>
+                    <PlanQuotaCard />
+                    <section className="rounded-xl border border-blue-200/90 bg-blue-50/40 p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -697,6 +700,7 @@ export function SettingsBackupModal({
                       </p>
                     ) : null}
                   </section>
+                  </>
                 ) : null}
 
                 {/* Import Card */}

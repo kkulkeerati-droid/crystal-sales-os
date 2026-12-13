@@ -548,7 +548,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const kbItemCount =
     knowledge.productFiles.length + knowledge.caseStudies.length;
 
-  if (normalizedPath === '/login') {
+  if (
+    normalizedPath === '/login' ||
+    normalizedPath.startsWith('/q/') ||
+    normalizedPath.startsWith('/invite/')
+  ) {
     return <>{children}</>;
   }
 

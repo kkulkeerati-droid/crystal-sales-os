@@ -4,14 +4,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Check,
+  CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
+  Eye,
   FileText,
+  Link2,
   Loader2,
+  LogIn,
   Mail,
   MessageSquare,
   Printer,
+  RefreshCw,
   RotateCcw,
+  Share2,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -29,6 +36,7 @@ import {
 import { matchProductsAndCaseStudies } from '@/lib/agents/matcher';
 import {
   downloadTextFile,
+  formatPercent,
   formatThaiDate,
   formatThb,
 } from '@/lib/formatters';
@@ -44,6 +52,25 @@ import { useSalesOS } from '@/lib/store';
 import { AutoMatchPanel } from '@/components/v3/AutoMatchPanel';
 import type { AiMode, Deal } from '@/lib/types';
 
+interface SharedProposalSummary {
+  token: string;
+  deal_id: string | null;
+  quote_no: string;
+  company: string;
+  contact_name: string | null;
+  title: string;
+  tier_label: string;
+  net_total: number;
+  valid_until: string | null;
+  status: 'sent' | 'viewed' | 'accepted';
+  view_count: number;
+  first_viewed_at: string | null;
+  last_viewed_at: string | null;
+  accepted_at: string | null;
+  accepted_by_name: string | null;
+  created_at: string;
+}
+
 export default function ProposalsPage() {
   const {
     hydrated,
@@ -55,6 +82,8 @@ export default function ProposalsPage() {
     assignDealQuoteNo,
     setOpenDrawer,
     kieSettings,
+    cloudSession,
+    supabaseConfigured,
   } = useSalesOS();
 
   const [selectedDealId, setSelectedDealId] = useState<string>(
@@ -91,6 +120,18 @@ export default function ProposalsPage() {
   const [showMessageModal, setShowMessageModal] = useState(false);
   const [msgChannel, setMsgChannel] = useState<'line' | 'email'>('line');
   const [copiedMsg, setCopiedMsg] = useState(false);
+
+  // Shareable /q/[token] link state
+  const [sharedLinks, setSharedLinks] = useState<SharedProposalSummary[]>([]);
+  const [loadingSharedLinks, setLoadingSharedLinks] = useState(false);
+  const [creatingShareLink, setCreatingShareLink] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [latestShareResult, setLatestShareResult] = useState<{
+    token: string;
+    shareUrl: string;
+    quoteNo: string;
+  } | null>(null);
+  const [copiedShareToken, setCopiedShareToken] = useState<string | null>(null);
 
   // Sync current calendar date & optional ?dealId= shortcut from /record on mount
   useEffect(() => {
@@ -153,6 +194,35 @@ export default function ProposalsPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [showMessageModal]);
+
+  const fetchSharedLinks = React.useCallback(async () => {
+    if (!cloudSession) {
+      setSharedLinks([]);
+      return;
+    }
+    setLoadingSharedLinks(true);
+    try {
+      const res = await fetch('/api/proposals/share', {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        proposals?: SharedProposalSummary[];
+      };
+      if (res.ok && json.ok && Array.isArray(json.proposals)) {
+        setSharedLinks(json.proposals);
+      }
+    } catch {
+      // Non-blocking status strip refresh
+    } finally {
+      setLoadingSharedLinks(false);
+    }
+  }, [cloudSession]);
+
+  useEffect(() => {
+    void fetchSharedLinks();
+  }, [fetchSharedLinks]);
 
   const safeBaseValue = useMemo(() => {
     const parsed = Number(baseValueInput);
@@ -408,6 +478,111 @@ export default function ProposalsPage() {
     setCustomSummary(null);
     setCustomRebuttal(null);
     setAiNotice(null);
+  };
+
+  const buildShareUrl = (token: string) => {
+    if (typeof window === 'undefined') return `/q/${token}`;
+    return `${window.location.origin}/q/${token}`;
+  };
+
+  const handleCopyShareUrl = async (token: string, explicitUrl?: string) => {
+    const url = explicitUrl || buildShareUrl(token);
+    await copySafe(url);
+    setCopiedShareToken(token);
+    window.setTimeout(() => {
+      setCopiedShareToken((prev) => (prev === token ? null : prev));
+    }, 2000);
+  };
+
+  const handleCreateShareLink = async () => {
+    if (!selectedDeal || !activeTier || !cloudSession || creatingShareLink) return;
+    setCreatingShareLink(true);
+    setShareError(null);
+
+    const isWhtMode =
+      activePreset.taxMode === 'vat7_wht3' || activePreset.taxMode === 'vat7_wht1';
+    const whtAmount = isWhtMode ? financials.adjustmentAmount : 0;
+    const netTotal = Math.max(0, financials.grandTotal - whtAmount);
+
+    const lineItems = [
+      {
+        name: `${activeTier.name} (${activeTier.timeline})`,
+        description: activeTier.deliverables.slice(0, 6).join('\n'),
+        quantity: 1,
+        unitPrice: financials.listPrice,
+        amount: financials.listPrice,
+      },
+      ...(financials.discountAmount > 0
+        ? [
+            {
+              name: `ส่วนลดพิเศษ (${formatPercent(financials.discountPct, 2)})`,
+              description: 'ส่วนลดตามข้อเสนอโครงการ',
+              quantity: 1,
+              unitPrice: -financials.discountAmount,
+              amount: -financials.discountAmount,
+            },
+          ]
+        : []),
+    ];
+
+    try {
+      const res = await fetch('/api/proposals/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dealId: selectedDeal.id,
+          quoteNo: quotationNo,
+          company: selectedDeal.company,
+          contactName: selectedDeal.contactName,
+          title: `${financials.product} — ${activeTier.name}`,
+          tierLabel: activeTier.name,
+          sellerCompany: financials.brand,
+          lineItems,
+          subtotal: financials.subtotal,
+          vatAmount: financials.vat,
+          whtAmount,
+          netTotal,
+          validUntil,
+          notes: `เงื่อนไขชำระเงิน: ${activePreset.paymentTerms}`,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        token?: string;
+        shareUrl?: string;
+        proposal?: SharedProposalSummary;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.token) {
+        setShareError(
+          json.message ||
+            json.error ||
+            'ไม่สามารถสร้างลิงก์แชร์ใบเสนอราคาได้ กรุณาลองใหม่อีกครั้ง'
+        );
+        return;
+      }
+
+      const createdUrl = json.shareUrl || buildShareUrl(json.token);
+      setLatestShareResult({
+        token: json.token,
+        shareUrl: createdUrl,
+        quoteNo: quotationNo,
+      });
+      if (json.proposal) {
+        setSharedLinks((prev) => [
+          json.proposal!,
+          ...prev.filter((item) => item.token !== json.token),
+        ]);
+      } else {
+        void fetchSharedLinks();
+      }
+      await handleCopyShareUrl(json.token, createdUrl);
+    } catch {
+      setShareError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์สำหรับสร้างลิงก์แชร์ได้');
+    } finally {
+      setCreatingShareLink(false);
+    }
   };
 
   if (!selectedDeal || !activeTier) {
@@ -702,6 +877,221 @@ export default function ProposalsPage() {
                 <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.75} />
                 ข้อความส่ง LINE / Email
               </button>
+            </div>
+
+            {/* Shareable Client Link (/q/[token]) + Live View/Accept Status Strip */}
+            <div className="space-y-3 border-t border-slate-100 pt-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Link2 className="h-3.5 w-3.5 text-blue-600" strokeWidth={1.75} />
+                  <span className="text-xs font-semibold text-slate-900">
+                    ลิงก์ใบเสนอราคาออนไลน์ (/q/...)
+                  </span>
+                  <HelpTip
+                    title="ลิงก์แชร์ใบเสนอราคาให้ลูกค้า (/q/...)"
+                    what="สร้างลิงก์สาธารณะเฉพาะเอกสารนี้ให้ลูกค้าเปิดดู พิมพ์ PDF และกดยืนยันใบเสนอราคาออนไลน์ได้ทันที"
+                    when="ใช้เมื่อต้องการส่งลิงก์ให้ลูกค้าผ่าน LINE หรือ Email พร้อมติดตามว่าลูกค้าเปิดอ่านแล้วกี่ครั้ง"
+                    result="ระบบจะไม่เปิดเผยราคาทุน (Floor Price) หรือข้อมูลภายใน และแจ้งเตือนเมื่อลูกค้ากดยืนยัน"
+                  />
+                </div>
+
+                {cloudSession ? (
+                  <button
+                    type="button"
+                    onClick={() => void fetchSharedLinks()}
+                    disabled={loadingSharedLinks}
+                    aria-label="รีเฟรชสถานะลิงก์"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${loadingSharedLinks ? 'animate-spin' : ''}`}
+                      strokeWidth={1.75}
+                    />
+                    รีเฟรช
+                  </button>
+                ) : null}
+              </div>
+
+              {!cloudSession ? (
+                <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3.5">
+                  <p className="text-xs font-semibold text-slate-900">
+                    โหมดทดลอง (Guest Sandbox) ยังไม่บันทึกข้อมูลขึ้น Cloud
+                  </p>
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600">
+                    {supabaseConfigured
+                      ? 'เข้าสู่ระบบ Cloud Workspace เพื่อสร้างลิงก์แชร์ให้ลูกค้า (/q/...) พร้อมติดตามจำนวนครั้งที่เปิดดูและปุ่มลูกค้ายืนยันออนไลน์'
+                      : 'กรุณาเชื่อมต่อ Supabase และเข้าสู่ระบบเพื่อเปิดใช้งานลิงก์แชร์ใบเสนอราคาออนไลน์'}
+                  </p>
+                  <div className="mt-2.5">
+                    <Link
+                      href="/login"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+                    >
+                      <LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      เข้าสู่ระบบเพื่อสร้างลิงก์แชร์
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={creatingShareLink}
+                    onClick={() => void handleCreateShareLink()}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-blue-600 bg-blue-50/70 px-3.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100/80 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {creatingShareLink ? (
+                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
+                    ) : (
+                      <Share2 className="h-4 w-4" strokeWidth={1.75} />
+                    )}
+                    <span>
+                      {creatingShareLink
+                        ? 'กำลังสร้างลิงก์แชร์...'
+                        : 'สร้างลิงก์แชร์ให้ลูกค้า (/q/...)'}
+                    </span>
+                  </button>
+
+                  {shareError ? (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                    >
+                      {shareError}
+                    </div>
+                  ) : null}
+
+                  {latestShareResult ? (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3">
+                      <p className="text-[11px] font-semibold text-blue-800">
+                        พร้อมส่งให้ลูกค้า ({latestShareResult.quoteNo})
+                      </p>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          readOnly
+                          value={latestShareResult.shareUrl}
+                          aria-label="ลิงก์แชร์ใบเสนอราคา"
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-[11px] text-slate-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyShareUrl(
+                              latestShareResult.token,
+                              latestShareResult.shareUrl
+                            )
+                          }
+                          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                        >
+                          {copiedShareToken === latestShareResult.token ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                              คัดลอกแล้ว
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Copy URL
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={latestShareResult.shareUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label="เปิดดูหน้าใบเสนอราคาสำหรับลูกค้า"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </a>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Live Status Strip for Recent Shared Links */}
+                  {sharedLinks.length > 0 ? (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[11px] font-medium text-slate-500">
+                        สถานะลิงก์ล่าสุด ({sharedLinks.length})
+                      </p>
+                      <div className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
+                        {sharedLinks.slice(0, 6).map((item) => {
+                          const isAccepted = item.status === 'accepted';
+                          return (
+                            <div
+                              key={item.token}
+                              className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 text-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold text-slate-900 tabular-nums">
+                                    {item.quote_no} · {item.company}
+                                  </p>
+                                  <p className="truncate text-[11px] text-slate-500 tabular-nums">
+                                    {item.tier_label} · {formatThb(item.net_total)}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyShareUrl(item.token)}
+                                    aria-label={`คัดลอกลิงก์ ${item.quote_no}`}
+                                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700"
+                                  >
+                                    {copiedShareToken === item.token ? (
+                                      <Check className="h-3 w-3 text-emerald-600" strokeWidth={2} />
+                                    ) : (
+                                      <Copy className="h-3 w-3" strokeWidth={1.75} />
+                                    )}
+                                    <span>
+                                      {copiedShareToken === item.token ? 'คัดลอกแล้ว' : 'คัดลอก'}
+                                    </span>
+                                  </button>
+                                  <a
+                                    href={`/q/${item.token}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`เปิดลิงก์ ${item.quote_no}`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
+                                  >
+                                    <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                                  </a>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ${
+                                    item.view_count > 0
+                                      ? 'border-blue-200 bg-blue-50 text-blue-700'
+                                      : 'border-slate-200 bg-white text-slate-600'
+                                  }`}
+                                >
+                                  <Eye className="h-3 w-3" strokeWidth={1.75} />
+                                  เปิดดูแล้ว {item.view_count} ครั้ง
+                                </span>
+
+                                {isAccepted ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                                    <CheckCircle2 className="h-3 w-3" strokeWidth={2} />
+                                    ลูกค้ายืนยันแล้ว
+                                    {item.accepted_by_name ? ` (${item.accepted_by_name})` : ''}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-500">
+                                    รอการยืนยัน
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              )}
             </div>
           </section>
         </div>
