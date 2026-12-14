@@ -629,6 +629,71 @@ const GUIDE_STEPS: GuideStep[] = [
   },
 ];
 
+interface PinTheme {
+  pinBg: string;
+  pinHover: string;
+  pinRing: string;
+  cardTopBorder: string;
+  cardActive: string;
+  badgeIdle: string;
+  badgeActive: string;
+  textAccent: string;
+}
+
+const PIN_THEMES: Record<number, PinTheme> = {
+  1: {
+    pinBg: 'bg-[#1D4ED8]',
+    pinHover: 'hover:bg-[#1E40AF]',
+    pinRing: 'ring-[#1D4ED8]/40',
+    cardTopBorder: 'border-t-4 border-t-[#1D4ED8]',
+    cardActive: 'border-[#1D4ED8] bg-[#EFF6FF]/60 ring-2 ring-[#1D4ED8]/25 shadow-md',
+    badgeIdle: 'border-blue-200 bg-[#EFF6FF] text-[#1D4ED8]',
+    badgeActive: 'bg-[#1D4ED8] text-white',
+    textAccent: 'text-[#1D4ED8]',
+  },
+  2: {
+    pinBg: 'bg-[#047857]',
+    pinHover: 'hover:bg-[#065F46]',
+    pinRing: 'ring-[#047857]/40',
+    cardTopBorder: 'border-t-4 border-t-[#047857]',
+    cardActive: 'border-[#047857] bg-[#ECFDF5]/60 ring-2 ring-[#047857]/25 shadow-md',
+    badgeIdle: 'border-emerald-200 bg-[#ECFDF5] text-[#047857]',
+    badgeActive: 'bg-[#047857] text-white',
+    textAccent: 'text-[#047857]',
+  },
+  3: {
+    pinBg: 'bg-[#D97706]',
+    pinHover: 'hover:bg-[#B45309]',
+    pinRing: 'ring-[#D97706]/40',
+    cardTopBorder: 'border-t-4 border-t-[#D97706]',
+    cardActive: 'border-[#D97706] bg-[#FFFBEB]/70 ring-2 ring-[#D97706]/25 shadow-md',
+    badgeIdle: 'border-amber-200 bg-[#FFFBEB] text-[#B45309]',
+    badgeActive: 'bg-[#D97706] text-white',
+    textAccent: 'text-[#B45309]',
+  },
+  4: {
+    pinBg: 'bg-[#4F46E5]',
+    pinHover: 'hover:bg-[#4338CA]',
+    pinRing: 'ring-[#4F46E5]/40',
+    cardTopBorder: 'border-t-4 border-t-[#4F46E5]',
+    cardActive: 'border-[#4F46E5] bg-[#EEF2FF]/65 ring-2 ring-[#4F46E5]/25 shadow-md',
+    badgeIdle: 'border-indigo-200 bg-[#EEF2FF] text-[#4F46E5]',
+    badgeActive: 'bg-[#4F46E5] text-white',
+    textAccent: 'text-[#4F46E5]',
+  },
+};
+
+const STEP_STAGE_THEMES: Record<string, { bar: string; stepBg: string; agentPill: string; herePill: string; hereText: string }> = {
+  'step-01': { bar: 'border-t-4 border-t-[#1D4ED8]', stepBg: 'bg-[#1D4ED8]', agentPill: 'border-blue-200 bg-[#EFF6FF] text-[#1D4ED8]', herePill: 'bg-[#EFF6FF] text-[#1D4ED8]', hereText: 'text-[#1D4ED8]' },
+  'step-02': { bar: 'border-t-4 border-t-[#1D4ED8]', stepBg: 'bg-[#1D4ED8]', agentPill: 'border-blue-200 bg-[#EFF6FF] text-[#1D4ED8]', herePill: 'bg-[#EFF6FF] text-[#1D4ED8]', hereText: 'text-[#1D4ED8]' },
+  'step-03': { bar: 'border-t-4 border-t-[#047857]', stepBg: 'bg-[#047857]', agentPill: 'border-emerald-200 bg-[#ECFDF5] text-[#047857]', herePill: 'bg-[#ECFDF5] text-[#047857]', hereText: 'text-[#047857]' },
+  'step-04': { bar: 'border-t-4 border-t-[#D97706]', stepBg: 'bg-[#D97706]', agentPill: 'border-amber-200 bg-[#FFFBEB] text-[#B45309]', herePill: 'bg-[#FFFBEB] text-[#B45309]', hereText: 'text-[#B45309]' },
+  'step-05': { bar: 'border-t-4 border-t-[#047857]', stepBg: 'bg-[#047857]', agentPill: 'border-emerald-200 bg-[#ECFDF5] text-[#047857]', herePill: 'bg-[#ECFDF5] text-[#047857]', hereText: 'text-[#047857]' },
+  'step-06': { bar: 'border-t-4 border-t-[#D97706]', stepBg: 'bg-[#D97706]', agentPill: 'border-amber-200 bg-[#FFFBEB] text-[#B45309]', herePill: 'bg-[#FFFBEB] text-[#B45309]', hereText: 'text-[#B45309]' },
+  'step-07': { bar: 'border-t-4 border-t-[#4F46E5]', stepBg: 'bg-[#4F46E5]', agentPill: 'border-indigo-200 bg-[#EEF2FF] text-[#4F46E5]', herePill: 'bg-[#EEF2FF] text-[#4F46E5]', hereText: 'text-[#4F46E5]' },
+  'step-08': { bar: 'border-t-4 border-t-[#4F46E5]', stepBg: 'bg-[#4F46E5]', agentPill: 'border-indigo-200 bg-[#EEF2FF] text-[#4F46E5]', herePill: 'bg-[#EEF2FF] text-[#4F46E5]', hereText: 'text-[#4F46E5]' },
+};
+
 export default function HowToManualPage() {
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [activePins, setActivePins] = useState<Record<string, number | null>>(
@@ -934,22 +999,24 @@ export default function HowToManualPage() {
                 selectedPin !== null
                   ? step.actions.find((a) => a.pin === selectedPin) ?? null
                   : null;
+              const stageTheme =
+                STEP_STAGE_THEMES[step.id] ?? STEP_STAGE_THEMES['step-01'];
 
               return (
                 <article
                   key={step.id}
                   id={step.id}
-                  className="scroll-mt-24 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+                  className={`scroll-mt-24 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${stageTheme.bar}`}
                 >
                   {/* Step Header + Flow Strip */}
-                  <div className="border-b border-slate-200 bg-slate-50/70 p-4 sm:p-6">
+                  <div className="border-b border-slate-200 bg-slate-50/80 p-4 sm:p-6">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center rounded-full bg-[#1D4ED8] px-3 py-1 text-xs font-semibold tracking-wide text-white tabular-nums">
+                          <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold tracking-wide text-white tabular-nums ${stageTheme.stepBg}`}>
                             {step.stepNumber}
                           </span>
-                          <span className="inline-flex items-center rounded-full border border-blue-200 bg-[#EFF4FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8]">
+                          <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${stageTheme.agentPill}`}>
                             {step.agentBadge}
                           </span>
                         </div>
@@ -1003,10 +1070,10 @@ export default function HowToManualPage() {
                           className="mt-0.5 hidden h-3.5 w-3.5 shrink-0 text-[#1D4ED8] sm:mt-0 sm:block"
                           strokeWidth={1.8}
                         />
-                        <span className="shrink-0 rounded-md bg-[#EFF4FF] px-2 py-0.5 text-[11px] font-semibold text-[#1D4ED8]">
+                        <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ${stageTheme.herePill}`}>
                           ทำหน้านี้
                         </span>
-                        <span className="text-xs font-semibold text-[#1D4ED8]">
+                        <span className={`text-xs font-semibold ${stageTheme.hereText}`}>
                           {step.flow.here}
                         </span>
                       </div>
@@ -1086,9 +1153,10 @@ export default function HowToManualPage() {
                           </span>
                         </button>
 
-                        {/* Interactive Crystal Blue Numbered Pins (1-4) */}
+                        {/* Interactive 4-Color Numbered Pins (1 Blue, 2 Emerald, 3 Amber, 4 Indigo) */}
                         {step.actions.map((action) => {
                           const isActive = selectedPin === action.pin;
+                          const pt = PIN_THEMES[action.pin];
                           return (
                             <button
                               key={action.pin}
@@ -1102,10 +1170,10 @@ export default function HowToManualPage() {
                                 left: `${action.x}%`,
                                 top: `${action.y}%`,
                               }}
-                              className={`absolute z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-[10px] font-bold tabular-nums transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#1D4ED8]/40 sm:h-7 sm:w-7 sm:text-xs md:h-8 md:w-8 ${
+                              className={`absolute z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-[11px] font-bold tabular-nums transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 sm:h-7 sm:w-7 sm:text-xs md:h-8 md:w-8 ${pt.pinRing} ${
                                 isActive
-                                  ? 'scale-125 bg-[#09090B] text-white ring-4 ring-[#1D4ED8]/45 shadow-[0_4px_14px_rgba(29,78,216,0.5)]'
-                                  : 'bg-[#1D4ED8] text-white shadow-[0_2px_10px_rgba(29,78,216,0.45)] hover:scale-110 hover:bg-[#1E40AF]'
+                                  ? `scale-125 bg-[#09090B] text-white ring-4 shadow-lg`
+                                  : `${pt.pinBg} ${pt.pinHover} text-white shadow-md hover:scale-110`
                               }`}
                             >
                               {action.pin}
@@ -1138,9 +1206,10 @@ export default function HowToManualPage() {
                           )}
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {step.actions.map((action) => {
                             const isActive = selectedPin === action.pin;
+                            const pt = PIN_THEMES[action.pin];
                             return (
                               <button
                                 key={action.pin}
@@ -1150,10 +1219,10 @@ export default function HowToManualPage() {
                                 }
                                 aria-label={`เลือกจุดที่ ${action.pin}`}
                                 aria-pressed={isActive}
-                                className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold tabular-nums transition-colors ${
+                                className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold tabular-nums transition-all ${
                                   isActive
-                                    ? 'bg-[#09090B] text-white ring-2 ring-[#1D4ED8]/35'
-                                    : 'border border-slate-200 bg-white text-slate-700 hover:border-[#1D4ED8] hover:text-[#1D4ED8]'
+                                    ? `bg-[#09090B] text-white ring-2 ${pt.pinRing}`
+                                    : `${pt.pinBg} text-white opacity-85 hover:opacity-100`
                                 }`}
                               >
                                 {action.pin}
@@ -1178,6 +1247,7 @@ export default function HowToManualPage() {
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                         {step.actions.map((action) => {
                           const isActive = selectedPin === action.pin;
+                          const pt = PIN_THEMES[action.pin];
 
                           return (
                             <div
@@ -1185,10 +1255,10 @@ export default function HowToManualPage() {
                               onClick={() =>
                                 handleSelectPin(step.id, action.pin)
                               }
-                              className={`flex cursor-pointer break-inside-avoid flex-col justify-between rounded-xl border p-4 transition-all duration-150 sm:p-5 ${
+                              className={`flex cursor-pointer break-inside-avoid flex-col justify-between rounded-xl border p-4 transition-all duration-150 sm:p-5 ${pt.cardTopBorder} ${
                                 isActive
-                                  ? 'border-[#1D4ED8] bg-[#EFF4FF]/35 ring-2 ring-[#1D4ED8]/20 shadow-md'
-                                  : 'border-slate-200 bg-white shadow-2xs hover:border-blue-300 hover:shadow-sm'
+                                  ? pt.cardActive
+                                  : 'border-slate-200 bg-white shadow-2xs hover:border-slate-300 hover:shadow-md'
                               }`}
                             >
                               <div>
@@ -1204,22 +1274,22 @@ export default function HowToManualPage() {
                                       aria-pressed={isActive}
                                       className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums transition-all ${
                                         isActive
-                                          ? 'bg-[#09090B] text-white ring-2 ring-[#1D4ED8]/40'
-                                          : 'bg-[#1D4ED8] text-white'
+                                          ? `bg-[#09090B] text-white ring-2 ${pt.pinRing}`
+                                          : `${pt.pinBg} text-white`
                                       }`}
                                     >
                                       {action.pin}
                                     </button>
-                                    <h4 className="pt-0.5 text-sm font-semibold leading-snug text-[#09090B]">
+                                    <h4 className="pt-0.5 text-[15px] font-semibold leading-snug text-[#09090B]">
                                       {action.label}
                                     </h4>
                                   </div>
 
                                   <span
-                                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                                    className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
                                       isActive
-                                        ? 'bg-[#1D4ED8] text-white'
-                                        : 'border border-slate-200 bg-slate-50 text-slate-600'
+                                        ? `${pt.badgeActive} border-transparent`
+                                        : pt.badgeIdle
                                     }`}
                                   >
                                     {isActive
@@ -1230,22 +1300,22 @@ export default function HowToManualPage() {
 
                                 {/* ต้องทำอะไร (ละเอียด) */}
                                 <div className="mt-3.5">
-                                  <p className="text-[11px] font-semibold tracking-wide text-[#09090B] uppercase">
+                                  <p className={`text-[11px] font-bold tracking-wide uppercase ${pt.textAccent}`}>
                                     ต้องทำอะไร (ละเอียด):
                                   </p>
-                                  <p className="mt-1 text-xs leading-[1.72] text-slate-700 sm:text-[13px]">
+                                  <p className="mt-1.5 text-[13px] leading-[1.75] text-slate-800 sm:text-sm">
                                     {action.doWhat}
                                   </p>
                                 </div>
 
                                 {/* ใช้เมื่อไหร่ */}
-                                <div className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs leading-relaxed text-slate-700">
+                                <div className="mt-3.5 flex items-start gap-2 rounded-lg border border-amber-200/80 bg-[#FFFBEB]/85 px-3 py-2.5 text-xs leading-relaxed text-amber-950 sm:text-[13px]">
                                   <Clock
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500"
-                                    strokeWidth={1.7}
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]"
+                                    strokeWidth={1.8}
                                   />
                                   <span>
-                                    <strong className="font-semibold text-[#09090B]">
+                                    <strong className="font-semibold text-[#B45309]">
                                       ใช้เมื่อไหร่:{' '}
                                     </strong>
                                     {action.whenToUse}
@@ -1254,13 +1324,13 @@ export default function HowToManualPage() {
                               </div>
 
                               {/* ผลลัพธ์ / ข้อมูลไหลไปต่อ */}
-                              <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue-100 bg-[#EFF4FF]/85 px-3 py-2 text-xs leading-relaxed text-[#1E40AF]">
+                              <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200/80 bg-[#ECFDF5]/85 px-3 py-2.5 text-xs leading-relaxed text-emerald-950 sm:text-[13px]">
                                 <CheckCircle2
-                                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1D4ED8]"
-                                  strokeWidth={1.7}
+                                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#047857]"
+                                  strokeWidth={1.8}
                                 />
                                 <span>
-                                  <strong className="font-semibold">
+                                  <strong className="font-semibold text-[#047857]">
                                     ผลลัพธ์ / ข้อมูลไหลไปต่อ:{' '}
                                   </strong>
                                   {action.outcome}
@@ -1467,6 +1537,7 @@ export default function HowToManualPage() {
 
               {activeStep.actions.map((action) => {
                 const isPinSelected = lightboxPin === action.pin;
+                const pt = PIN_THEMES[action.pin];
                 return (
                   <button
                     key={action.pin}
@@ -1478,10 +1549,10 @@ export default function HowToManualPage() {
                       left: `${action.x}%`,
                       top: `${action.y}%`,
                     }}
-                    className={`absolute z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-[11px] font-bold tabular-nums transition-all duration-150 sm:h-8 sm:w-8 sm:text-xs ${
+                    className={`absolute z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-[11px] font-bold tabular-nums transition-all duration-150 sm:h-8 sm:w-8 sm:text-xs ${pt.pinRing} ${
                       isPinSelected
-                        ? 'scale-125 bg-[#09090B] text-white ring-4 ring-[#1D4ED8]/55 shadow-[0_4px_14px_rgba(29,78,216,0.6)]'
-                        : 'bg-[#1D4ED8] text-white shadow-[0_2px_10px_rgba(29,78,216,0.5)] hover:scale-110 hover:bg-[#1E40AF]'
+                        ? 'scale-125 bg-[#09090B] text-white ring-4 shadow-lg'
+                        : `${pt.pinBg} ${pt.pinHover} text-white shadow-md hover:scale-110`
                     }`}
                   >
                     {action.pin}
