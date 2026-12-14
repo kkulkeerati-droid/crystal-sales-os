@@ -702,8 +702,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               />
               <span className="truncate text-[11px] font-semibold text-[#09090B] tabular-nums">
                 {packageTier === 'full'
-                  ? 'Free Trial 30 วัน · Pro 9,900/ด.'
-                  : 'Free Trial 30 วัน · Beginner 6,000/ด.'}
+                  ? 'แพ็กเกจ Pro · 9,900/ด.'
+                  : 'แพ็กเกจ Beginner · 6,000/ด.'}
               </span>
             </span>
             <span
@@ -1061,7 +1061,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     อัปเกรด Pro 9,900/ด. (+3,900 บาท/ด.) — พรีวิวแพ็กเกจ Beginner 6,000/ด.
                   </p>
                   <p className="mt-0.5 text-xs text-[#475569]">
-                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด. (Free Trial 30 วัน)
+                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด.
                   </p>
                 </div>
               </div>

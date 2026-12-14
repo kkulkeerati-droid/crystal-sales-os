@@ -84,7 +84,7 @@ const PLANS = [
     name: 'Beginner',
     price: '฿6,000',
     unit: '/ เดือน',
-    badge: 'Free Trial 30 วัน',
+    badge: 'แพ็กเกจเริ่มต้น',
     featured: false,
     desc: 'ครบชุด Flow ปิดการขายหลัก A1–A7 พร้อมใช้งานได้ทันทีไม่ต้องรอทีมเดโม',
     features: [
@@ -94,7 +94,7 @@ const PLANS = [
       'A4 ถอดเสียงประชุมจริง + สรุป MoM',
       'A6 แจ้งเตือน Follow-Up 09:00 น. + A7 สรุป 1 หน้า',
     ],
-    cta: 'เริ่มทดลองใช้ฟรี 30 วัน',
+    cta: 'เริ่มใช้งานแพ็กเกจ Beginner',
     href: '/login',
   },
   {
@@ -111,7 +111,7 @@ const PLANS = [
       'A10 ห้องซ้อม AI Role-Play จับเวลาและให้คะแนน',
       'เชิญสมาชิกทีมจริง Owner / Manager / Rep สูงสุด 10 คน',
     ],
-    cta: 'เริ่มทดลองใช้ Pro ฟรี 30 วัน',
+    cta: 'เริ่มใช้งานแพ็กเกจ Pro Team',
     href: '/login',
   },
   {
@@ -194,7 +194,7 @@ export default function WelcomeLandingPage() {
               href="/login"
               className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#1D4ED8] px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#1E40AF] sm:h-9 sm:px-4 sm:text-xs"
             >
-              เริ่มฟรี 30 วัน
+              เริ่มใช้งานเลย
               <ArrowRight
                 className="hidden h-3.5 w-3.5 sm:block"
                 strokeWidth={1.5}
@@ -213,7 +213,7 @@ export default function WelcomeLandingPage() {
               <div className="min-w-0 lg:col-span-6">
                 <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-[#EFF4FF] px-3.5 py-1.5 text-xs font-semibold text-[#1D4ED8]">
                   <Sparkles className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-                  <span>ทดลองใช้ฟรี 30 วัน · ไม่ต้องผูกบัตรเครดิต</span>
+                  <span>Self-Serve Subscription · เริ่มใช้งานได้ใน 5 นาที</span>
                 </div>
 
                 <h1 className="mt-5 text-3xl font-semibold tracking-tight text-[#09090B] leading-[1.24] sm:text-[42px] sm:leading-[1.18]">
@@ -231,7 +231,7 @@ export default function WelcomeLandingPage() {
                     href="/login"
                     className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-6 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#1E40AF] sm:w-auto"
                   >
-                    เริ่มทดลองใช้ฟรี 30 วันทันที
+                    สมัครใช้งานเลยทันที
                     <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.5} />
                   </Link>
                   <Link
@@ -781,7 +781,7 @@ export default function WelcomeLandingPage() {
                 Transparent Pricing
               </p>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[#09090B] leading-[1.3] sm:text-3xl">
-                แพ็กเกจรายเดือนชัดเจน เริ่มต้นทดลองใช้ฟรี 30 วัน
+                แพ็กเกจรายเดือนชัดเจน ไม่มีค่าใช้จ่ายแอบแฝง
               </h2>
               <p className="mt-2.5 text-sm leading-[1.65] text-slate-600">
                 เลือกแพ็กเกจที่เหมาะกับขนาดทีมขาย ปรับเพิ่มที่นั่งหรือเชื่อมต่อองค์กรได้ตลอดเวลา
@@ -922,7 +922,7 @@ export default function WelcomeLandingPage() {
                     เริ่มปั้นทีมขายมาตรฐานเดียวกับ Top Performer ตั้งแต่วันนี้
                   </h2>
                   <p className="mt-2.5 text-sm leading-[1.65] text-zinc-400">
-                    เปิด Workspace ของบริษัทคุณเพื่อทดลองใช้ฟรี 30 วัน หรือเข้าดูการทำงานจริงใน Demo Sandbox ทันที
+                    เปิด Workspace ของบริษัทคุณและเริ่มใช้งานได้ทันที หรือเข้าดูการทำงานจริงใน Demo Sandbox ก่อนตัดสินใจ
                   </p>
                 </div>
 
@@ -931,7 +931,7 @@ export default function WelcomeLandingPage() {
                     href="/login"
                     className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
                   >
-                    เริ่มทดลองใช้ฟรี 30 วันทันที
+                    สมัครใช้งานเลยทันที
                     <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.5} />
                   </Link>
                   <Link

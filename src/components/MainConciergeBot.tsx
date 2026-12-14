@@ -214,8 +214,8 @@ export function MainConciergeBot() {
     msgId.current += 1;
     const greeting =
       locale === 'th'
-        ? 'สวัสดีครับ ผมคือ AI Teammate ประจำทีมขาย ถามได้ทั้ง A1–A10, ทดลองฟรี 30 วัน, ราคาแพ็กเกจ ฿6,000–9,900/ด. และค่า AI Token แบบ Pay-per-use'
-        : 'Hi! I am your AI Teammate. Ask me about A1-A10, the 30-day Free Trial, ฿6,000-9,900/mo plans, or Pay-per-use Gemini AI Tokens.';
+        ? 'สวัสดีครับ ผมคือ AI Teammate ประจำทีมขาย ถามได้ทั้ง A1–A10, ราคาแพ็กเกจ ฿6,000–9,900/ด., Demo Sandbox และค่า AI Token แบบ Pay-per-use'
+        : 'Hi! I am your AI Teammate. Ask me about A1-A10, ฿6,000-9,900/mo plans, Demo Sandbox, or Pay-per-use Gemini AI Tokens.';
     setMessages([{ id: msgId.current, from: 'bot', text: greeting }]);
   }, [locale]);
 
@@ -565,7 +565,7 @@ export function MainConciergeBot() {
                           Self-Serve 5 นาที
                         </span>
                         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          Free Trial 30 วัน
+                          Self-Serve 5 นาที
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-sm font-semibold text-slate-900">
@@ -734,8 +734,8 @@ export function MainConciergeBot() {
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={
                       locale === 'th'
-                        ? 'ถามได้ เช่น A8 ทำอะไร, Free Trial, ค่า Token'
-                        : 'Ask e.g. What does A8 do? Free Trial, AI Tokens'
+                        ? 'ถามได้ เช่น A8 ทำอะไร, ราคาแพ็กเกจ, ค่า Token'
+                        : 'Ask e.g. What does A8 do? Pricing, AI Tokens'
                     }
                     aria-label={t('bot.chat.placeholder')}
                     className="h-9 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
