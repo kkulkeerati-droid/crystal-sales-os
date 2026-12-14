@@ -351,19 +351,29 @@ export function CrmModePanel() {
                 <p className="text-[11px] text-slate-500">
                   ส่งออกสูงสุด 100 ดีล และ 50 บันทึกการประชุม (Event: deal.synced)
                 </p>
-                <button
-                  type="button"
-                  disabled={crmBusy}
-                  onClick={handleCrmWebhookDispatch}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
-                >
-                  {crmBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Send className="h-3.5 w-3.5" strokeWidth={2} />
-                  )}
-                  ส่งข้อมูลดีล &amp; MoM ไปยัง CRM Webhook
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href="/downloads/sale-aiteammate-make-salesforce-blueprint.json"
+                    download="sale-aiteammate-make-salesforce-blueprint.json"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700"
+                  >
+                    <Download className="h-3.5 w-3.5" strokeWidth={2} />
+                    ดาวน์โหลด Make.com Blueprint (.json)
+                  </a>
+                  <button
+                    type="button"
+                    disabled={crmBusy}
+                    onClick={handleCrmWebhookDispatch}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {crmBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" strokeWidth={2} />
+                    )}
+                    ส่งข้อมูลดีล &amp; MoM ไปยัง CRM Webhook
+                  </button>
+                </div>
               </div>
 
               {crmNotice ? (

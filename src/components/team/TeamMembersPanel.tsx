@@ -20,6 +20,7 @@ import {
   Users,
 } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
+import { useSalesOS } from '@/lib/store';
 
 interface TeamMember {
   id: string;
@@ -95,7 +96,8 @@ function formatThaiShortDate(iso: string): string {
 }
 
 export function TeamMembersPanel() {
-  const [loading, setLoading] = useState(true);
+  const { cloudSession } = useSalesOS();
+  const [loading, setLoading] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -163,8 +165,13 @@ export function TeamMembersPanel() {
   }, []);
 
   useEffect(() => {
-    fetchMembers();
-  }, [fetchMembers]);
+    if (!cloudSession) {
+      setGuestMode(true);
+      setLoading(false);
+      return;
+    }
+    void fetchMembers();
+  }, [cloudSession, fetchMembers]);
 
   const canManage = currentUserRole === 'owner' || currentUserRole === 'manager';
   const usedSeats = members.length + invites.length;

@@ -546,6 +546,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (
     normalizedPath === '/login' ||
+    normalizedPath === '/welcome' ||
     normalizedPath.startsWith('/q/') ||
     normalizedPath.startsWith('/invite/')
   ) {

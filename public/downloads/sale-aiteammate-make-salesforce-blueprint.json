@@ -1,0 +1,81 @@
+{
+  "name": "Sale AITeamMate v5 -> Salesforce / HubSpot Auto-Sync (Make.com Blueprint)",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": { "x": 0, "y": 0 },
+        "notes": "Step 1: Create a Custom Webhook here, copy its URL, and paste into Sale AITeamMate -> /crm -> Companion -> Outbound CRM Webhook."
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "array": "{{1.deals}}"
+      },
+      "metadata": {
+        "designer": { "x": 300, "y": 0 },
+        "notes": "Step 2: Iterate over each synced deal from Sale AITeamMate payload."
+      }
+    },
+    {
+      "id": 3,
+      "module": "salesforce:upsertRecord",
+      "version": 1,
+      "parameters": {
+        "__IMTCONN__": null,
+        "object": "Opportunity",
+        "externalIdField": "Description"
+      },
+      "mapper": {
+        "Name": "{{2.company}} - Sale AITeamMate",
+        "StageName": "{{if(2.stage = 'won'; 'Closed Won'; if(2.stage = 'lost'; 'Closed Lost'; if(2.stage = 'proposal'; 'Proposal/Price Quote'; 'Qualification')))}}",
+        "Amount": "{{2.value}}",
+        "CloseDate": "{{ifempty(2.nextFollowUpDate; formatDate(addDays(now; 14); 'YYYY-MM-DD'))}}",
+        "Description": "Deal ID: {{2.id}} | Contact: {{2.contactName}} | Owner: {{2.owner}} | Temp: {{2.temp}} | Notes: {{2.notes}}"
+      },
+      "metadata": {
+        "designer": { "x": 600, "y": 0 },
+        "notes": "Step 3: Click 'Sign in with Salesforce' (1-click OAuth) to connect your Salesforce org. Swap this module for HubSpot/Zoho/Pipedrive if using another CRM."
+      }
+    },
+    {
+      "id": 4,
+      "module": "gateway:WebhookRespond",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "status": "200",
+        "body": "{\"ok\":true,\"syncedBy\":\"make-salesforce-blueprint\"}",
+        "headers": [
+          { "key": "Content-Type", "value": "application/json" }
+        ]
+      },
+      "metadata": {
+        "designer": { "x": 900, "y": 0 }
+      }
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false
+    },
+    "designer": { "orphans": [] }
+  }
+}
