@@ -231,8 +231,8 @@ export function MainConciergeBot() {
     msgId.current += 1;
     const greeting =
       locale === 'th'
-        ? 'สวัสดีครับ ผมคือ AI Teammate ประจำทีมขาย ถามได้ทั้ง A1–A10, ทดลองฟรี 30 วัน, ราคาแพ็กเกจ ฿6,000–9,900/ด. และค่า AI Token แบบ Pay-per-use'
-        : 'Hi! I am your AI Teammate. Ask me about A1-A10, the 30-day Free Trial, ฿6,000-9,900/mo plans, or Pay-per-use Gemini AI Tokens.';
+        ? 'สวัสดีครับ ผมคือ AI Teammate ประจำทีมขาย ถามได้ทั้ง A1–A10, ทดลองฟรี 2 วัน, ราคาแพ็กเกจ ฿6,000–9,900/ด. และค่า AI Token แบบ Pay-per-use'
+        : 'Hi! I am your AI Teammate. Ask me about A1-A10, the 2-day Free Trial, ฿6,000-9,900/mo plans, or Pay-per-use Gemini AI Tokens.';
     setMessages([{ id: msgId.current, from: 'bot', text: greeting }]);
   }, [locale]);
 
@@ -528,7 +528,7 @@ export function MainConciergeBot() {
               <HelpTip
                 title="AI Teammate"
                 what="ผู้ช่วยทีมขายอัจฉริยะ: แนะนำ Quickstart 4 ขั้นตอน ตอบคำถามระบบ A1–A10 เตือนดีลค้าง (A6) พร้อมส่ง LINE และปรับหัวข้อ Brief A7"
-                when="ใช้ตอนเริ่มทดลองใช้งาน 30 วัน ตรวจสอบดีลต้องตามประจำวัน หรือส่งแจ้งเตือน LINE ให้ทีม"
+                when="ใช้ตอนเริ่มทดลองใช้งาน 2 วัน ตรวจสอบดีลต้องตามประจำวัน หรือส่งแจ้งเตือน LINE ให้ทีม"
                 result="ช่วยทีมขายเริ่มงานได้ภายใน 5 นาทีและไม่หลุดนัดลูกค้าสำคัญ"
                 className="border-slate-700 bg-slate-800/80 text-slate-300 hover:border-blue-400 hover:bg-blue-900/60 hover:text-white"
               />
@@ -582,7 +582,7 @@ export function MainConciergeBot() {
                           Self-Serve 5 นาที
                         </span>
                         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          Free Trial 30 วัน
+                          Free Trial 2 วัน
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-sm font-semibold text-slate-900">

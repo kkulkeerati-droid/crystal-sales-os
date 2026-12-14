@@ -689,7 +689,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Package Preview
               </p>
               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700">
-                Free Trial 30 วัน
+                Free Trial 2 วัน
               </span>
             </div>
             <div className="grid grid-cols-2 gap-1">
@@ -911,7 +911,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Pro 9,900/ด.
               </button>
               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                Free Trial 30 วัน
+                Free Trial 2 วัน
               </span>
             </div>
 
@@ -1108,7 +1108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     อัปเกรด Pro 9,900/ด. (+3,900 บาท/ด.) — พรีวิวแพ็กเกจ Beginner 6,000/ด.
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด. (Free Trial 30 วัน)
+                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด. (Free Trial 2 วัน)
                   </p>
                 </div>
               </div>

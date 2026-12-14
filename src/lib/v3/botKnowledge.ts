@@ -309,7 +309,7 @@ export const BOT_AGENTS: BotAgentInfo[] = [
 ];
 
 export const BOT_SUGGESTIONS: Array<{ th: string; en: string }> = [
-  { th: 'ทดลองใช้ฟรี 30 วัน & ราคาแพ็กเกจ', en: '30-Day Free Trial & Pricing' },
+  { th: 'ทดลองใช้ฟรี 2 วัน & ราคาแพ็กเกจ', en: '2-Day Free Trial & Pricing' },
   { th: 'ค่า AI Token คิดยังไง', en: 'How do Gemini AI Tokens work?' },
   { th: 'A8 Shadow Coach กับ A10 ต่างกันยังไง', en: 'How do A8 Shadow Coach & A10 work?' },
   { th: 'A6 แจ้งเตือน LINE ทำงานยังไง', en: 'How does A6 LINE Follow-Up work?' },
@@ -322,10 +322,10 @@ interface Rule {
 
 const GENERAL_RULES: Rule[] = [
   {
-    keywords: ['trial', 'free trial', 'ทดลอง', 'ฟรี', '30 วัน', '30-day'],
+    keywords: ['trial', 'free trial', 'ทดลอง', 'ฟรี', '2 วัน', '2-day'],
     answer: {
-      th: 'Free Trial 30 วัน: สมัครและเริ่มใช้งานแบบ Self-Serve (Netflix Model) ได้ทันทีใน 5 นาที ใช้ได้ครบทั้งตั้งค่า KB, อัดเสียง A4, One-Page Brief A7, แจ้งเตือน A6, Shadow Coach A8 และ Role-Play A10 ก่อนตัดสินใจสมัครรายเดือน',
-      en: '30-Day Free Trial: Self-serve onboarding (Netflix model) gets your team running in 5 minutes with KB setup, A4 MoM, A7 One-Page Brief, A6 Follow-Up Alerts, A8 Shadow Coach, and A10 Role-Play before subscribing.',
+      th: 'Free Trial 2 วัน: สมัครและเริ่มใช้งานแบบ Self-Serve (Netflix Model) ได้ทันทีใน 5 นาที ใช้ได้ครบทั้งตั้งค่า KB, อัดเสียง A4, One-Page Brief A7, แจ้งเตือน A6, Shadow Coach A8 และ Role-Play A10 ก่อนตัดสินใจสมัครรายเดือน',
+      en: '2-Day Free Trial: Self-serve onboarding (Netflix model) gets your team running in 5 minutes with KB setup, A4 MoM, A7 One-Page Brief, A6 Follow-Up Alerts, A8 Shadow Coach, and A10 Role-Play before subscribing.',
     },
   },
   {
@@ -345,8 +345,8 @@ const GENERAL_RULES: Rule[] = [
       'pro team',
     ],
     answer: {
-      th: 'Subscription ฿6,000–9,900/เดือน (หลังทดลองฟรี 30 วัน): Beginner ฿6,000/เดือน (A1–A7 ครบทีมขายและสรุป 1 หน้า), Pro Team ฿9,900/เดือน (ครบ A1–A10 + Shadow Coach A8 + Role-Play A10), มี Add-on A5 CRM และแพ็ก Corporate Custom สำหรับองค์กรที่ต้องการติดตั้งแยกฝั่งลูกค้า',
-      en: 'Subscription ฿6,000–9,900/month (after 30-day Free Trial): Beginner ฿6,000/mo (A1-A7 core workflow), Pro Team ฿9,900/mo (full A1-A10 + A8 Shadow Coach + A10 Role-Play), optional A5 CRM Add-on, plus Corporate Custom deployment.',
+      th: 'Subscription ฿6,000–9,900/เดือน (หลังทดลองฟรี 2 วัน): Beginner ฿6,000/เดือน (A1–A7 ครบทีมขายและสรุป 1 หน้า), Pro Team ฿9,900/เดือน (ครบ A1–A10 + Shadow Coach A8 + Role-Play A10), มี Add-on A5 CRM และแพ็ก Corporate Custom สำหรับองค์กรที่ต้องการติดตั้งแยกฝั่งลูกค้า',
+      en: 'Subscription ฿6,000–9,900/month (after 2-day Free Trial): Beginner ฿6,000/mo (A1-A7 core workflow), Pro Team ฿9,900/mo (full A1-A10 + A8 Shadow Coach + A10 Role-Play), optional A5 CRM Add-on, plus Corporate Custom deployment.',
     },
   },
   {

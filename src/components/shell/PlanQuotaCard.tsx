@@ -191,8 +191,8 @@ export function PlanQuotaCard() {
             แพ็กเกจ Subscription และโควตาการใช้งาน
           </h3>
           <HelpTip
-            title="แพ็กเกจ Subscription และทดลองใช้ฟรี 30 วัน"
-            what="แสดงสิทธิ์ทดลองใช้ฟรี 30 วัน ระดับแพ็กเกจปัจจุบัน (Beginner / Pro Team / CRM Add-on / Corporate Custom) จำนวนที่นั่งทีมขาย และโควตา AI ประจำวัน"
+            title="แพ็กเกจ Subscription และทดลองใช้ฟรี 2 วัน"
+            what="แสดงสิทธิ์ทดลองใช้ฟรี 2 วัน ระดับแพ็กเกจปัจจุบัน (Beginner / Pro Team / CRM Add-on / Corporate Custom) จำนวนที่นั่งทีมขาย และโควตา AI ประจำวัน"
             when="ตรวจสอบก่อนเพิ่มสมาชิกในทีม เปรียบเทียบแพ็กเกจ หรือวางแผนงบประมาณ AI Token ของบริษัท"
             result="กดดูตารางแพ็กเกจเพื่อเปรียบเทียบฟีเจอร์และขั้นตอนอัปเกรดผ่าน PromptPay หรือใบเสนอราคาได้ทันที"
           />
@@ -219,7 +219,7 @@ export function PlanQuotaCard() {
         </div>
       </div>
 
-      {/* 30-Day Free Trial Highlight */}
+      {/* 2-Day Free Trial Highlight */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/90 bg-emerald-50/70 px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <CalendarCheck
@@ -228,7 +228,7 @@ export function PlanQuotaCard() {
           />
           <div className="min-w-0">
             <p className="text-xs font-semibold text-emerald-900">
-              ทดลองใช้ฟรี 30 วัน (Free Trial)
+              ทดลองใช้ฟรี 2 วัน (Free Trial)
             </p>
             <p className="text-[11px] text-emerald-800/90">
               เริ่มใช้งานแบบ Self-Serve ได้ทันทีโดยไม่ต้องผูกสัญญา และอัปเกรดเมื่อทีมพร้อม
@@ -236,7 +236,7 @@ export function PlanQuotaCard() {
           </div>
         </div>
         <span className="shrink-0 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 tabular-nums">
-          ฟรี 30 วัน
+          ฟรี 2 วัน
         </span>
       </div>
 
@@ -374,7 +374,7 @@ export function PlanQuotaCard() {
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
               <Layers className="h-3.5 w-3.5 text-[#1D4ED8]" strokeWidth={1.75} />
-              ตารางแพ็กเกจ Self-Serve Subscription (ทดลองใช้ฟรี 30 วัน)
+              ตารางแพ็กเกจ Self-Serve Subscription (ทดลองใช้ฟรี 2 วัน)
             </span>
             <span className="text-[11px] text-slate-500">
               ไม่รวมค่า AI Token ตามใช้จริง
@@ -440,7 +440,7 @@ export function PlanQuotaCard() {
                 className="h-3.5 w-3.5 text-blue-600"
                 strokeWidth={1.75}
               />
-              ขั้นตอนอัปเกรดหลังทดลองใช้ฟรี 30 วัน (PromptPay / โอนบัญชีบริษัท / ใบแจ้งหนี้)
+              ขั้นตอนอัปเกรดหลังทดลองใช้ฟรี 2 วัน (PromptPay / โอนบัญชีบริษัท / ใบแจ้งหนี้)
             </div>
             <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] text-slate-600">
               <li>

@@ -47,7 +47,7 @@ const PLANS = [
     name: 'Beginner',
     price: '฿6,000',
     unit: '/ เดือน',
-    badge: 'Free Trial 30 วัน',
+    badge: 'Free Trial 2 วัน',
     featured: false,
     desc: 'ครบชุด Flow ปิดการขายหลัก A1–A7 พร้อมใช้งานได้ทันทีไม่ต้องรอเซลล์',
     features: [
@@ -57,7 +57,7 @@ const PLANS = [
       'A4 ถอดเสียงประชุมจริง + สรุป MoM',
       'A6 แจ้งเตือน Follow-Up 09:00 น. + A7 สรุป 1 หน้า',
     ],
-    cta: 'เริ่มทดลองใช้ฟรี 30 วัน',
+    cta: 'เริ่มทดลองใช้ฟรี 2 วัน',
     href: '/login',
   },
   {
@@ -74,7 +74,7 @@ const PLANS = [
       'A10 ห้องซ้อม AI Role-Play จับเวลาและให้คะแนน',
       'เชิญสมาชิกทีมจริง Owner / Manager / Rep สูงสุด 10 คน',
     ],
-    cta: 'เริ่มทดลองใช้ Pro ฟรี 30 วัน',
+    cta: 'เริ่มทดลองใช้ Pro ฟรี 2 วัน',
     href: '/login',
   },
   {
@@ -127,7 +127,7 @@ export default function WelcomeLandingPage() {
               href="/login"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
             >
-              เริ่มฟรี 30 วัน
+              เริ่มฟรี 2 วัน
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -140,7 +140,7 @@ export default function WelcomeLandingPage() {
           <div className="mx-auto max-w-3xl text-center">
             <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1 text-xs font-semibold text-[#1D4ED8]">
               <Sparkles className="h-3.5 w-3.5" />
-              Self-Serve Subscription · ทดลองใช้ฟรี 30 วัน ไม่ต้องผูกบัตร
+              Self-Serve Subscription · ทดลองใช้ฟรี 2 วัน ไม่ต้องผูกบัตร
             </div>
             <h1 className="mt-5 text-3xl font-semibold tracking-tight text-slate-950 sm:text-5xl sm:leading-[1.15]">
               ทีมงาน AI ผู้ช่วยทีมขาย 10 Agents ที่เรียนรู้และโตไปพร้อมบริษัทคุณ
@@ -154,7 +154,7 @@ export default function WelcomeLandingPage() {
                 href="/login"
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-6 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-800 sm:w-auto"
               >
-                เริ่มทดลองใช้ฟรี 30 วันทันที
+                เริ่มทดลองใช้ฟรี 2 วันทันที
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
@@ -247,7 +247,7 @@ export default function WelcomeLandingPage() {
               Transparent Pricing
             </p>
             <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-950">
-              แพ็กเกจรายเดือนชัดเจน เริ่มต้นทดลองใช้ฟรี 30 วัน
+              แพ็กเกจรายเดือนชัดเจน เริ่มต้นทดลองใช้ฟรี 2 วัน
             </h2>
             <p className="mt-2 text-xs text-slate-600">
               ค่า AI Token (Google Gemini API) คิดตามใช้งานจริง (Pay-per-use) โปร่งใสและควบคุมโควตาได้ทุก Workspace

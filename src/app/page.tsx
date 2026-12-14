@@ -36,6 +36,7 @@ import {
 import { AgentBadge, AgentHeader, StateBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { PipelineIntelligenceCard } from '@/components/dashboard/PipelineIntelligenceCard';
+import { SalesAnalyticsBento } from '@/components/dashboard/SalesAnalyticsBento';
 import { useDialogFocus } from '@/components/shell/useDialogFocus';
 import {
   deriveTeamCoachingProfiles,
@@ -512,6 +513,14 @@ export default function DashboardPage() {
           }
         />
       </section>
+
+      {/* A1 Pinterest-Style Executive Visual Analytics Bento */}
+      <SalesAnalyticsBento
+        mounted={mounted}
+        deals={deals}
+        coachingProfiles={coachingProfiles}
+        teamSummary={teamSummary}
+      />
 
       {/* A1: Sales Team Performance first, above pipeline */}
       <TeamPerformancePanel />
