@@ -177,6 +177,12 @@ export default function WelcomeLandingPage() {
             >
               แพ็กเกจราคา
             </a>
+            <Link
+              href="/how-to"
+              className="font-semibold text-[#1D4ED8] transition-colors hover:text-[#1E40AF]"
+            >
+              คู่มือ How-To
+            </Link>
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -983,6 +989,12 @@ export default function WelcomeLandingPage() {
                 <span className="text-zinc-500">· AI Digital Teammates for B2B Sales</span>
               </div>
               <div className="flex flex-wrap items-center gap-5">
+                <Link
+                  href="/how-to"
+                  className="transition-colors hover:text-zinc-200"
+                >
+                  คู่มือ How-To
+                </Link>
                 <Link href="/" className="transition-colors hover:text-zinc-200">
                   Demo Sandbox
                 </Link>
