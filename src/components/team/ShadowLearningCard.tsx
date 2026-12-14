@@ -149,18 +149,18 @@ export function ShadowLearningCard() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-[#EFF4FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
             <BookOpenCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Playbook ที่บันทึก {formatNumber(shadowPlaybooks.length)} รายการ
+            Playbook {formatNumber(shadowPlaybooks.length)} รายการ
           </span>
-          <span className="hidden items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 sm:inline-flex">
+          <span className="hidden items-center gap-1 rounded-full border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 sm:inline-flex">
             <Cloud className="h-3 w-3 text-emerald-600" strokeWidth={1.75} />
             {cloudSession ? 'ซิงก์ Cloud อัตโนมัติ' : 'ป้อนเข้า A3 · A8 · A10'}
           </span>
         </div>
       </div>
 
-      <div className="space-y-5 p-5 sm:p-6">
+      <div className="space-y-4 p-5 sm:p-6">
         {/* Feedback Banners */}
         {errorMsg ? (
           <div
@@ -191,7 +191,7 @@ export function ShadowLearningCard() {
         {/* Input Form */}
         <form
           onSubmit={handleSubmit}
-          className="space-y-3.5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4"
+          className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-900">
@@ -204,7 +204,7 @@ export function ShadowLearningCard() {
                   key={item.label}
                   type="button"
                   onClick={() => handleApplyQuickTopic(item)}
-                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-[#1D4ED8]"
+                  className="rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:bg-[#EFF4FF] hover:text-[#1D4ED8]"
                 >
                   {item.label}
                 </button>
@@ -300,7 +300,7 @@ export function ShadowLearningCard() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
+                          <span className="rounded-md border border-blue-200/80 bg-[#EFF4FF] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
                             Shadow Coach
                           </span>
                           <p className="truncate text-xs font-semibold text-slate-900">

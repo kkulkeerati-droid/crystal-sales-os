@@ -554,27 +554,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-slate-900">
-      {/* Slim 244px Desktop Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-[244px] shrink-0 flex-col border-r border-slate-200/80 bg-white md:flex print:hidden">
+    <div className="flex min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-[#09090B]">
+      {/* Studio 258px Desktop Sidebar — Fits A1-A10 cleanly at 1440x800 */}
+      <aside className="sticky top-0 hidden h-screen w-[258px] shrink-0 flex-col border-r border-[#E2E8F0] bg-white md:flex print:hidden">
         {/* Brand Header */}
-        <div className="flex h-14 items-center gap-2.5 border-b border-slate-200/70 px-5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs">
+        <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-[#E2E8F0]/80 px-4">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white shadow-xs">
             <Layers className="h-4 w-4" strokeWidth={2} />
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
+            <p className="truncate text-[13.5px] leading-tight font-semibold tracking-tight text-[#09090B]">
               {t('brand.name')}
             </p>
-            <p className="truncate text-[11px] text-slate-400">
+            <p className="truncate text-[10.5px] leading-tight text-[#475569]">
               {t('brand.tagline')}
             </p>
           </div>
         </div>
 
-        {/* Navigation Links (5 Agent Stage Groups) */}
+        {/* Navigation Links (5 Agent Stage Groups — A1 to A10 visible without cutoff) */}
         <nav
-          className="flex-1 space-y-4 overflow-y-auto px-3 py-3.5"
+          className="flex-1 space-y-2 overflow-y-auto px-2.5 py-2"
           aria-label={t('nav.main')}
         >
           {NAV_GROUPS.map((group, groupIdx) => {
@@ -583,19 +583,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div
                 key={group.id}
                 className={
-                  groupIdx > 0 ? 'border-t border-slate-100 pt-3.5' : ''
+                  groupIdx > 0 ? 'border-t border-[#E2E8F0]/70 pt-2' : ''
                 }
               >
-                <div className="mb-1.5 flex items-center justify-between px-2.5">
-                  <p className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                <div className="mb-1 flex items-center justify-between px-2">
+                  <p className="text-[10px] leading-none font-semibold tracking-wider text-slate-400 uppercase">
                     {group.label}
                   </p>
                   {group.badge ? (
                     <span
-                      className={`rounded border px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide ${
+                      className={`rounded border px-1.5 py-0.5 text-[9px] leading-none font-semibold tracking-wide ${
                         group.badge === 'PRO'
-                          ? 'border-blue-200 bg-blue-50 text-blue-700'
-                          : 'border-slate-200 bg-slate-50 text-slate-500'
+                          ? 'border-blue-200 bg-[#EFF4FF] text-[#1D4ED8]'
+                          : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
                       }`}
                     >
                       {group.badge}
@@ -620,17 +620,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             }, 0);
                           }
                         }}
-                        className={`group flex items-center gap-2 rounded-xl px-2.5 py-2 text-[12.5px] transition-colors ${
+                        className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] leading-snug transition-colors ${
                           isActive
-                            ? 'bg-blue-50/90 font-semibold text-blue-700'
-                            : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                            ? 'bg-[#EFF4FF] font-semibold text-[#1D4ED8]'
+                            : 'font-medium text-[#475569] hover:bg-[#F8FAFC] hover:text-[#09090B]'
                         }`}
                       >
                         <Icon
-                          className={`h-4 w-4 shrink-0 transition-colors ${
+                          className={`h-3.5 w-3.5 shrink-0 transition-colors ${
                             isActive
-                              ? 'text-blue-600'
-                              : 'text-slate-400 group-hover:text-slate-600'
+                              ? 'text-[#1D4ED8]'
+                              : 'text-slate-400 group-hover:text-[#09090B]'
                           }`}
                           strokeWidth={1.75}
                         />
@@ -641,7 +641,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           {item.href === '/crm' && pendingDraftCount > 0 ? (
                             <span
                               title="ร่าง CRM Draft รอตรวจ"
-                              className="rounded-full bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 tabular-nums"
+                              className="rounded-full bg-[#EFF4FF] px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-[#1D4ED8] tabular-nums"
                             >
                               {pendingDraftCount}
                             </span>
@@ -661,10 +661,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             />
                           ) : item.monoTag ? (
                             <span
-                              className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums ${
+                              className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 font-mono text-[10.5px] leading-none font-medium tabular-nums ${
                                 isActive
-                                  ? 'border-blue-200 bg-transparent text-blue-700'
-                                  : 'border-slate-200/90 bg-transparent text-slate-400 group-hover:border-slate-300 group-hover:text-slate-600'
+                                  ? 'border-blue-200 bg-transparent text-[#1D4ED8]'
+                                  : 'border-[#E2E8F0] bg-transparent text-slate-400 group-hover:border-slate-300 group-hover:text-[#475569]'
                               }`}
                             >
                               {item.monoTag}
@@ -680,86 +680,68 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        {/* Bottom Workspace Readiness + Package Preview Switcher */}
-        <div className="space-y-2.5 border-t border-slate-200/70 p-3.5">
-          {/* Live Package Tier Preview Switcher */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2">
-            <div className="mb-1.5 flex items-center justify-between gap-1 px-1">
-              <p className="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
-                Package Preview
-              </p>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700">
-                Free Trial 2 วัน
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={() => setPackageTier('core')}
-                className={`rounded-lg px-1.5 py-1.5 text-[10.5px] font-semibold whitespace-nowrap transition-colors tabular-nums ${
-                  packageTier === 'core'
-                    ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Beginner 6,000/ด.
-              </button>
-              <button
-                type="button"
-                onClick={() => setPackageTier('full')}
-                className={`rounded-lg px-1.5 py-1.5 text-[10.5px] font-semibold whitespace-nowrap transition-colors tabular-nums ${
-                  packageTier === 'full'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Pro 9,900/ด.
-              </button>
-            </div>
-          </div>
-
+        {/* Compact Bottom Strip: 40px Package Preview + 1-Row KB & AI Status */}
+        <div className="shrink-0 space-y-1.5 border-t border-[#E2E8F0] bg-[#F8FAFC]/60 p-2.5">
+          {/* Sleek 1-Row 40px Package Preview Summary Strip */}
           <button
             type="button"
-            onClick={() => setOpenDrawer('onboarding')}
-            className="w-full rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
+            onClick={() =>
+              setPackageTier((prev) => (prev === 'full' ? 'core' : 'full'))
+            }
+            title={
+              packageTier === 'full'
+                ? 'กำลังพรีวิว Pro 9,900/ด. (คลิกเพื่อสลับเป็น Beginner 6,000/ด.)'
+                : 'กำลังพรีวิว Beginner 6,000/ด. (คลิกเพื่อสลับเป็น Pro 9,900/ด.)'
+            }
+            className="flex h-10 w-full items-center justify-between gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-2.5 text-left transition-colors hover:border-[#1D4ED8]/40 hover:bg-[#EFF4FF]/60"
           >
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-700">
-                {t('shell.bizKb.full')}
-              </span>
-              <span className="font-semibold text-blue-600 tabular-nums">
-                {completenessPct}%
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
-              <div
-                className="h-full rounded-full bg-blue-600 transition-all duration-300"
-                style={{ width: `${completenessPct}%` }}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full bg-emerald-500"
               />
-            </div>
-            <p className="mt-1.5 truncate text-[11px] font-medium text-blue-700">
-              {activePreset.label}
-            </p>
-            <p className="truncate text-[11px] text-slate-500 tabular-nums">
-              {persona.companyName.trim()
-                ? `${persona.companyName} · KB ${kbItemCount}`
-                : t('shell.pickIndustry', { n: INDUSTRY_PRESETS.length })}
-            </p>
+              <span className="truncate text-[11px] font-semibold text-[#09090B] tabular-nums">
+                {packageTier === 'full'
+                  ? 'Free Trial 30 วัน · Pro 9,900/ด.'
+                  : 'Free Trial 30 วัน · Beginner 6,000/ด.'}
+              </span>
+            </span>
+            <span
+              className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9.5px] leading-none font-semibold ${
+                packageTier === 'full'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'bg-slate-100 text-[#475569]'
+              }`}
+            >
+              {packageTier === 'full' ? 'Pro' : 'Core'}
+            </span>
           </button>
 
-          <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${aiBadgeClass}`}
+          {/* Compact 1-Row KB Readiness + AI Mode / Settings */}
+          <div className="flex h-8 items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOpenDrawer('onboarding')}
+              title={
+                persona.companyName.trim()
+                  ? `${persona.companyName} · ${activePreset.label} · KB ${kbItemCount}`
+                  : t('shell.pickIndustry', { n: INDUSTRY_PRESETS.length })
+              }
+              className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-medium text-[#475569] transition-colors hover:border-[#1D4ED8]/40 hover:text-[#1D4ED8]"
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${aiDotClass}`} />
-              {aiModeLabel}
-            </span>
+              <span className="truncate">{activePreset.label}</span>
+              <span className="ml-auto shrink-0 font-semibold text-[#1D4ED8] tabular-nums">
+                {completenessPct}%
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setOpenDrawer('settings')}
-              className="font-medium text-slate-500 transition-colors hover:text-blue-600"
+              title={`${aiModeLabel} · ${t('shell.aiSettings')}`}
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors hover:opacity-90 ${aiBadgeClass}`}
             >
-              {t('shell.aiSettings')}
+              <span className={`h-1.5 w-1.5 rounded-full ${aiDotClass}`} />
+              <span>{isKieAiActive ? 'Kie.ai' : 'Template'}</span>
             </button>
           </div>
         </div>
@@ -767,13 +749,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 max-w-full flex-1 flex-col">
-        {/* Calm 56px Topbar */}
+        {/* Studio 56px Topbar — Generous Title Space & Consolidated Utility Controls */}
         <header
           data-print-hide="true"
-          className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3.5 backdrop-blur-md md:gap-3 md:px-7 print:hidden"
+          className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/95 px-3.5 backdrop-blur-md md:px-6 print:hidden"
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white md:hidden">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white md:hidden">
               <Layers className="h-3.5 w-3.5" strokeWidth={2} />
             </div>
             {activeNav.agent ? (
@@ -781,10 +763,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 agent={activeNav.agent}
                 secondaryAgent={activeNav.secondaryAgent}
                 variant="header"
-                className="hidden sm:inline-flex"
+                className="hidden shrink-0 sm:inline-flex"
               />
             ) : null}
-            <h1 className="truncate text-[14px] font-semibold tracking-tight text-slate-900 sm:text-[15px]">
+            <h1 className="truncate text-[14px] leading-snug font-semibold tracking-tight text-[#09090B] sm:text-[15px]">
               {activeTitle}
             </h1>
             <HelpTip
@@ -795,13 +777,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             />
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {/* Tenant Industry: locked badge (switcher only with ?admin=1) */}
+          <div className="flex shrink-0 items-center gap-1.5 lg:gap-2">
+            {/* Tenant Industry: locked compact badge (switcher only with ?admin=1) */}
             {adminUnlocked ? (
               <div
                 role="group"
                 aria-label="Admin industry switcher"
-                className="hidden items-center rounded-xl border border-blue-200 bg-blue-50/60 p-0.5 md:inline-flex"
+                className="hidden items-center rounded-lg border border-blue-200 bg-[#EFF4FF] p-0.5 md:inline-flex"
               >
                 {(['B2B', 'B2C'] as const).map((ind) => (
                   <button
@@ -809,10 +791,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     onClick={() => setTenantIndustry(ind)}
                     aria-pressed={tenantIndustry === ind}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                       tenantIndustry === ind
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-blue-700 hover:bg-white'
+                        ? 'bg-[#1D4ED8] text-white shadow-xs'
+                        : 'text-[#1D4ED8] hover:bg-white'
                     }`}
                   >
                     {ind}
@@ -822,12 +804,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <span
                 title={t('top.industryLockedHint')}
-                className="hidden h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 md:inline-flex"
+                className="hidden h-8 items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-[11px] font-semibold text-[#475569] lg:inline-flex"
               >
                 <Lock className="h-3 w-3 text-slate-400" strokeWidth={2} />
-                <span>
-                  {t('top.industry')}: {tenantIndustry}
-                </span>
+                <span className="hidden 2xl:inline">{t('top.industry')}:</span>
+                <span>{tenantIndustry}</span>
               </span>
             )}
 
@@ -841,11 +822,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }}
             />
 
-            {/* TH | EN pill */}
+            {/* TH | EN pill (compact, visible xl+) */}
             <div
               role="group"
               aria-label={t('top.localeLabel')}
-              className="inline-flex items-center rounded-full border border-slate-200/90 bg-slate-50 p-0.5"
+              className="hidden items-center rounded-full border border-[#E2E8F0] bg-[#F8FAFC] p-0.5 xl:inline-flex"
             >
               {(['th', 'en'] as const).map((lng) => (
                 <button
@@ -853,10 +834,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => setLocale(lng)}
                   aria-pressed={locale === lng}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase transition-colors ${
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase transition-colors ${
                     locale === lng
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs'
+                      : 'text-[#475569] hover:text-[#09090B]'
                   }`}
                 >
                   {lng}
@@ -864,8 +845,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ))}
             </div>
 
-            {/* Honest AI Mode Pill + HelpTip */}
-            <div className="hidden items-center gap-1 sm:inline-flex">
+            {/* Honest AI Mode Pill + HelpTip (2xl+ only; sidebar footer always displays live AI status) */}
+            <div className="hidden items-center gap-1 2xl:inline-flex">
               <button
                 type="button"
                 onClick={() => setOpenDrawer('settings')}
@@ -882,88 +863,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               />
             </div>
 
-            {/* Compact Topbar Tier Switcher for Live C-Level Demos (2xl+ only; sidebar always has it) */}
-            <div
-              role="group"
-              aria-label="สลับพรีวิวแพ็กเกจ"
-              className="hidden items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-50 p-0.5 2xl:inline-flex"
-            >
+            {/* Compact Utility Cluster: KB, Notifications, Settings, ? คู่มือหน้านี้ */}
+            <div className="flex items-center gap-1.5">
+              {/* Persona & KB Wizard Trigger */}
               <button
                 type="button"
-                onClick={() => setPackageTier('core')}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                  packageTier === 'core'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={() => setOpenDrawer('onboarding')}
+                aria-label={t('shell.bizKb.aria')}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#09090B] transition-colors hover:border-[#1D4ED8]/40 hover:bg-[#EFF4FF] hover:text-[#1D4ED8]"
               >
-                Beginner 6,000/ด.
-              </button>
-              <button
-                type="button"
-                onClick={() => setPackageTier('full')}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                  packageTier === 'full'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Pro 9,900/ด.
-              </button>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                Free Trial 2 วัน
-              </span>
-            </div>
-
-            {/* Persona & KB Wizard Trigger */}
-            <button
-              type="button"
-              onClick={() => setOpenDrawer('onboarding')}
-              aria-label={t('shell.bizKb.aria')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 sm:h-9 sm:gap-2 sm:px-3"
-            >
-              <UserCog className="h-4 w-4 text-slate-500" strokeWidth={1.75} />
-              <span className="hidden sm:inline">{t('shell.bizKb.short')}</span>
-              <span className="hidden rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums sm:inline">
-                {completenessPct}%
-              </span>
-            </button>
-
-            {/* Notifications Bell */}
-            <button
-              type="button"
-              onClick={() => setOpenDrawer('notices')}
-              aria-label="การแจ้งเตือนติดตามลูกค้า"
-              className="relative inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 sm:h-9 sm:w-9"
-            >
-              <Bell className="h-4 w-4" strokeWidth={1.75} />
-              {badgeCount > 0 ? (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold text-white tabular-nums">
-                  {badgeCount}
+                <UserCog className="h-3.5 w-3.5 text-[#475569]" strokeWidth={1.75} />
+                <span className="hidden 2xl:inline">{t('shell.bizKb.short')}</span>
+                <span className="hidden sm:inline 2xl:hidden">KB</span>
+                <span className="hidden rounded bg-[#EFF4FF] px-1.5 py-0.5 text-[10.5px] leading-none font-semibold text-[#1D4ED8] tabular-nums sm:inline">
+                  {completenessPct}%
                 </span>
-              ) : null}
-            </button>
+              </button>
 
-            {/* Kie.ai Settings */}
-            <button
-              type="button"
-              onClick={() => setOpenDrawer('settings')}
-              aria-label={t('shell.aiSettings.aria')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 sm:h-9 sm:w-9"
-            >
-              <Settings className="h-4 w-4" strokeWidth={1.75} />
-            </button>
+              {/* Notifications Bell */}
+              <button
+                type="button"
+                onClick={() => setOpenDrawer('notices')}
+                aria-label="การแจ้งเตือนติดตามลูกค้า"
+                className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#475569] transition-colors hover:border-slate-300 hover:bg-[#F8FAFC] hover:text-[#09090B]"
+              >
+                <Bell className="h-4 w-4" strokeWidth={1.75} />
+                {badgeCount > 0 ? (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white tabular-nums">
+                    {badgeCount}
+                  </span>
+                ) : null}
+              </button>
 
-            {/* ? คู่มือ Guide Button */}
-            <button
-              type="button"
-              onClick={() => setOpenDrawer('guide')}
-              aria-label="คู่มือหน้านี้"
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 sm:h-9 sm:px-3"
-            >
-              <HelpCircle className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
-              <span className="hidden sm:inline">คู่มือ</span>
-            </button>
+              {/* Kie.ai Settings */}
+              <button
+                type="button"
+                onClick={() => setOpenDrawer('settings')}
+                aria-label={t('shell.aiSettings.aria')}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#475569] transition-colors hover:border-slate-300 hover:bg-[#F8FAFC] hover:text-[#09090B]"
+              >
+                <Settings className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+
+              {/* ? คู่มือหน้านี้ Guide Button */}
+              <button
+                type="button"
+                onClick={() => setOpenDrawer('guide')}
+                aria-label="คู่มือหน้านี้"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#1D4ED8]/40 hover:bg-[#EFF4FF] hover:text-[#1D4ED8]"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-[#1D4ED8]" strokeWidth={1.75} />
+                <span className="hidden lg:inline">คู่มือหน้านี้</span>
+                <span className="hidden sm:inline lg:hidden">คู่มือ</span>
+              </button>
+            </div>
           </div>
         </header>
 
@@ -1095,27 +1048,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Page Body */}
-        <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 overflow-x-clip px-4 py-6 pb-24 md:px-7 md:py-7 md:pb-10 print:max-w-none print:p-0">
+        <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 overflow-x-clip px-4 py-6 pb-24 md:px-6 md:py-6 md:pb-20 print:max-w-none print:p-0">
           {/* Non-Blocking Upgrade Banner when previewing Beginner 6,000/ด. on Pro routes */}
           {packageTier === 'core' && isOnTopPage ? (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/90 bg-blue-50/70 px-5 py-3.5 print:hidden">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/90 bg-[#EFF4FF] px-5 py-3.5 print:hidden">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white">
                   <Lock className="h-4 w-4" strokeWidth={1.75} />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-blue-900">
+                  <p className="text-xs font-semibold text-[#09090B]">
                     อัปเกรด Pro 9,900/ด. (+3,900 บาท/ด.) — พรีวิวแพ็กเกจ Beginner 6,000/ด.
                   </p>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด. (Free Trial 2 วัน)
+                  <p className="mt-0.5 text-xs text-[#475569]">
+                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด. (Free Trial 30 วัน)
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setPackageTier('full')}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#1E40AF]"
               >
                 ปลดล็อกพรีวิว Pro 9,900/ด.
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />

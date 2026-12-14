@@ -145,6 +145,11 @@ export function SalesAnalyticsBento({
 
   const trendData = period === 'weekly' ? WEEKLY_STATS : MONTHLY_STATS;
 
+  const hasWonDeals = useMemo(
+    () => deals.some((d) => d.stage === 'won'),
+    [deals]
+  );
+
   const trendSummary = useMemo(() => {
     const latest = trendData[trendData.length - 1];
     const prev = trendData[trendData.length - 2];
@@ -242,7 +247,7 @@ export function SalesAnalyticsBento({
       {/* Row 1: Smooth Spline Trend (7 cols) + 4-Skill Donut Ring (5 cols) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Card 1: Smooth Revenue & Deal Momentum Spline Chart */}
-        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-7">
+        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -271,6 +276,11 @@ export function SalesAnalyticsBento({
                 <span className="text-xs text-slate-500">
                   ปิดชนะสะสม {formatNumber(trendSummary.totalWon)} ดีล
                 </span>
+                {!hasWonDeals ? (
+                  <span className="inline-flex items-center rounded-full border border-[#E2E8F0] bg-slate-50 px-2 py-0.5 text-[10.5px] font-medium text-slate-600">
+                    แนวโน้มตัวอย่าง Sandbox
+                  </span>
+                ) : null}
               </div>
             </div>
 
@@ -278,7 +288,7 @@ export function SalesAnalyticsBento({
             <div
               role="group"
               aria-label="เลือกช่วงเวลากราฟ"
-              className="inline-flex rounded-xl border border-slate-200/90 bg-slate-50 p-0.5"
+              className="inline-flex rounded-xl border border-[#E2E8F0] bg-slate-50 p-0.5"
             >
               <button
                 type="button"
@@ -375,7 +385,7 @@ export function SalesAnalyticsBento({
         </div>
 
         {/* Card 2: Editorial 4-Skill Donut Ring */}
-        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-5">
+        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
@@ -398,7 +408,7 @@ export function SalesAnalyticsBento({
                 </p>
               </div>
             </div>
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 tabular-nums">
+            <span className="rounded-full border border-[#E2E8F0] bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 tabular-nums">
               ผ่าน {formatNumber(teamSummary.passCount)}/{formatNumber(coachingProfiles.length)}
             </span>
           </div>
@@ -462,7 +472,7 @@ export function SalesAnalyticsBento({
                   className={`flex items-center justify-between rounded-xl border px-3 py-2 ${
                     isWeakest
                       ? 'border-amber-200 bg-amber-50/60'
-                      : 'border-slate-100 bg-slate-50/70'
+                      : 'border-[#E2E8F0] bg-slate-50/70'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -491,7 +501,7 @@ export function SalesAnalyticsBento({
       {/* Row 2: Rep Score Pill Bars (7 cols) + Deal Temperature Pulse (5 cols) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Card 3: Individual Rep Score Pill Bar Chart with Target 80 Line */}
-        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-7">
+        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-slate-900">
@@ -516,7 +526,7 @@ export function SalesAnalyticsBento({
             </div>
             <Link
               href="/roleplay"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-[#1D4ED8]"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#E2E8F0] bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-[#1D4ED8]"
             >
               ซ้อม Role-Play (A10)
               <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
@@ -594,7 +604,7 @@ export function SalesAnalyticsBento({
         </div>
 
         {/* Card 4: Minimalist Deal Temperature Pulse */}
-        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-5">
+        <div className="flex min-w-0 flex-col justify-between rounded-[22px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6 lg:col-span-5">
           <div>
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -644,31 +654,37 @@ export function SalesAnalyticsBento({
 
             {/* Clean Stacked Stat Rows */}
             <div className="mt-5 space-y-2.5">
-              {dealPulse.segments.map((seg) => (
-                <div
-                  key={seg.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-2.5"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${seg.dotClass}`}
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-slate-800">
-                        {seg.label}
-                      </p>
-                      <p className="text-[11px] text-slate-500 tabular-nums">
-                        {formatNumber(seg.count)} ดีล · {seg.pct}%
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums ${seg.badgeClass}`}
+              {dealPulse.totalActive === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#E2E8F0] px-4 py-6 text-center text-xs text-slate-500">
+                  ยังไม่มีดีลที่กำลังดูแลใน Pipeline
+                </p>
+              ) : (
+                dealPulse.segments.map((seg) => (
+                  <div
+                    key={seg.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-slate-50/60 px-3.5 py-2.5"
                   >
-                    {formatCompactThb(seg.value)}
-                  </span>
-                </div>
-              ))}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${seg.dotClass}`}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-slate-800">
+                          {seg.label}
+                        </p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          {formatNumber(seg.count)} ดีล · {seg.pct}%
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums ${seg.badgeClass}`}
+                    >
+                      {formatCompactThb(seg.value)}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

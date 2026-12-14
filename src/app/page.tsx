@@ -20,7 +20,6 @@ import {
   Scale,
   SlidersHorizontal,
   TrendingUp,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -33,7 +32,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AgentBadge, AgentHeader, StateBadge } from '@/components/AgentBadge';
+import { AgentBadge, AgentHeader } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { PipelineIntelligenceCard } from '@/components/dashboard/PipelineIntelligenceCard';
 import { SalesAnalyticsBento } from '@/components/dashboard/SalesAnalyticsBento';
@@ -45,7 +44,7 @@ import {
 import { analyzeWinLoss } from '@/lib/agents/winloss';
 import { weightedForecast } from '@/lib/forecast';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
-import { MONTHLY_STATS, TEAM_REPS, WEEKLY_STATS } from '@/lib/mock-data';
+import { MONTHLY_STATS, WEEKLY_STATS } from '@/lib/mock-data';
 import {
   isKnowledgeBaseEmpty,
   selectAgentHubCounts,
@@ -96,7 +95,6 @@ export default function DashboardPage() {
     applyPreset,
     exportMktAudienceCsv,
     setOpenDrawer,
-    onboarding,
     knowledge,
     meetingRecords,
     crmDrafts,
@@ -393,11 +391,6 @@ export default function DashboardPage() {
     winLossSummary,
   ]);
 
-  const configuredTeamSize = onboarding?.teamSize;
-  const hasTeamSizeMismatch =
-    typeof configuredTeamSize === 'number' &&
-    configuredTeamSize !== TEAM_REPS.length;
-
   const handleExportMkt = () => {
     const csv = exportMktAudienceCsv(selectedTemp);
     const suffix = selectedTemp === 'all' ? 'all' : selectedTemp;
@@ -456,63 +449,111 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* A1 Sales Performance & Coaching Header */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white px-4 py-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-5">
-        <AgentHeader
-          agent="A1"
-          title="A1 · Sales Performance & Coaching — Dashboard พัฒนาเซลล์"
-          subtitle={
-            showCrmPipeline
-              ? 'มุมมองพัฒนาทีมขายจากบันทึกประชุม A4 + การ์ดมูลค่า CRM Pipeline (A5 Add-on)'
-              : 'โฟกัสผลงานทีมขาย การโค้ช และคะแนนการคุยจริงจาก A4 (แยกการ์ด CRM Pipeline เพื่อไม่ซ้ำซ้อนกับ Salesforce / HubSpot)'
-          }
-          rightSlot={
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={showCrmPipeline}
-                  onClick={() => setCrmPipelineOverride(!showCrmPipeline)}
-                  className={`inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
-                    showCrmPipeline
-                      ? 'border-blue-600 bg-blue-50 text-blue-700'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <span
-                    className={`inline-flex h-3.5 w-6 items-center rounded-full p-0.5 transition-colors ${
+    <div className="space-y-6 pb-24">
+      {/* A1 Sales Performance & Coaching Header + Obsidian Executive Summary Strip */}
+      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+        <div className="px-4 py-4 sm:px-6">
+          <AgentHeader
+            agent="A1"
+            title="A1 · Sales Performance & Coaching — Dashboard พัฒนาเซลล์"
+            subtitle={
+              showCrmPipeline
+                ? 'มุมมองพัฒนาทีมขายจากบันทึกประชุม A4 + การ์ดมูลค่า CRM Pipeline (A5 Add-on)'
+                : 'โฟกัสผลงานทีมขาย การโค้ช และคะแนนการคุยจริงจาก A4 (แยกการ์ด CRM Pipeline เพื่อไม่ซ้ำซ้อนกับ Salesforce / HubSpot)'
+            }
+            rightSlot={
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showCrmPipeline}
+                    onClick={() => setCrmPipelineOverride(!showCrmPipeline)}
+                    className={`inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
                       showCrmPipeline
-                        ? 'justify-end bg-blue-600'
-                        : 'justify-start bg-slate-300'
+                        ? 'border-blue-600 bg-blue-50 text-blue-700'
+                        : 'border-[#E2E8F0] bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
                     }`}
                   >
-                    <span className="h-2.5 w-2.5 rounded-full bg-white shadow-xs" />
-                  </span>
-                  <span>แสดง CRM Pipeline (A5 Add-on)</span>
-                </button>
-                <HelpTip
-                  title="ทำไม A1 แยก Sales Performance ออกจาก CRM Pipeline?"
-                  what="บริษัทที่มี CRM อยู่แล้ว (เช่น Salesforce หรือ HubSpot) มักดูมูลค่า Pipeline ใน CRM หลักอยู่แล้ว หน้า A1 จึงเน้นพัฒนาทักษะเซลล์ คะแนนคอล A4 และแผนโค้ชเป็นค่าเริ่มต้น"
-                  when="กดเปิดสวิตช์นี้เมื่อใช้ A5 Auto-CRM (Native) หรือต้องการดู Pipeline Value, Funnel และ Priority Deals บนหน้านี้ชั่วคราว"
-                  result="ซ่อน/แสดงการ์ด Pipeline Value และ Funnel ได้ทันทีใน 1 คลิก (เปิดอัตโนมัติเมื่อตั้งค่าโหมด Native CRM)"
-                />
+                    <span
+                      className={`inline-flex h-3.5 w-6 items-center rounded-full p-0.5 transition-colors ${
+                        showCrmPipeline
+                          ? 'justify-end bg-blue-600'
+                          : 'justify-start bg-slate-300'
+                      }`}
+                    >
+                      <span className="h-2.5 w-2.5 rounded-full bg-white shadow-xs" />
+                    </span>
+                    <span>แสดง CRM Pipeline (A5 Add-on)</span>
+                  </button>
+                  <HelpTip
+                    title="ทำไม A1 แยก Sales Performance ออกจาก CRM Pipeline?"
+                    what="บริษัทที่มี CRM อยู่แล้ว (เช่น Salesforce หรือ HubSpot) มักดูมูลค่า Pipeline ใน CRM หลักอยู่แล้ว หน้า A1 จึงเน้นพัฒนาทักษะเซลล์ คะแนนคอล A4 และแผนโค้ชเป็นค่าเริ่มต้น"
+                    when="กดเปิดสวิตช์นี้เมื่อใช้ A5 Auto-CRM (Native) หรือต้องการดู Pipeline Value, Funnel และ Priority Deals บนหน้านี้ชั่วคราว"
+                    result="ซ่อน/แสดงการ์ด Pipeline Value และ Funnel ได้ทันทีใน 1 คลิก (เปิดอัตโนมัติเมื่อตั้งค่าโหมด Native CRM)"
+                  />
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-600 tabular-nums">
+                  {t('kpi.meetings')}: {formatNumber(hubCounts.totalRecords)}
+                </span>
+                <Link
+                  href="/record"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+                >
+                  {t('nav.record.label')}
+                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
+                </Link>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-600 tabular-nums">
-                {t('kpi.meetings')}: {formatNumber(hubCounts.totalRecords)}
+            }
+          />
+        </div>
+
+        {/* Subtle Obsidian #09090B Executive Summary Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 bg-[#09090B] px-4 py-2.5 text-[11.5px] text-slate-300 sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              {persona.companyName.trim() || activePreset.persona.companyName}
+            </span>
+            <span className="text-slate-400">
+              กลุ่มธุรกิจ: <span className="text-slate-200">{activePreset.label}</span>
+            </span>
+            <span className="tabular-nums text-slate-400">
+              คะแนนเฉลี่ยทีม{' '}
+              <span className="font-semibold text-white">
+                {formatNumber(teamSummary.avgScore)}/100
               </span>
-              <Link
-                href="/record"
-                className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
-              >
-                {t('nav.record.label')}
-                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
-              </Link>
-            </div>
-          }
-        />
+            </span>
+            <span className="tabular-nums text-slate-400">
+              พร้อมลงสนาม{' '}
+              <span className="font-semibold text-white">
+                {formatNumber(teamSummary.passCount)}/{formatNumber(coachingProfiles.length)} คน
+              </span>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 tabular-nums">
+            <span className="text-slate-400">
+              Pipeline ในมือ{' '}
+              <span className="font-semibold text-white">
+                {forecast.total > 0 ? formatCompactThb(forecast.total) : '--'}
+              </span>
+            </span>
+            {forecast.byStage.won.count === 0 ? (
+              <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                ข้อมูลตัวอย่าง Sandbox
+              </span>
+            ) : null}
+          </div>
+        </div>
       </section>
+
+      {/* Top 4 Executive KPIs + Single Canonical Team Performance & Coaching Leaderboard */}
+      <TeamPerformancePanel
+        coachingProfiles={coachingProfiles}
+        teamSummary={teamSummary}
+        deals={deals}
+        meetingRecords={meetingRecords}
+      />
 
       {/* A1 Pinterest-Style Executive Visual Analytics Bento */}
       <SalesAnalyticsBento
@@ -521,9 +562,6 @@ export default function DashboardPage() {
         coachingProfiles={coachingProfiles}
         teamSummary={teamSummary}
       />
-
-      {/* A1: Sales Team Performance first, above pipeline */}
-      <TeamPerformancePanel />
 
       {/* Honest Empty Knowledge Base Warning Banner */}
       {kbEmpty ? (
@@ -558,7 +596,7 @@ export default function DashboardPage() {
       {/* Sleek Active Industry Persona Switcher Strip */}
       <section
         aria-label="โปรไฟล์ธุรกิจที่กำลังใช้งาน"
-        className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-5"
+        className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:px-5"
       >
         <div className="flex min-w-0 max-w-full flex-1 items-start gap-2.5 sm:items-center">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
@@ -701,7 +739,7 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">
@@ -716,200 +754,87 @@ export default function DashboardPage() {
             </div>
             <TrendingUp className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
           </div>
-          <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-            {formatPercent(forecast.winRate, 1)}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+              {forecast.byStage.won.count > 0
+                ? formatPercent(forecast.winRate, 1)
+                : '--'}
+            </p>
+            {forecast.byStage.won.count === 0 ? (
+              <span className="inline-flex items-center rounded-full border border-[#E2E8F0] bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                ข้อมูลตัวอย่าง Sandbox
+              </span>
+            ) : null}
+          </div>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            ปิดชนะ {formatNumber(forecast.byStage.won.count)} จาก{' '}
-            {formatNumber(deals.length)} ดีล
+            {forecast.byStage.won.count > 0
+              ? `ปิดชนะ ${formatNumber(forecast.byStage.won.count)} จาก ${formatNumber(deals.length)} ดีล`
+              : `กำลังดูแล ${formatNumber(metrics.activeCount)} ดีลในมือ`}
           </p>
         </div>
       </section>
       ) : null}
 
-      {/* A1 Team & Individual Summary + Top 3 Evidence-Backed Improvements */}
-      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Team & Individual Performance Summary (7 cols) */}
-        <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 sm:px-6">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Users className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
-                <h2 className="text-sm font-semibold text-slate-900">
-                  {t('a1.teamSummary')}
-                </h2>
-                <AgentBadge agent="A8" variant="inline" />
-                <HelpTip
-                  title="ตารางสรุปผลงานทีมจากบันทึกประชุมจริง"
-                  what="คำนวณคะแนนเฉลี่ย 4 ทักษะ (Discovery, Objection, Closing, Rapport) และจุดอ่อนรายบุคคลจากบันทึกประชุม A4"
-                  when="ใช้ดูภาพรวมว่าใครผ่านเกณฑ์ (>= 80) และใครควรซ้อมแก้มือหรือโค้ช 1-on-1 ก่อน"
-                  result="คลิกดูแผนโค้ช 30-60-90 วันเต็มรูปแบบในหน้า Team"
-                />
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                เฉลี่ยทีม {formatNumber(teamSummary.avgScore)}/100 · ผ่านเกณฑ์{' '}
-                {formatNumber(teamSummary.passCount)} คน · ต้องซ้อมเพิ่ม{' '}
-                {formatNumber(teamSummary.needsDrillCount)} คน
-                {hasTeamSizeMismatch ? (
-                  <span className="ml-1.5 text-slate-400">
-                    (ทีมที่ตั้งค่าไว้ {formatNumber(configuredTeamSize)} คน · โปรไฟล์ตัวอย่างในตาราง {formatNumber(TEAM_REPS.length)} คน)
-                  </span>
-                ) : null}
-              </p>
-            </div>
-            <Link
-              href="/team?tab=coaching"
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
-            >
-              เปิดแผนโค้ช A8
-              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-            </Link>
+      {/* Top 3 Evidence-Backed Improvement Actions */}
+      <section
+        aria-label={t('a1.improve3')}
+        className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2
+              className="h-4 w-4 text-[#1D4ED8]"
+              strokeWidth={1.75}
+            />
+            <h2 className="text-sm font-semibold text-slate-900">
+              {t('a1.improve3')}
+            </h2>
+            <HelpTip
+              title="ประเด็นควรปรับ 3 ข้อจากหลักฐานจริง"
+              what="ดึงข้อมูลสดจากร่าง A5 ค้างตรวจ, สาเหตุหลุดดีล A6, คำถามที่ติดใน A9 และคะแนนทักษะต่ำสุดจาก A8"
+              when="ใช้กำหนด Action แรกของวันโดยไม่ต้องเดาเอง"
+              result="คลิกลิงก์ของแต่ละข้อเพื่อเข้าไปจัดการต่อในหน้า Agent ที่เกี่ยวข้องทันที"
+            />
           </div>
-
-          {/* Mobile Cards (< sm) */}
-          <div className="divide-y divide-slate-100 sm:hidden">
-            {coachingProfiles.map((profile) => {
-              const weak = profile.weakestSkills[0];
-              return (
-                <div key={profile.rep.id} className="space-y-2 px-5 py-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {profile.rep.name}{' '}
-                        <span className="font-normal text-slate-500">
-                          ({profile.rep.role})
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-slate-500 tabular-nums">
-                        บันทึก A4: {formatNumber(profile.a4RecordCount)} รายการ · จุดอ่อน: {weak.shortLabel} ({weak.score})
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-900 tabular-nums">
-                        {profile.overallSkillAvg}
-                      </span>
-                      <StateBadge
-                        state={profile.rep.status === 'PASS' ? 'applied' : 'pending'}
-                        label={profile.rep.status === 'PASS' ? 'PASS' : 'NEEDS DRILL'}
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Desktop Table (sm+) */}
-          <div className="hidden overflow-x-auto sm:block">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-slate-100 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
-                  <th className="px-6 py-3">พนักงานขาย</th>
-                  <th className="px-3 py-3 text-right">บันทึก A4</th>
-                  <th className="px-3 py-3 text-right">คะแนนเฉลี่ย</th>
-                  <th className="px-3 py-3">ทักษะที่ควรเสริม</th>
-                  <th className="px-6 py-3 text-right">สถานะ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {coachingProfiles.map((profile) => {
-                  const weak = profile.weakestSkills[0];
-                  return (
-                    <tr
-                      key={profile.rep.id}
-                      className="transition-colors hover:bg-slate-50/70"
-                    >
-                      <td className="px-6 py-3">
-                        <p className="font-semibold text-slate-900">
-                          {profile.rep.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {profile.rep.role}
-                        </p>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono text-slate-600 tabular-nums">
-                        {formatNumber(profile.a4RecordCount)}
-                      </td>
-                      <td className="px-3 py-3 text-right text-sm font-semibold text-slate-900 tabular-nums">
-                        {formatNumber(profile.overallSkillAvg)}
-                      </td>
-                      <td className="px-3 py-3 text-slate-600 tabular-nums">
-                        {weak.shortLabel} ({weak.score}/100)
-                      </td>
-                      <td className="px-6 py-3 text-right">
-                        <StateBadge
-                          state={profile.rep.status === 'PASS' ? 'applied' : 'pending'}
-                          label={
-                            profile.rep.status === 'PASS' ? 'PASS' : 'NEEDS DRILL'
-                          }
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+            3 priority actions
+          </span>
         </div>
 
-        {/* Right: 3 Evidence-Backed Improvement Actions (5 cols) */}
-        <div className="flex min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <CheckCircle2
-                className="h-4 w-4 text-blue-600"
-                strokeWidth={1.75}
-              />
-              <h2 className="text-sm font-semibold text-slate-900">
-                {t('a1.improve3')}
-              </h2>
-              <HelpTip
-                title="ประเด็นควรปรับ 3 ข้อจากหลักฐานจริง"
-                what="ดึงข้อมูลสดจากร่าง A5 ค้างตรวจ, สาเหตุหลุดดีล A6, คำถามที่ติดใน A9 และคะแนนทักษะต่ำสุดจาก A7"
-                when="ใช้กำหนด Action แรกของวันโดยไม่ต้องเดาเอง"
-                result="คลิกลิงก์ของแต่ละข้อเพื่อเข้าไปจัดการต่อในหน้า Agent ที่เกี่ยวข้องทันที"
-              />
-            </div>
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-              3 actions
-            </span>
-          </div>
-
-          <div className="mt-4 space-y-3">
-            {topImprovements.map((item, idx) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-50 font-mono text-[11px] font-semibold text-blue-700 tabular-nums">
-                      {idx + 1}
-                    </span>
-                    <AgentBadge agent={item.agent} variant="inline" />
-                    <p className="truncate text-xs font-semibold text-slate-900">
-                      {item.title}
-                    </p>
-                  </div>
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+          {topImprovements.map((item, idx) => (
+            <div
+              key={item.id}
+              className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-slate-50/50 p-4"
+            >
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-50 font-mono text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
+                    {idx + 1}
+                  </span>
+                  <AgentBadge agent={item.agent} variant="inline" />
+                  <p className="truncate text-xs font-semibold text-slate-900">
+                    {item.title}
+                  </p>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">
                   {item.detail}
                 </p>
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] text-slate-500 tabular-nums">
-                    {item.evidenceLabel}
-                  </span>
-                  <Link
-                    href={item.href}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
-                  >
-                    {item.ctaLabel}
-                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </Link>
-                </div>
               </div>
-            ))}
-          </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0]/80 pt-3">
+                <span className="rounded-md border border-[#E2E8F0] bg-white px-2 py-0.5 font-mono text-[10.5px] text-slate-500 tabular-nums">
+                  {item.evidenceLabel}
+                </span>
+                <Link
+                  href={item.href}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  {item.ctaLabel}
+                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </Link>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -920,7 +845,7 @@ export default function DashboardPage() {
           <PipelineIntelligenceCard deals={deals} mounted={mounted} />
 
           {/* Legacy Pipeline Velocity & Funnel drawer (collapsed by default) */}
-          <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <section className="rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
             <button
               type="button"
               onClick={() => setShowLegacy((v) => !v)}
@@ -1215,7 +1140,7 @@ export default function DashboardPage() {
       {/* Stage 6 & Stage 7 Row: 3-Pillar Loss Root-Cause Diagnosis + Master Customer Brief Sheet */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Stage 6: 3-Pillar Loss Root-Cause Diagnosis */}
-        <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
+        <div className="min-w-0 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] lg:col-span-7">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <h2 className="text-sm font-semibold text-slate-900">
@@ -1271,7 +1196,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Stage 7: Master Account Brief + Website Intel -> Sheet Export */}
-        <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-5">
+        <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] lg:col-span-5">
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">

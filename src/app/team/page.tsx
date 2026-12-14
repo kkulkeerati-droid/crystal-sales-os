@@ -10,6 +10,7 @@ import {
   CalendarRange,
   Check,
   CheckCircle2,
+  ChevronDown,
   Database,
   FileText,
   GraduationCap,
@@ -23,16 +24,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { AgentBadge, AgentHeader } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { RoleplayProgressSection } from '@/components/team/RoleplayProgressSection';
@@ -85,9 +76,11 @@ export default function TeamCommandPage() {
   } = useSalesOS();
 
   const [activeTab, setActiveTab] = useState<'command' | 'quiz'>('command');
-  const [mounted, setMounted] = useState(false);
   const [coachingRepId, setCoachingRepId] = useState<string | null>(null);
   const [selectedCall, setSelectedCall] = useState<CallFeedItem | null>(null);
+  const [expandedObjectionId, setExpandedObjectionId] = useState<string | null>(
+    null
+  );
 
   // Dynamic Product Training Quiz state (A9)
   const [extraSpec, setExtraSpec] = useState('');
@@ -97,7 +90,6 @@ export default function TeamCommandPage() {
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
     if (typeof window === 'undefined') return;
     const syncFromUrl = () => {
       const params = new URLSearchParams(window.location.search);
@@ -209,14 +201,15 @@ export default function TeamCommandPage() {
   }, [activePreset, meetingRecords, deals]);
 
   const heatmapData = useMemo(() => {
-    return activePreset.team.objectionHeatmap.map((item) => ({
-      ...item,
-      shortLabel:
-        item.category.length > 23
-          ? `${item.category.slice(0, 22)}...`
-          : item.category,
-    }));
+    return activePreset.team.objectionHeatmap;
   }, [activePreset]);
+
+  const maxHeatmapPct = useMemo(() => {
+    return Math.max(
+      35,
+      ...heatmapData.map((item) => item.percentage)
+    );
+  }, [heatmapData]);
 
   // A9: Dynamic Product Training Quiz from real A4 stuckQuestions + KnowledgeBase + activePreset
   const trainingContent = useMemo(
@@ -307,7 +300,7 @@ export default function TeamCommandPage() {
   };
 
   return (
-    <div className="min-w-0 space-y-6">
+    <div className="min-w-0 space-y-6 pb-24">
       {/* Primary A8 Sales Team Coach Bar + Subtle Optional Quiz Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -316,8 +309,8 @@ export default function TeamCommandPage() {
             onClick={() => setActiveTab('command')}
             className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'command'
-                ? 'border-blue-600 bg-blue-600 text-white shadow-[0_1px_2px_rgba(29,78,216,0.18)]'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700'
+                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white shadow-[0_1px_2px_rgba(29,78,216,0.18)]'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-[#EFF4FF] hover:text-[#1D4ED8]'
             }`}
           >
             <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -582,7 +575,7 @@ export default function TeamCommandPage() {
             onStartRoleplay={() => router.push('/roleplay')}
           />
 
-          {/* Main Grid: Team Leaderboard (7 cols) + Recharts Horizontal BarChart Heatmap (5 cols) */}
+          {/* Main Grid: Team Leaderboard (7 cols) + Studio Objection Heatmap Bar List (5 cols) */}
           <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Team Leaderboard */}
             <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-7">
@@ -663,99 +656,93 @@ export default function TeamCommandPage() {
               </div>
             </div>
 
-            {/* Win/Loss Objection Heatmap (Recharts Horizontal BarChart) */}
+            {/* Win/Loss Objection Heatmap (Studio Horizontal Bar List) */}
             <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-5">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-semibold text-slate-900">
                     Objection Heatmap
                   </h2>
                   <HelpTip
                     title="แผนที่ข้อโต้แย้งของทีม"
-                    what="แสดงสัดส่วนข้อโต้แย้ง 5 อันดับแรกที่ลูกค้าพูดบ่อยที่สุด (รวม 100%)"
+                    what="แสดงสัดส่วนข้อโต้แย้ง 5 อันดับแรกที่ลูกค้าพูดบ่อยที่สุด (รวม 100%) พร้อมอัตราชนะเมื่อรับมือได้"
                     when="ใช้วางแผนสคริปต์และหัวข้อซ้อมประจำสัปดาห์ให้ตรงจุดอ่อนจริง"
-                    result="นำเมาส์ชี้บนแท่งกราฟเพื่อดูอัตราชนะเมื่อรับมือได้และแนวทางตอบกลับ"
+                    result="คลิกที่แต่ละข้อโต้แย้งเพื่อเปิดอ่านแนวทางตอบกลับมาตรฐานของทีม"
                   />
                 </div>
-                <span className="text-xs text-slate-400 tabular-nums">
+                <span className="rounded-full bg-[#EFF4FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
                   รวม 100%
                 </span>
               </div>
 
-              <div className="h-[250px] w-full min-w-0 overflow-hidden">
-                {mounted ? (
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <BarChart
-                      data={heatmapData}
-                      layout="vertical"
-                      margin={{ top: 4, right: 18, left: 0, bottom: 4 }}
+              <div className="space-y-3.5">
+                {heatmapData.map((item) => {
+                  const barWidthPct = Math.min(
+                    100,
+                    Math.max(8, Math.round((item.percentage / maxHeatmapPct) * 100))
+                  );
+                  const isExpanded = expandedObjectionId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-xl border border-slate-200/70 bg-slate-50/40 p-3 transition-colors hover:border-blue-200/80 hover:bg-[#EFF4FF]/25"
                     >
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        horizontal={false}
-                        stroke="#F1F5F9"
-                      />
-                      <XAxis
-                        type="number"
-                        domain={[0, 40]}
-                        unit="%"
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fill: '#94A3B8', fontSize: 11 }}
-                      />
-                      <YAxis
-                        type="category"
-                        dataKey="shortLabel"
-                        width={120}
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fill: '#475569', fontSize: 11 }}
-                      />
-                      <Tooltip
-                        cursor={{ fill: '#F8FAFC' }}
-                        content={({ active, payload }) => {
-                          if (!active || !payload?.length) return null;
-                          const item = payload[0]
-                            .payload as (typeof heatmapData)[number];
-                          return (
-                            <div className="max-w-[260px] rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-lg">
-                              <p className="font-semibold text-slate-900">
-                                {item.category}
-                              </p>
-                              <p className="mt-1 text-slate-600 tabular-nums">
-                                สัดส่วน: {item.percentage}% · Win Rate
-                                เมื่อรับมือได้: {item.winRateWhenHandled}%
-                              </p>
-                              <p className="mt-1.5 text-[11px] leading-relaxed text-blue-700">
-                                แนวตอบ: {item.sampleRebuttal}
-                              </p>
-                            </div>
-                          );
-                        }}
-                      />
-                      <Bar
-                        dataKey="percentage"
-                        radius={[0, 6, 6, 0]}
-                        barSize={20}
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedObjectionId((prev) =>
+                            prev === item.id ? null : item.id
+                          )
+                        }
+                        className="w-full text-left"
                       >
-                        {heatmapData.map((entry, idx) => (
-                          <Cell
-                            key={entry.id}
-                            fill={
-                              idx === 0
-                                ? '#2563EB'
-                                : idx === 1
-                                ? '#3B82F6'
-                                : '#93C5FD'
-                            }
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-xs font-semibold leading-snug text-slate-800">
+                            {item.category}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-[#EFF4FF] px-2.5 py-0.5 text-xs font-semibold text-[#1D4ED8] tabular-nums">
+                            {formatNumber(item.percentage)}%
+                          </span>
+                        </div>
+
+                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#EFF4FF]">
+                          <div
+                            className="h-full rounded-full bg-[#1D4ED8] transition-all duration-300"
+                            style={{ width: `${barWidthPct}%` }}
                           />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-full w-full animate-pulse rounded-xl bg-slate-50" />
-                )}
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span className="tabular-nums">
+                            Win Rate เมื่อรับมือได้:{' '}
+                            <strong className="font-semibold text-slate-700">
+                              {formatNumber(item.winRateWhenHandled)}%
+                            </strong>
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 font-medium text-[#1D4ED8]">
+                            {isExpanded ? 'ซ่อนแนวตอบ' : 'ดูแนวตอบ'}
+                            <ChevronDown
+                              className={`h-3 w-3 transition-transform duration-200 ${
+                                isExpanded ? 'rotate-180' : ''
+                              }`}
+                              strokeWidth={2}
+                            />
+                          </span>
+                        </div>
+                      </button>
+
+                      {isExpanded ? (
+                        <div className="mt-2.5 rounded-lg border border-blue-200/70 bg-[#EFF4FF]/60 px-3 py-2 text-[11.5px] leading-relaxed text-slate-700">
+                          <span className="font-semibold text-[#1D4ED8]">
+                            แนวตอบ:{' '}
+                          </span>
+                          {item.sampleRebuttal}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </section>

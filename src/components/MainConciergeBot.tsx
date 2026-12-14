@@ -171,9 +171,7 @@ export function MainConciergeBot() {
   const router = useRouter();
   const {
     hydrated,
-    openDrawer,
     setOpenDrawer,
-    onboarding,
     completenessPct,
     deals,
     locale,
@@ -186,7 +184,6 @@ export function MainConciergeBot() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<BotTab>('tour');
   const [doneSteps, setDoneSteps] = useState<Record<QuickstartStepId, boolean>>(loadSavedQuickstart);
-  const [bubbleDismissed, setBubbleDismissed] = useState(false);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [draft, setDraft] = useState('');
   const [cmd, setCmd] = useState('');
@@ -199,7 +196,6 @@ export function MainConciergeBot() {
   const msgId = useRef(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
-  const prevBadgeRef = useRef(0);
 
   const alerts = useMemo(
     () => buildFollowUpAlerts(deals, localTodayIsoDate(0)),
@@ -207,32 +203,19 @@ export function MainConciergeBot() {
   );
   const badgeCount = countUrgentAlerts(alerts);
 
-  // Re-show proactive speech bubble only if new urgent follow-ups arrive
-  useEffect(() => {
-    if (badgeCount > prevBadgeRef.current) {
-      setBubbleDismissed(false);
-    }
-    prevBadgeRef.current = badgeCount;
-  }, [badgeCount]);
-
-  // Auto-open the quickstart once for first-time visitors (after onboarding is settled)
+  // Sync tourSeen state from storage; NEVER auto-open the floating sheet on page load
   useEffect(() => {
     if (!hydrated) return;
-    const seen = safeGet('local', TOUR_SEEN_KEY) === '1';
-    setTourSeen(seen);
-    if (!seen && onboarding !== null && openDrawer === 'none') {
-      setTab('tour');
-      setOpen(true);
-    }
-  }, [hydrated, onboarding, openDrawer]);
+    setTourSeen(safeGet('local', TOUR_SEEN_KEY) === '1');
+  }, [hydrated]);
 
   // Greeting once per locale change
   useEffect(() => {
     msgId.current += 1;
     const greeting =
       locale === 'th'
-        ? 'สวัสดีครับ ผมคือ AI Teammate ประจำทีมขาย ถามได้ทั้ง A1–A10, ทดลองฟรี 2 วัน, ราคาแพ็กเกจ ฿6,000–9,900/ด. และค่า AI Token แบบ Pay-per-use'
-        : 'Hi! I am your AI Teammate. Ask me about A1-A10, the 2-day Free Trial, ฿6,000-9,900/mo plans, or Pay-per-use Gemini AI Tokens.';
+        ? 'สวัสดีครับ ผมคือ AI Teammate ประจำทีมขาย ถามได้ทั้ง A1–A10, ทดลองฟรี 30 วัน, ราคาแพ็กเกจ ฿6,000–9,900/ด. และค่า AI Token แบบ Pay-per-use'
+        : 'Hi! I am your AI Teammate. Ask me about A1-A10, the 30-day Free Trial, ฿6,000-9,900/mo plans, or Pay-per-use Gemini AI Tokens.';
     setMessages([{ id: msgId.current, from: 'bot', text: greeting }]);
   }, [locale]);
 
@@ -500,7 +483,7 @@ export function MainConciergeBot() {
           ref={panelRef}
           role="dialog"
           aria-label="AI Teammate"
-          className="cso-slide-up fixed right-3 bottom-36 z-[45] flex h-[min(580px,calc(100vh-11rem))] w-[calc(100vw-1.5rem)] max-w-[404px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_14px_42px_rgba(9,9,11,0.2)] md:right-6 md:bottom-24 md:h-[min(580px,calc(100vh-7rem))]"
+          className="cso-slide-up fixed right-4 bottom-[140px] z-[45] flex h-[min(560px,calc(100vh-11rem))] w-[calc(100vw-2rem)] max-w-[380px] flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl md:right-5 md:bottom-[80px] md:h-[min(580px,calc(100vh-7rem))]"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-[#09090B] to-slate-900 px-4 py-3 text-white">
@@ -528,7 +511,7 @@ export function MainConciergeBot() {
               <HelpTip
                 title="AI Teammate"
                 what="ผู้ช่วยทีมขายอัจฉริยะ: แนะนำ Quickstart 4 ขั้นตอน ตอบคำถามระบบ A1–A10 เตือนดีลค้าง (A6) พร้อมส่ง LINE และปรับหัวข้อ Brief A7"
-                when="ใช้ตอนเริ่มทดลองใช้งาน 2 วัน ตรวจสอบดีลต้องตามประจำวัน หรือส่งแจ้งเตือน LINE ให้ทีม"
+                when="ใช้ตอนเริ่มทดลองใช้งาน 30 วัน ตรวจสอบดีลต้องตามประจำวัน หรือส่งแจ้งเตือน LINE ให้ทีม"
                 result="ช่วยทีมขายเริ่มงานได้ภายใน 5 นาทีและไม่หลุดนัดลูกค้าสำคัญ"
                 className="border-slate-700 bg-slate-800/80 text-slate-300 hover:border-blue-400 hover:bg-blue-900/60 hover:text-white"
               />
@@ -582,7 +565,7 @@ export function MainConciergeBot() {
                           Self-Serve 5 นาที
                         </span>
                         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          Free Trial 2 วัน
+                          Free Trial 30 วัน
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-sm font-semibold text-slate-900">
@@ -982,77 +965,37 @@ export function MainConciergeBot() {
         </div>
       ) : null}
 
-      {/* Digital Teammate Launcher + Proactive Speech Bubble */}
-      <div className="pointer-events-none fixed right-3 bottom-20 z-[45] flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:gap-2.5 md:right-6 md:bottom-6">
-        {!open && badgeCount > 0 && !bubbleDismissed ? (
-          <div
-            role="status"
-            className="pointer-events-auto flex max-w-[260px] items-center gap-1.5 rounded-2xl border border-blue-200 bg-white py-1.5 pr-1.5 pl-3 text-xs text-slate-800 shadow-[0_8px_24px_rgba(15,23,42,0.14)]"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setTab('alerts');
-                setOpen(true);
-              }}
-              className="flex min-w-0 items-center gap-1.5 text-left transition-colors hover:text-[#1D4ED8]"
-            >
-              <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" aria-hidden="true" />
-              <span className="font-medium leading-snug tabular-nums">
-                {locale === 'th'
-                  ? `มี ${badgeCount} ดีลต้องติดตามวันนี้ — คลิกให้ช่วยเตือน`
-                  : `${badgeCount} deals need follow-up today — click to review`}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBubbleDismissed(true)}
-              aria-label={locale === 'th' ? 'ซ่อนข้อความเตือน' : 'Dismiss reminder'}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-            >
-              <X className="h-3 w-3" strokeWidth={2} />
-            </button>
-          </div>
-        ) : null}
-
+      {/* Sleek Compact 52px Obsidian Floating Launcher (Never overlaps page CTAs) */}
+      <div className="fixed right-4 bottom-20 z-[45] md:right-5 md:bottom-5">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-label={open ? t('bot.close') : 'AI Teammate'}
           aria-expanded={open}
-          className="pointer-events-auto group relative inline-flex items-center gap-2.5 rounded-full border border-slate-800/90 bg-[#09090B] py-1.5 pr-3.5 pl-1.5 text-white shadow-[0_10px_28px_rgba(9,9,11,0.34)] transition-all hover:border-blue-500/70 hover:bg-slate-900"
-        >
-          <span className="relative flex h-9 w-9 items-center justify-center rounded-full ring-2 ring-[#1D4ED8]/70">
-            {open ? (
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
-                <X className="h-4 w-4" strokeWidth={2} />
-              </span>
-            ) : (
-              <TeammateAvatarSvg size={36} />
-            )}
-            <span
-              aria-hidden="true"
-              className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#09090B] bg-emerald-400"
-            />
-          </span>
-          <span className="flex flex-col items-start leading-tight">
-            <span className="text-xs font-semibold tracking-tight text-white">AI Teammate</span>
-            <span className="text-[10px] font-medium text-blue-300">
-              {open
+          title={
+            open
+              ? t('bot.close')
+              : badgeCount > 0
                 ? locale === 'th'
-                  ? 'ปิดหน้าต่าง'
-                  : 'Close'
-                : badgeCount > 0
-                  ? locale === 'th'
-                    ? `${badgeCount} ดีลรอติดตาม`
-                    : `${badgeCount} alerts`
-                  : locale === 'th'
-                    ? 'พร้อมช่วยขาย'
-                    : 'Online'}
+                  ? `AI Teammate · มี ${badgeCount} ดีลรอติดตาม`
+                  : `AI Teammate · ${badgeCount} follow-up alerts`
+                : 'AI Teammate'
+          }
+          className="group relative inline-flex h-[52px] w-[52px] items-center justify-center rounded-full border border-slate-800 bg-[#09090B] text-white shadow-xl transition-all hover:scale-[1.03] hover:border-[#1D4ED8] hover:bg-slate-900 active:scale-[0.98]"
+        >
+          {open ? (
+            <X className="h-5 w-5 text-white" strokeWidth={2} />
+          ) : (
+            <span className="relative flex h-10 w-10 items-center justify-center rounded-full ring-1 ring-[#1D4ED8]/60">
+              <TeammateAvatarSvg size={38} />
+              <span
+                aria-hidden="true"
+                className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#09090B] bg-emerald-400"
+              />
             </span>
-          </span>
+          )}
           {!open && badgeCount > 0 ? (
-            <span className="absolute -top-1.5 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-500 px-1 text-[10px] font-semibold text-white tabular-nums">
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[10px] leading-none font-bold text-white shadow-xs tabular-nums">
               {badgeCount}
             </span>
           ) : null}

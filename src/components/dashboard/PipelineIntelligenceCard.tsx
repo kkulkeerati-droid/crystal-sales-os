@@ -63,7 +63,7 @@ export function PipelineIntelligenceCard({
         <div
           role="tablist"
           aria-label="สลับมุมมอง Pipeline Intelligence"
-          className="inline-flex rounded-xl bg-slate-100 p-1"
+          className="inline-flex rounded-xl border border-[#E2E8F0] bg-slate-50 p-1"
         >
           <button
             type="button"
@@ -164,7 +164,7 @@ export function PipelineIntelligenceCard({
                 )}
               </div>
 
-              <div className="min-w-0 divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/50 px-4 py-1 md:col-span-5">
+              <div className="min-w-0 divide-y divide-slate-100 rounded-xl border border-[#E2E8F0] bg-slate-50/50 px-4 py-1 md:col-span-5">
                 {sourceData.map((item) => (
                   <div
                     key={item.source}
@@ -199,7 +199,7 @@ export function PipelineIntelligenceCard({
           {funnelData.map((row, idx) => (
             <div
               key={row.stage}
-              className="rounded-xl border border-slate-100 bg-slate-50/40 px-3.5 py-2.5"
+              className="rounded-xl border border-[#E2E8F0] bg-slate-50/40 px-3.5 py-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">

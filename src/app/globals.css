@@ -1,31 +1,70 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #F8FAFC;
+  /* Sale AITeamMate v5.2 Design Tokens */
+  --brand: #1D4ED8;
+  --brand-hover: #1E40AF;
+  --brand-tint: #EFF4FF;
+  --ink: #09090B;
+  --ink-2: #475569;
+  --surface: #F8FAFC;
+  --line: #E2E8F0;
+
+  /* Semantic Aliases */
+  --bg-canvas: var(--surface);
   --bg-surface: #FFFFFF;
-  --border-hairline: #E2E8F0;
-  --primary: #2563EB;
-  --text-primary: #0F172A;
-  --text-muted: #64748B;
+  --border-hairline: var(--line);
+  --primary: var(--brand);
+  --text-primary: var(--ink);
+  --text-muted: var(--ink-2);
 }
 
 @theme inline {
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-tint: var(--brand-tint);
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
+  --color-surface-canvas: var(--surface);
   --color-hairline: var(--border-hairline);
+  --color-line: var(--line);
   --color-primary: var(--primary);
-  --color-ink: var(--text-primary);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
   --color-muted: var(--text-muted);
   --font-sans: var(--font-jakarta), var(--font-thai), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 html,
 body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
+  background-color: var(--surface);
+  color: var(--ink);
   font-family: var(--font-sans);
+  line-height: 1.625;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   max-width: 100%;
   overflow-x: clip;
+}
+
+a,
+button,
+input,
+select,
+textarea {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .tabular-nums {
@@ -112,5 +151,14 @@ body {
   .cso-slide-up,
   .cso-slide-in-right {
     animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
   }
 }

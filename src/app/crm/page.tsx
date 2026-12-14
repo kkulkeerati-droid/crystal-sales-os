@@ -440,16 +440,17 @@ export default function PipelineCrmPage() {
   };
 
   return (
-    <div className="w-full max-w-full min-w-0 space-y-5">
+    <div className="w-full max-w-full min-w-0 space-y-5 pb-24">
       {/* A5: Companion vs Native Google Sheet CRM */}
       <CrmModePanel />
 
-      {/* Toolbar */}
-      <div className="w-full max-w-full min-w-0 space-y-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      {/* Studio Filter & Action Toolbar */}
+      <div className="w-full max-w-full min-w-0 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        {/* Row 1: Status Filter + View Toggle | Search + Primary Add Deal */}
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           {/* Temp Filter Tabs + View Switcher */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex max-w-full flex-wrap items-center rounded-xl border border-slate-200/80 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="inline-flex max-w-full flex-wrap items-center rounded-xl border border-slate-200/80 bg-slate-50/70 p-1">
               {(
                 [
                   { id: 'all', label: 'ทั้งหมด', count: counts.all },
@@ -464,8 +465,8 @@ export default function PipelineCrmPage() {
                   onClick={() => setTempFilter(tab.id)}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                     tempFilter === tab.id
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -473,7 +474,7 @@ export default function PipelineCrmPage() {
                     className={`rounded-md px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
                       tempFilter === tab.id
                         ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-500'
+                        : 'bg-slate-200/70 text-slate-600'
                     }`}
                   >
                     {tab.count}
@@ -487,7 +488,7 @@ export default function PipelineCrmPage() {
               <div
                 role="group"
                 aria-label="สลับมุมมองตารางและ Kanban"
-                className="inline-flex items-center rounded-xl border border-slate-200/80 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                className="inline-flex items-center rounded-xl border border-slate-200/80 bg-slate-50/70 p-1"
               >
                 <button
                   type="button"
@@ -495,8 +496,8 @@ export default function PipelineCrmPage() {
                   onClick={() => setViewMode('table')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                     viewMode === 'table'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <Table2 className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -508,8 +509,8 @@ export default function PipelineCrmPage() {
                   onClick={() => setViewMode('kanban')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                     viewMode === 'kanban'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <Kanban className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -525,9 +526,9 @@ export default function PipelineCrmPage() {
             </div>
           </div>
 
-          {/* Search + Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-0 flex-1 sm:w-52 sm:flex-none">
+          {/* Search + Primary CTA */}
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+            <div className="relative min-w-0 flex-1 sm:w-64 xl:w-72">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
                 strokeWidth={1.75}
@@ -537,18 +538,35 @@ export default function PipelineCrmPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="ค้นหาบริษัท, ผู้ติดต่อ..."
-                className="h-9 w-full rounded-xl border border-slate-200/90 bg-white pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                className="h-9 w-full rounded-xl border border-slate-200/90 bg-slate-50/50 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1D4ED8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15"
               />
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                setNewValue(String(activePreset.defaultDealValue));
+                setShowAddModal(true);
+              }}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2} />
+              เพิ่มดีล
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Secondary CSV Tools & Cold Email Strip */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-1">
               <button
                 type="button"
                 onClick={handleDownloadCsvTemplate}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
               >
                 <Download
-                  className="h-3.5 w-3.5 text-blue-600"
+                  className="h-3.5 w-3.5 text-[#1D4ED8]"
                   strokeWidth={1.75}
                 />
                 เทมเพลต CSV
@@ -572,7 +590,7 @@ export default function PipelineCrmPage() {
             <button
               type="button"
               onClick={() => csvInputRef.current?.click()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
             >
               <Upload className="h-3.5 w-3.5 text-slate-500" strokeWidth={1.75} />
               นำเข้า CSV
@@ -581,7 +599,7 @@ export default function PipelineCrmPage() {
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
             >
               <Download
                 className="h-3.5 w-3.5 text-slate-500"
@@ -589,29 +607,19 @@ export default function PipelineCrmPage() {
               />
               Export MKT CSV
             </button>
+          </div>
 
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 if (!emailDealId && deals[0]) setEmailDealId(deals[0].id);
                 setShowColdEmailModal(true);
               }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100/70"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200/80 bg-[#EFF4FF] px-3 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-blue-100/80"
             >
               <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
               Cold Email
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setNewValue(String(activePreset.defaultDealValue));
-                setShowAddModal(true);
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2} />
-              เพิ่มดีล
             </button>
 
             <HelpTip
@@ -624,16 +632,16 @@ export default function PipelineCrmPage() {
         </div>
       </div>
 
-      {/* A5 Auto-CRM Pending Drafts Banner */}
+      {/* A5 Auto-CRM Pending Drafts Banner (Crystal Blue) */}
       {pendingDraftSummary.pendingCount > 0 ? (
-        <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-2xl border border-blue-200/80 bg-[#EFF4FF] px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <AgentBadge agent="A5" />
             <StateBadge
               state="draft"
               label={`รอตรวจสอบ ${pendingDraftSummary.pendingCount} ร่าง`}
             />
-            <span className="font-medium text-amber-950">
+            <span className="font-medium text-slate-900">
               มีร่างอัปเดต CRM จากบันทึกประชุม A4 รออนุมัติ
               {pendingDraftSummary.items[0]
                 ? ` (เช่น ${pendingDraftSummary.items[0].companyName})`
@@ -648,7 +656,7 @@ export default function PipelineCrmPage() {
                 setSelectedDealId(firstItem.draft.dealId);
               }
             }}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 self-start rounded-xl bg-amber-800 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-900 sm:self-auto"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 self-start rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 sm:self-auto"
           >
             เปิดร่าง A5 รออนุมัติ ({pendingDraftSummary.pendingCount})
           </button>
@@ -726,7 +734,7 @@ export default function PipelineCrmPage() {
                                 {deal.company}
                               </p>
                               {dealPendingDrafts.length > 0 ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+                                <span className="inline-flex items-center gap-1 rounded-full border border-blue-200/80 bg-[#EFF4FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#1D4ED8]">
                                   A5 Draft ({dealPendingDrafts.length})
                                 </span>
                               ) : null}
@@ -829,7 +837,7 @@ export default function PipelineCrmPage() {
                             {deal.company}
                           </p>
                           {dealPendingDrafts.length > 0 ? (
-                            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                            <span className="inline-flex shrink-0 items-center rounded-full border border-blue-200/80 bg-[#EFF4FF] px-2 py-0.5 text-[10px] font-semibold text-[#1D4ED8]">
                               A5 Draft
                             </span>
                           ) : null}

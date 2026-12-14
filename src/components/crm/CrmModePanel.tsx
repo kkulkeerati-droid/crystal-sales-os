@@ -6,6 +6,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   CheckCircle2,
+  ChevronDown,
   Download,
   FileSpreadsheet,
   KeyRound,
@@ -37,6 +38,14 @@ const MATRIX: MatrixRow[] = [
   { name: 'Bitrix24', via: 'Inbound webhook / REST', note: 'ใช้ inbound webhook ได้ง่าย' },
 ];
 
+const SUPPORTED_WEBHOOK_CRMS = [
+  'Salesforce',
+  'HubSpot',
+  'Zoho',
+  'Pipedrive',
+  'Bitrix24',
+] as const;
+
 export const SHEET_TEMPLATE_HEADERS = [
   'Date',
   'Customer',
@@ -66,20 +75,6 @@ export function buildSheetTemplateCsv(): string {
   const head = SHEET_TEMPLATE_HEADERS.map((h) => escapeCsvCell(h)).join(',');
   const row = example.map((c) => escapeCsvCell(c)).join(',');
   return `﻿${head}\n${row}\n`;
-}
-
-function Chip({ tone, children }: { tone: 'blue' | 'slate' | 'amber'; children: React.ReactNode }) {
-  const cls =
-    tone === 'blue'
-      ? 'border-blue-200 bg-blue-50 text-blue-700'
-      : tone === 'amber'
-        ? 'border-amber-200 bg-amber-50 text-amber-800'
-        : 'border-slate-200 bg-slate-50 text-slate-600';
-  return (
-    <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${cls}`}>
-      {children}
-    </span>
-  );
 }
 
 export function CrmModePanel() {
@@ -276,7 +271,7 @@ export function CrmModePanel() {
               aria-pressed={crmMode === m.id}
               onClick={() => setCrmMode(m.id)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                crmMode === m.id ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                crmMode === m.id ? 'bg-[#1D4ED8] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               {m.label}
@@ -287,27 +282,61 @@ export function CrmModePanel() {
 
       {crmMode === 'companion' ? (
         <div className="space-y-4 p-5">
+          {/* Primary Production Integration: Outbound CRM Webhook + Make.com Blueprint */}
           {process.env.NEXT_PUBLIC_STATIC_EXPORT !== '1' ? (
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Webhook className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
-                  <h3 className="text-xs font-semibold text-slate-900">
-                    Outbound CRM Webhook (Make / Zapier / n8n → Salesforce / HubSpot)
-                  </h3>
-                  <HelpTip
-                    title="วิธีเชื่อม Make.com ไป Salesforce / HubSpot (3 ขั้นตอน)"
-                    what="1) สร้าง Scenario ใน Make.com แล้วเพิ่มโมดูล Webhooks (Custom webhook) เพื่อคัดลอก URL มาวางที่นี่ 2) ต่อโมดูล Salesforce / HubSpot / Zoho / Pipedrive (เช่น Create หรือ Update Deal/Opportunity) 3) กดส่งข้อมูลเพื่อรับ JSON ฟิลด์ deals และ meetings ไปแมปลง CRM"
-                    when="ใช้เมื่อต้องการส่งข้อมูลดีลและบันทึกประชุม (MoM) จาก Sale AITeamMate เข้าระบบ CRM เดิมขององค์กร"
-                    result="ส่ง JSON ผ่าน HTTPS จากเซิร์ฟเวอร์พร้อมลายเซ็น HMAC-SHA256 (ถ้ากรอก Secret) และป้องกัน SSRF อัตโนมัติ"
-                  />
+            <div className="space-y-4 rounded-xl border border-blue-200/70 bg-gradient-to-b from-[#EFF4FF]/60 to-white p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
+                    <Webhook className="h-4 w-4" strokeWidth={1.75} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        Outbound CRM Webhook &amp; Make.com Blueprint
+                      </h3>
+                      <HelpTip
+                        title="วิธีเชื่อม Make.com ไป Salesforce / HubSpot (3 ขั้นตอน)"
+                        what="1) สร้าง Scenario ใน Make.com แล้วเพิ่มโมดูล Webhooks (Custom webhook) เพื่อคัดลอก URL มาวางที่นี่ 2) ต่อโมดูล Salesforce / HubSpot / Zoho / Pipedrive (เช่น Create หรือ Update Deal/Opportunity) 3) กดส่งข้อมูลเพื่อรับ JSON ฟิลด์ deals และ meetings ไปแมปลง CRM"
+                        when="ใช้เมื่อต้องการส่งข้อมูลดีลและบันทึกประชุม (MoM) จาก Sale AITeamMate เข้าระบบ CRM เดิมขององค์กร"
+                        result="ส่ง JSON ผ่าน HTTPS จากเซิร์ฟเวอร์พร้อมลายเซ็น HMAC-SHA256 (ถ้ากรอก Secret) และป้องกัน SSRF อัตโนมัติ"
+                      />
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      ส่งข้อมูลดีลและบันทึกประชุม (MoM) ไปยัง CRM องค์กรแบบ Real-time ผ่าน Make.com, Zapier หรือ n8n
+                    </p>
+                  </div>
                 </div>
-                <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                <span className="inline-flex shrink-0 items-center rounded-full border border-blue-200/80 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
                   {formatNumber(deals.length)} ดีล · {formatNumber(meetingRecords.length)} MoM
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
+              {/* Compact Emerald-Accent Supported CRMs Status Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3.5 py-2.5">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0 text-emerald-600"
+                    strokeWidth={2}
+                  />
+                  <span className="text-xs font-semibold text-emerald-900">
+                    พร้อมเชื่อมต่อผ่าน Webhook / Make.com
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SUPPORTED_WEBHOOK_CRMS.map((crm) => (
+                    <span
+                      key={crm}
+                      className="inline-flex items-center gap-1 rounded-full border border-emerald-200/90 bg-white px-2.5 py-0.5 text-[11px] font-medium text-emerald-800"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {crm}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                 <div className="md:col-span-7">
                   <label
                     htmlFor="a5-crm-webhook-url"
@@ -324,7 +353,7 @@ export function CrmModePanel() {
                       safeSet('local', CRM_WEBHOOK_STORAGE_KEY, e.target.value.trim());
                     }}
                     placeholder="https://hook.eu2.make.com/... หรือ https://hooks.zapier.com/..."
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-600/15"
                   />
                 </div>
                 <div className="md:col-span-5">
@@ -342,12 +371,12 @@ export function CrmModePanel() {
                     value={crmSigningSecret}
                     onChange={(e) => setCrmSigningSecret(e.target.value)}
                     placeholder="กรอกเพื่อแนบ Header x-aiteammate-signature"
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-600/15"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3">
                 <p className="text-[11px] text-slate-500">
                   ส่งออกสูงสุด 100 ดีล และ 50 บันทึกการประชุม (Event: deal.synced)
                 </p>
@@ -355,7 +384,7 @@ export function CrmModePanel() {
                   <a
                     href="/downloads/sale-aiteammate-make-salesforce-blueprint.json"
                     download="sale-aiteammate-make-salesforce-blueprint.json"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF4FF] px-3.5 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-blue-100/80"
                   >
                     <Download className="h-3.5 w-3.5" strokeWidth={2} />
                     ดาวน์โหลด Make.com Blueprint (.json)
@@ -364,7 +393,7 @@ export function CrmModePanel() {
                     type="button"
                     disabled={crmBusy}
                     onClick={handleCrmWebhookDispatch}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
                   >
                     {crmBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -395,46 +424,89 @@ export function CrmModePanel() {
               ) : null}
             </div>
           ) : (
-            <p className="text-[11px] text-slate-400">
-              Outbound CRM Webhook พร้อมใช้งานในโหมด Cloud Server (Vercel)
-            </p>
+            <div className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3.5 py-2.5">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0 text-emerald-600"
+                    strokeWidth={2}
+                  />
+                  <span className="text-xs font-semibold text-emerald-900">
+                    พร้อมเชื่อมต่อผ่าน Webhook / Make.com
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SUPPORTED_WEBHOOK_CRMS.map((crm) => (
+                    <span
+                      key={crm}
+                      className="inline-flex items-center gap-1 rounded-full border border-emerald-200/90 bg-white px-2.5 py-0.5 text-[11px] font-medium text-emerald-800"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {crm}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500">
+                  Outbound CRM Webhook พร้อมใช้งานในโหมด Cloud Server (Vercel)
+                </p>
+                <a
+                  href="/downloads/sale-aiteammate-make-salesforce-blueprint.json"
+                  download="sale-aiteammate-make-salesforce-blueprint.json"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-[#EFF4FF] px-3 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-blue-100/80"
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={2} />
+                  ดาวน์โหลด Make.com Blueprint (.json)
+                </a>
+              </div>
+            </div>
           )}
 
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-              <Plug className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
-              {t('crm.matrix.title')}
-            </div>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
-                    <th className="px-4 py-2.5">CRM</th>
-                    <th className="px-3 py-2.5">Connect via</th>
-                    <th className="px-3 py-2.5">Read</th>
-                    <th className="px-3 py-2.5">Write</th>
-                    <th className="px-3 py-2.5">Webhook</th>
-                    <th className="px-4 py-2.5">Note</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {MATRIX.map((r) => (
-                    <tr key={r.name}>
-                      <td className="px-4 py-2.5 font-semibold text-slate-900">{r.name}</td>
-                      <td className="px-3 py-2.5 text-slate-600">{r.via}</td>
-                      <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
-                      <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
-                      <td className="px-3 py-2.5"><Chip tone="blue">Planned</Chip></td>
-                      <td className="px-4 py-2.5 text-slate-500">{r.note}</td>
+          {/* Sleek Collapsible Native OAuth 2-Way Roadmap Accordion */}
+          <details className="group rounded-xl border border-slate-200/80 bg-slate-50/40">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-medium text-[#64748B] transition-colors hover:text-slate-800 [&::-webkit-details-marker]:hidden">
+              <div className="flex items-center gap-2">
+                <Plug className="h-3.5 w-3.5 text-[#64748B]" strokeWidth={1.75} />
+                <span>Native OAuth 2-Way Sync Roadmap (HubSpot, Salesforce, Pipedrive, Zoho, Bitrix24)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#64748B]">
+                  Roadmap
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 text-[#64748B] transition-transform duration-200 group-open:rotate-180"
+                  strokeWidth={1.75}
+                />
+              </div>
+            </summary>
+
+            <div className="border-t border-slate-200/70 px-4 py-3.5">
+              <div className="overflow-x-auto rounded-lg border border-slate-200/80 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-medium tracking-wide text-[#64748B] uppercase">
+                      <th className="px-3.5 py-2">CRM</th>
+                      <th className="px-3 py-2">รูปแบบการเชื่อมต่อ (Native)</th>
+                      <th className="px-3.5 py-2">รายละเอียด</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {MATRIX.map((r) => (
+                      <tr key={r.name}>
+                        <td className="px-3.5 py-2 font-semibold text-slate-800">{r.name}</td>
+                        <td className="px-3 py-2 text-[#64748B]">{r.via}</td>
+                        <td className="px-3.5 py-2 text-[#64748B]">{r.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2.5 text-[11px] leading-relaxed text-[#64748B]">
+                ขณะนี้ใช้งานการส่งข้อมูลดีลและ MoM แบบ Real-time ได้ทันทีผ่าน Outbound CRM Webhook และ Make.com Blueprint ด้านบน ส่วนการเชื่อมต่อ OAuth 2-Way แบบ Native อยู่ในแผนพัฒนาถัดไป
+              </p>
             </div>
-            <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] leading-relaxed text-amber-900">
-              {t('crm.matrix.note')}
-            </p>
-          </div>
+          </details>
         </div>
       ) : (
         <div className="space-y-4 p-5">
