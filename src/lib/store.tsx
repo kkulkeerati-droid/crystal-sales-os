@@ -21,7 +21,7 @@ import {
   buildDealsFromPreset,
   resolveActivePreset,
 } from './industryPresets';
-import { fetchServerHealth, resolveAiMode } from './kieClient';
+import { detectAiProvider, fetchServerHealth, resolveAiMode } from './kieClient';
 import {
   bootstrapAuthenticatedWorkspace,
   loadCloudWorkspace,
@@ -819,6 +819,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
       baseUrl: kieSettings.baseUrl || DEFAULT_KIE_SETTINGS.baseUrl,
       model: kieSettings.model || DEFAULT_KIE_SETTINGS.model,
       tier: kieSettings.tier || 'demo',
+      provider: detectAiProvider(kieSettings),
       rememberKey: shouldRemember,
     };
 
@@ -865,10 +866,14 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
 
     setKieVerified(false);
     setKieSettingsState((prev) => {
+      const nextProvider =
+        prev.provider ??
+        (prev.baseUrl?.includes('openai.com') ? 'openai' : 'kie');
       const publicMeta: KieSettingsPublic = {
         baseUrl: prev.baseUrl || DEFAULT_KIE_SETTINGS.baseUrl,
         model: prev.model || DEFAULT_KIE_SETTINGS.model,
         tier: 'demo',
+        provider: nextProvider,
         rememberKey: false,
       };
       safeSet('local', CSO_STORAGE_KEYS.kiePublic, JSON.stringify(publicMeta));
@@ -876,6 +881,7 @@ export function SalesOSProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         apiKey: '',
         tier: 'demo',
+        provider: nextProvider,
         rememberKey: false,
       };
     });

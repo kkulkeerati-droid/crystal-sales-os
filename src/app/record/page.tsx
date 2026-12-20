@@ -42,6 +42,10 @@ import {
 import { buildDemoTranscriptForPersona } from '@/components/record/sampleDemo';
 import { buildMeetingRecordPayload } from '@/lib/agents/recorder';
 import { formatDuration, formatNumber, formatThaiDate } from '@/lib/formatters';
+import {
+  isGeminiApiKey,
+  transcribeAudioWithGeminiDirect,
+} from '@/lib/kieClient';
 import { TEAM_REPS } from '@/lib/mock-data';
 import { useSalesOS } from '@/lib/store';
 import { RecordsTable } from '@/components/record/RecordsTable';
@@ -62,6 +66,7 @@ import type {
 
 const MODE_LABELS: Record<TranscriptionMode, string> = {
   'server-whisper': 'โหมดถอดเสียงเซิร์ฟเวอร์',
+  'client-gemini': 'โหมดถอดเสียง Gemini ตรง (BYOK)',
   'live-speech': 'โหมดไมค์สดเบราว์เซอร์ (ไม่มีเซิร์ฟเวอร์ถอดไฟล์)',
   'text-only': 'โหมดข้อความเท่านั้น (ไม่มีเซิร์ฟเวอร์ถอดเสียง)',
 };
@@ -184,7 +189,10 @@ export default function RecordMomPage() {
     let cancelled = false;
     const hasKey = Boolean(kieSettings.apiKey.trim());
 
-    void resolveTranscriptionMode({ hasClientApiKey: hasKey }).then((mode) => {
+    void resolveTranscriptionMode({
+      hasClientApiKey: hasKey,
+      isGeminiKey: isGeminiApiKey(kieSettings.apiKey),
+    }).then((mode) => {
       if (cancelled) return;
       setTranscriptionMode(mode);
       setModeResolved(true);
@@ -268,6 +276,15 @@ export default function RecordMomPage() {
     durationSec: number | null
   ): Promise<{ ok: true; transcript: string } | { ok: false; error: string }> => {
     if (isStaticExportBuild()) {
+      const activeKey = kieSettingsRef.current.apiKey.trim();
+      if (isGeminiApiKey(activeKey)) {
+        return transcribeAudioWithGeminiDirect(
+          activeKey,
+          file,
+          filename,
+          kieSettingsRef.current.model
+        );
+      }
       return {
         ok: false,
         error:
@@ -533,7 +550,10 @@ export default function RecordMomPage() {
       );
       if (whisperRes.ok) {
         finalTranscript = whisperRes.transcript;
-        sourceLabel = 'บันทึกไมค์สด (Server Whisper)';
+        sourceLabel =
+          transcriptionModeRef.current === 'client-gemini'
+            ? 'บันทึกไมค์สด (Gemini Direct)'
+            : 'บันทึกไมค์สด (Server Whisper)';
       } else if (browserSpeechText) {
         finalTranscript = browserSpeechText;
         sourceLabel = 'บันทึกไมค์สด (Web Speech)';

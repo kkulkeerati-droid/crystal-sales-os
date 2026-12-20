@@ -38,7 +38,20 @@ import {
   sanitizePayload,
 } from '../src/lib/v4/netSafety';
 import { hasValidSecret, rateLimit } from '../src/lib/v4/apiGuard';
-import { resolveAiMode } from '../src/lib/kieClient';
+import {
+  GEMINI_MODELS,
+  KIE_MODELS,
+  detectAiProvider,
+  getAiModeDisplayLabel,
+  isGeminiApiKey,
+  resolveAiMode,
+  sendKieChat,
+  transcribeAudioWithGeminiDirect,
+} from '../src/lib/kieClient';
+import {
+  canTranscribeUploadedAudio,
+  resolveTranscriptionMode,
+} from '../src/lib/transcription';
 import {
   buildRepPerformance,
   sortReps,
@@ -851,6 +864,219 @@ test('v4-2-api-guard-secret-and-ratelimit', () => {
   assert.equal(rateLimit('unit-scope', '1.2.3.4', 2, 60_000, t0 + 61_000), true);
   return 'Constant-time secret validation + sliding window rateLimit PASS';
 });
+
+const asyncTests: Array<Promise<void>> = [];
+function testAsync(id: string, fn: () => Promise<string | void>) {
+  asyncTests.push(
+    fn().then(
+      (detail) => {
+        results.push({ id, ok: true, detail: detail || 'PASS' });
+      },
+      (err) => {
+        results.push({
+          id,
+          ok: false,
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+    )
+  );
+}
+
+test('gemini-provider-helpers', () => {
+  assert.equal(GEMINI_MODELS.length, 4);
+  assert.equal(KIE_MODELS.length, 4);
+  assert.equal(isGeminiApiKey('AIzaSyDemoKey12345'), true);
+  assert.equal(isGeminiApiKey('  AIzaSyPaddedKey  '), true);
+  assert.equal(isGeminiApiKey('sk-123456'), false);
+  assert.equal(isGeminiApiKey('kie_123456'), false);
+  assert.equal(isGeminiApiKey(''), false);
+  assert.equal(isGeminiApiKey(null), false);
+
+  // detectAiProvider priority: AIza key > explicit provider > openai baseUrl > kie
+  assert.equal(detectAiProvider({ apiKey: 'AIzaSyOverride', baseUrl: 'https://api.openai.com/v1', provider: 'kie' }), 'gemini');
+  assert.equal(detectAiProvider({ apiKey: '', baseUrl: 'https://api.kie.ai/v1', provider: 'gemini' }), 'gemini');
+  assert.equal(detectAiProvider({ apiKey: 'sk-123', baseUrl: 'https://api.kie.ai/v1', provider: 'openai' }), 'openai');
+  assert.equal(detectAiProvider({ apiKey: 'sk-123', baseUrl: 'https://api.openai.com/v1' }), 'openai');
+  assert.equal(detectAiProvider({ apiKey: 'kie_123', baseUrl: 'https://api.kie.ai/v1' }), 'kie');
+
+  // getAiModeDisplayLabel
+  assert.equal(getAiModeDisplayLabel('smart-template', { apiKey: 'AIzaSy123', baseUrl: '' }), 'Smart Template');
+  assert.equal(getAiModeDisplayLabel('kie-ai', { apiKey: 'AIzaSy123', baseUrl: '' }), 'AI (Gemini)');
+  assert.equal(getAiModeDisplayLabel('kie-ai', { apiKey: 'sk-123', baseUrl: 'https://api.openai.com/v1' }), 'AI (OpenAI)');
+  assert.equal(getAiModeDisplayLabel('kie-ai', { apiKey: 'kie_123', baseUrl: 'https://api.kie.ai/v1' }), 'AI (Kie.ai)');
+  return 'isGeminiApiKey, detectAiProvider, getAiModeDisplayLabel, GEMINI_MODELS/KIE_MODELS PASS';
+});
+
+testAsync('gemini-direct-browser-chat-and-transcription-mode', async () => {
+  const prevStatic = process.env.NEXT_PUBLIC_STATIC_EXPORT;
+  const prevFetch = globalThis.fetch;
+  process.env.NEXT_PUBLIC_STATIC_EXPORT = '1';
+
+  const secretKey = 'AIzaSySuperSecretUnitTestKey999';
+  let capturedUrl = '';
+  let capturedHeaders: Record<string, string> = {};
+  let capturedBody: Record<string, unknown> = {};
+
+  try {
+    // 1. Successful direct Gemini call (with non-gemini model -> must default to gemini-2.5-flash)
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: 'สวัสดีจาก Gemini จริง' }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const okRes = await sendKieChat(
+      {
+        apiKey: secretKey,
+        model: 'gpt-4o-mini',
+        baseUrl: 'https://api.kie.ai/v1',
+        tier: 'byok',
+        provider: 'gemini',
+        rememberKey: false,
+      },
+      [
+        { role: 'system', content: 'คุณคือโค้ชขาย B2B' },
+        { role: 'user', content: 'สวัสดีครับ' },
+        { role: 'assistant', content: 'ยินดีต้อนรับครับ' },
+        { role: 'user', content: 'ขอสรุปขั้นตอน' },
+      ],
+      320
+    );
+
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.provider, 'gemini-byok');
+    assert.equal(okRes.aiSource, 'kie-ai');
+    assert.equal(okRes.content, 'สวัสดีจาก Gemini จริง');
+    assert.ok(
+      capturedUrl.endsWith('/models/gemini-2.5-flash:generateContent'),
+      `Unexpected Gemini URL: ${capturedUrl}`
+    );
+    assert.equal(capturedUrl.includes('?key='), false, 'API key must NOT be in query string');
+    assert.equal(capturedHeaders['x-goog-api-key'], secretKey);
+    assert.deepEqual(capturedBody.systemInstruction, {
+      parts: [{ text: 'คุณคือโค้ชขาย B2B' }],
+    });
+    assert.deepEqual(capturedBody.contents, [
+      { role: 'user', parts: [{ text: 'สวัสดีครับ' }] },
+      { role: 'model', parts: [{ text: 'ยินดีต้อนรับครับ' }] },
+      { role: 'user', parts: [{ text: 'ขอสรุปขั้นตอน' }] },
+    ]);
+    assert.deepEqual(capturedBody.generationConfig, {
+      temperature: 0.6,
+      maxOutputTokens: 320,
+    });
+
+    // 2. HTTP 429 Thai Free-Tier rate-limit message
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+
+    const rateRes = await sendKieChat(
+      {
+        apiKey: secretKey,
+        model: 'gemini-2.5-flash',
+        baseUrl: 'https://api.kie.ai/v1',
+        tier: 'byok',
+        provider: 'gemini',
+        rememberKey: false,
+      },
+      [{ role: 'user', content: 'test 429' }]
+    );
+    assert.equal(rateRes.ok, false);
+    assert.ok(rateRes.error?.includes('429'), 'Expected 429 Thai message');
+    assert.ok(rateRes.error?.includes('gemini-2.5-flash-lite'), 'Expected lite fallback hint');
+
+    // 3. Secret redaction on 403 error echoing raw key
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ error: { message: `Invalid key ${secretKey}` } }),
+        { status: 403, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    const errRes = await sendKieChat(
+      {
+        apiKey: secretKey,
+        model: 'gemini-2.5-flash',
+        baseUrl: 'https://api.kie.ai/v1',
+        tier: 'byok',
+        provider: 'gemini',
+        rememberKey: false,
+      },
+      [{ role: 'user', content: 'test 403' }]
+    );
+    assert.equal(errRes.ok, false);
+    assert.equal(errRes.error?.includes(secretKey), false, 'Raw Gemini API key leaked in error!');
+    assert.ok(errRes.error?.includes('[REDACTED]'), 'Expected [REDACTED] marker in error');
+
+    // 4. resolveTranscriptionMode in static export
+    assert.equal(canTranscribeUploadedAudio('client-gemini'), true);
+    const geminiMode = await resolveTranscriptionMode({
+      hasClientApiKey: true,
+      isGeminiKey: true,
+    });
+    assert.equal(geminiMode, 'client-gemini');
+
+    const nonGeminiMode = await resolveTranscriptionMode({
+      hasClientApiKey: true,
+      isGeminiKey: false,
+    });
+    assert.notEqual(nonGeminiMode, 'client-gemini');
+
+    // 5. transcribeAudioWithGeminiDirect rejects > 14MB cleanly
+    const oversizedBlob = new Blob([new Uint8Array(14 * 1024 * 1024 + 1)], {
+      type: 'audio/mpeg',
+    });
+    const bigAudioRes = await transcribeAudioWithGeminiDirect(
+      secretKey,
+      oversizedBlob,
+      'big.mp3',
+      'gemini-2.5-flash'
+    );
+    assert.equal(bigAudioRes.ok, false);
+    if (!bigAudioRes.ok) {
+      assert.ok(bigAudioRes.error.includes('14 MB'));
+    }
+
+    // 6. transcribeAudioWithGeminiDirect rejects EMPTY_AUDIO honestly
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'EMPTY_AUDIO' }] } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+    const emptyAudioRes = await transcribeAudioWithGeminiDirect(
+      secretKey,
+      new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }),
+      'silence.mp3',
+      'gemini-2.5-flash'
+    );
+    assert.equal(emptyAudioRes.ok, false);
+
+    return 'Direct Gemini chat (x-goog-api-key, systemInstruction, contents, 429, redact), client-gemini mode, >14MB & EMPTY_AUDIO guards PASS';
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevStatic === undefined) delete process.env.NEXT_PUBLIC_STATIC_EXPORT;
+    else process.env.NEXT_PUBLIC_STATIC_EXPORT = prevStatic;
+  }
+});
+
+await Promise.all(asyncTests);
 
 let failed = 0;
 for (const r of results) {

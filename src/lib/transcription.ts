@@ -15,16 +15,20 @@ export function hasBrowserSpeechRecognition(): boolean {
 }
 
 export function canTranscribeUploadedAudio(mode: TranscriptionMode): boolean {
-  return mode === 'server-whisper';
+  return mode === 'server-whisper' || mode === 'client-gemini';
 }
 
 export async function resolveTranscriptionMode(opts: {
   hasClientApiKey: boolean;
   isAuthenticatedCloud?: boolean;
+  isGeminiKey?: boolean;
 }): Promise<TranscriptionMode> {
   const hasLiveSpeech = hasBrowserSpeechRecognition();
 
   if (isStaticExportBuild()) {
+    if (opts.hasClientApiKey && opts.isGeminiKey) {
+      return 'client-gemini';
+    }
     return hasLiveSpeech ? 'live-speech' : 'text-only';
   }
 
@@ -34,6 +38,10 @@ export async function resolveTranscriptionMode(opts: {
 
   if (hasServer && (opts.hasClientApiKey || (serverReady && opts.isAuthenticatedCloud !== false))) {
     return 'server-whisper';
+  }
+
+  if (opts.hasClientApiKey && opts.isGeminiKey) {
+    return 'client-gemini';
   }
 
   return hasLiveSpeech ? 'live-speech' : 'text-only';

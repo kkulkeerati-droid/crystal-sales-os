@@ -294,6 +294,8 @@ export interface DealV2Fields {
 
 export type AiMode = 'smart-template' | 'kie-ai';
 
+export type AiProvider = 'gemini' | 'kie' | 'openai';
+
 export interface AiSourced {
   aiSource: AiMode;
 }
@@ -308,7 +310,11 @@ export interface RoleplayRecord {
   objectionsHandled?: number;
 }
 
-export type TranscriptionMode = 'server-whisper' | 'live-speech' | 'text-only';
+export type TranscriptionMode =
+  | 'server-whisper'
+  | 'client-gemini'
+  | 'live-speech'
+  | 'text-only';
 
 export type KieTier = 'demo' | 'byok' | 'enterprise';
 
@@ -316,6 +322,7 @@ export interface KieSettingsPublic {
   baseUrl?: string;
   model?: string;
   tier?: KieTier;
+  provider?: AiProvider;
   rememberKey: boolean;
 }
 
@@ -324,6 +331,7 @@ export interface KieSettings extends KieSettingsPublic {
   model: string;
   baseUrl: string;
   tier: KieTier;
+  provider?: AiProvider;
   rememberKey: boolean;
 }
 

@@ -1,4 +1,105 @@
-import type { AiMode, KieSettings } from './types';
+import type { AiMode, AiProvider, KieSettings } from './types';
+
+export const GEMINI_MODELS = [
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (แนะนำ — ฟรี & เร็ว)' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (ประหยัดโควต้าสูงสุด)' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (วิเคราะห์ซับซ้อน)' },
+  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (สำรอง)' },
+] as const;
+
+export const KIE_MODELS = [
+  'gpt-4o-mini',
+  'gpt-4o',
+  'gemini-2.5-flash',
+  'claude-3-5-sonnet',
+] as const;
+
+export const GEMINI_FREE_TIER_429_MESSAGE =
+  'โควต้า Gemini API (Free Tier) เต็มชั่วคราว (429) — รอ 30–60 วินาที หรือสลับเป็นรุ่น gemini-2.5-flash-lite';
+
+const GEMINI_DIRECT_MAX_AUDIO_BYTES = 14 * 1024 * 1024;
+const GEMINI_TRANSCRIBE_PROMPT =
+  'ถอดเสียงการสนทนาขาย/ประชุมนี้เป็นข้อความภาษาไทย (หรืออังกฤษตามที่พูดจริง) แบบตรงตามเสียงพูดที่สุด แยกบรรทัดตามผู้พูดหากได้ยินชัดเจน ห้ามแต่งเรื่องเพิ่มหรือเติมข้อความที่ไม่ได้พูด หากไม่มีเสียงพูดเลยให้ตอบว่า EMPTY_AUDIO';
+
+export function isGeminiApiKey(apiKey?: string | null): boolean {
+  return Boolean(apiKey?.trim().startsWith('AIza'));
+}
+
+export function detectAiProvider(
+  settings: Pick<KieSettings, 'apiKey' | 'baseUrl' | 'provider'>
+): AiProvider {
+  if (isGeminiApiKey(settings.apiKey)) return 'gemini';
+  if (
+    settings.provider === 'gemini' ||
+    settings.provider === 'kie' ||
+    settings.provider === 'openai'
+  ) {
+    return settings.provider;
+  }
+  if (settings.baseUrl?.includes('openai.com')) return 'openai';
+  return 'kie';
+}
+
+export function getAiModeDisplayLabel(
+  aiMode: AiMode,
+  settings: Pick<KieSettings, 'apiKey' | 'baseUrl' | 'provider'>
+): string {
+  if (aiMode === 'smart-template') return 'Smart Template';
+  const provider = detectAiProvider(settings);
+  if (provider === 'gemini') return 'AI (Gemini)';
+  if (provider === 'openai') return 'AI (OpenAI)';
+  return 'AI (Kie.ai)';
+}
+
+function resolveGeminiModel(rawModel?: string): string {
+  const trimmed = rawModel?.trim() || '';
+  return trimmed.startsWith('gemini-') ? trimmed : 'gemini-2.5-flash';
+}
+
+function normalizeAudioMime(mimeType: string, filename: string): string {
+  const lower = (mimeType || '').toLowerCase().split(';')[0].trim();
+  if (lower && lower !== 'application/octet-stream') {
+    if (lower === 'video/webm') return 'audio/webm';
+    if (lower === 'audio/x-m4a' || lower === 'audio/m4a') return 'audio/mp4';
+    if (lower === 'audio/x-wav') return 'audio/wav';
+    return lower;
+  }
+  const ext = filename.toLowerCase().split('.').pop() || '';
+  const map: Record<string, string> = {
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    mp4: 'audio/mp4',
+    wav: 'audio/wav',
+    webm: 'audio/webm',
+    ogg: 'audio/ogg',
+  };
+  return map[ext] || 'audio/mpeg';
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function extractGeminiText(payload: Record<string, unknown>): string {
+  const candidates = Array.isArray(payload.candidates) ? payload.candidates : [];
+  const first = candidates[0] as
+    | { content?: { parts?: Array<{ text?: unknown }> } }
+    | undefined;
+  const parts = Array.isArray(first?.content?.parts) ? first.content.parts : [];
+  return parts
+    .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+    .join('')
+    .trim();
+}
 
 export interface KieChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -160,7 +261,8 @@ export async function sendKieChat(
   }
 
   const baseUrl = normalizeBaseUrl(settings.baseUrl);
-  const model = settings.model.trim() || 'gemini-3.1-flash-lite';
+  const isGemini = detectAiProvider(settings) === 'gemini' || isGeminiApiKey(apiKey);
+  const model = settings.model.trim() || (isGemini ? 'gemini-2.5-flash' : 'gpt-4o-mini');
   const tryServerProxy = !isStaticExport && (Boolean(apiKey) || options?.allowServerSession !== false);
 
   // 1. Try Next.js server AI route (/api/ai/chat) — supports Authenticated Cloud Server Key (Gemini/Kie/OpenAI) & BYOK
@@ -232,6 +334,154 @@ export async function sendKieChat(
   }
 
   // 2. Static host fallback: direct browser BYOK call
+  if (isGemini) {
+    const geminiModel = resolveGeminiModel(settings.model);
+    const systemParts: Array<{ text: string }> = [];
+    const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+
+    for (const m of messages) {
+      const text = String(m.content ?? '').trim();
+      if (!text) continue;
+      if (m.role === 'system') {
+        systemParts.push({ text });
+      } else {
+        contents.push({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text }],
+        });
+      }
+    }
+
+    if (contents.length === 0) {
+      contents.push({ role: 'user', parts: [{ text: 'สวัสดี' }] });
+    }
+
+    try {
+      const directRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          geminiModel
+        )}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify({
+            ...(systemParts.length > 0 ? { systemInstruction: { parts: systemParts } } : {}),
+            contents,
+            generationConfig: {
+              temperature: 0.6,
+              maxOutputTokens: maxTokens,
+            },
+          }),
+        }
+      );
+
+      if (directRes.status === 429) {
+        return {
+          ok: false,
+          mode: 'demo',
+          aiSource: 'smart-template',
+          content: '',
+          error: redactSecret(GEMINI_FREE_TIER_429_MESSAGE, apiKey),
+        };
+      }
+
+      if (directRes.status === 400 || directRes.status === 401 || directRes.status === 403) {
+        const rawErr = await directRes.text().catch(() => '');
+        let detail = '';
+        try {
+          const parsedErr = JSON.parse(rawErr) as { error?: { message?: unknown } };
+          if (typeof parsedErr.error?.message === 'string') {
+            detail = parsedErr.error.message.trim();
+          }
+        } catch {
+          detail = rawErr.trim();
+        }
+        return {
+          ok: false,
+          mode: 'demo',
+          aiSource: 'smart-template',
+          content: '',
+          error: redactSecret(
+            `Gemini API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน (${directRes.status})${
+              detail ? `: ${detail}` : ''
+            } — กรุณาตรวจสอบคีย์ AIza... หรือสลับเป็น Smart Template`,
+            apiKey
+          ),
+        };
+      }
+
+      if (!isJsonResponse(directRes)) {
+        return {
+          ok: false,
+          mode: 'demo',
+          aiSource: 'smart-template',
+          content: '',
+          error: redactSecret(
+            `Gemini API ตอบกลับไม่ถูกต้อง (${directRes.status}) — ระบบสลับเป็น Smart Template ให้อัตโนมัติ`,
+            apiKey
+          ),
+        };
+      }
+
+      const data = (await directRes.json()) as Record<string, unknown>;
+      if (directRes.ok) {
+        const text = extractGeminiText(data);
+        if (text) {
+          return {
+            ok: true,
+            mode: 'live',
+            aiSource: 'kie-ai',
+            provider: 'gemini-byok',
+            content: text,
+          };
+        }
+        return {
+          ok: false,
+          mode: 'demo',
+          aiSource: 'smart-template',
+          content: '',
+          error: 'Gemini ไม่ได้ส่งข้อความตอบกลับ — ระบบสลับเป็น Smart Template ให้อัตโนมัติ',
+        };
+      }
+
+      const apiErrMsg =
+        typeof data.error === 'object' &&
+        data.error !== null &&
+        'message' in data.error
+          ? String((data.error as { message?: unknown }).message)
+          : '';
+      return {
+        ok: false,
+        mode: 'demo',
+        aiSource: 'smart-template',
+        content: '',
+        error: redactSecret(
+          `ไม่สามารถเรียกใช้งาน Gemini API ได้ในขณะนี้ (${directRes.status})${
+            apiErrMsg ? `: ${apiErrMsg}` : ''
+          } — สลับเป็น Smart Template`,
+          apiKey
+        ),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      return {
+        ok: false,
+        mode: 'demo',
+        aiSource: 'smart-template',
+        content: '',
+        error: redactSecret(
+          `ไม่สามารถเชื่อมต่อ Gemini API ตรงจากเบราว์เซอร์ได้${
+            msg ? ` (${msg})` : ''
+          } — ระบบสลับเป็น Smart Template ให้อัตโนมัติ`,
+          apiKey
+        ),
+      };
+    }
+  }
+
   try {
     const directRes = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -329,8 +579,11 @@ export async function testKieConnection(
   );
 
   if (chatRes.ok) {
+    const geminiModel = resolveGeminiModel(settings.model);
     const providerLabel =
-      chatRes.provider === 'gemini'
+      chatRes.provider === 'gemini-byok'
+        ? `Gemini API (${geminiModel})`
+        : chatRes.provider === 'gemini'
         ? 'Gemini 2.5 Flash (Server)'
         : chatRes.provider === 'kie'
         ? 'Kie.ai (Server)'
@@ -367,4 +620,120 @@ export async function testKieConnection(
       redactSecret(chatRes.error || '', apiKey) ||
       'ไม่สามารถเชื่อมต่อ AI ได้ — ระบบทำงานในโหมด Smart Template อัตโนมัติ',
   };
+}
+
+export async function transcribeAudioWithGeminiDirect(
+  apiKey: string,
+  file: Blob,
+  filename: string,
+  model?: string
+): Promise<{ ok: true; transcript: string } | { ok: false; error: string }> {
+  const key = apiKey.trim();
+  if (!key) {
+    return {
+      ok: false,
+      error: 'กรุณากรอก Gemini API Key (AIza...) ก่อนถอดเสียงจากไฟล์',
+    };
+  }
+
+  if (file.size > GEMINI_DIRECT_MAX_AUDIO_BYTES) {
+    return {
+      ok: false,
+      error:
+        'ไฟล์เสียงมีขนาดเกิน 14 MB สำหรับการถอดเสียงตรงจากเบราว์เซอร์ กรุณาตัดแบ่งไฟล์ให้เล็กลงหรืออัปโหลดผ่านโหมดเซิร์ฟเวอร์',
+    };
+  }
+
+  const geminiModel = resolveGeminiModel(model);
+  const cleanMime = normalizeAudioMime(file.type, filename);
+
+  try {
+    const buf = await file.arrayBuffer();
+    const base64Audio = bytesToBase64(new Uint8Array(buf));
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        geminiModel
+      )}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: GEMINI_TRANSCRIBE_PROMPT },
+                {
+                  inline_data: {
+                    mime_type: cleanMime,
+                    data: base64Audio,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 4096,
+          },
+        }),
+      }
+    );
+
+    if (res.status === 429) {
+      return {
+        ok: false,
+        error: redactSecret(GEMINI_FREE_TIER_429_MESSAGE, key),
+      };
+    }
+
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      await res.text().catch(() => '');
+      return {
+        ok: false,
+        error: redactSecret(
+          `Gemini API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ถอดเสียง (${res.status}) — กรุณาตรวจสอบคีย์ AIza...`,
+          key
+        ),
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: redactSecret(
+          `ถอดเสียงด้วย Gemini ไม่สำเร็จ (HTTP ${res.status}) ระบบจะไม่สร้างบันทึกจำลอง กรุณาวางข้อความแทน`,
+          key
+        ),
+      };
+    }
+
+    const data = (await res.json()) as Record<string, unknown>;
+    const transcript = extractGeminiText(data);
+
+    if (!transcript || transcript === 'EMPTY_AUDIO') {
+      return {
+        ok: false,
+        error:
+          'ไม่พบข้อความเสียงพูดในไฟล์ที่อัปโหลด ระบบจะไม่สร้างบันทึกการประชุมจำลอง กรุณาตรวจสอบไฟล์เสียงหรือใช้แท็บวางข้อความแทน',
+      };
+    }
+
+    return { ok: true, transcript };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    return {
+      ok: false,
+      error: redactSecret(
+        `เชื่อมต่อ Gemini API เพื่อถอดเสียงไม่สำเร็จ${
+          msg ? ` (${msg})` : ''
+        } ระบบจะไม่สร้างบันทึกการประชุมจำลอง กรุณาวางข้อความแทน`,
+        key
+      ),
+    };
+  }
 }

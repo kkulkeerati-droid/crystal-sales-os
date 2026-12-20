@@ -17,6 +17,7 @@ import {
   LOSS_REASON_LABELS,
   SCHEMA_VERSION,
   type ActivityKind,
+  type AiProvider,
   type BantFlags,
   type BusinessPersona,
   type CaseStudy,
@@ -80,6 +81,7 @@ export const DEFAULT_KIE_SETTINGS: KieSettings = {
   model: 'gpt-4o-mini',
   baseUrl: 'https://api.kie.ai/v1',
   tier: 'demo',
+  provider: 'kie',
   rememberKey: false,
 };
 
@@ -116,6 +118,28 @@ const VALID_KIE_TIERS: readonly KieTier[] = [
   'byok',
   'enterprise',
 ] as const;
+
+const VALID_AI_PROVIDERS: readonly AiProvider[] = [
+  'gemini',
+  'kie',
+  'openai',
+] as const;
+
+function inferAiProvider(
+  rawProvider: unknown,
+  apiKey?: string,
+  baseUrl?: string
+): AiProvider {
+  if (apiKey?.trim().startsWith('AIza')) return 'gemini';
+  if (
+    typeof rawProvider === 'string' &&
+    (VALID_AI_PROVIDERS as readonly string[]).includes(rawProvider)
+  ) {
+    return rawProvider as AiProvider;
+  }
+  if (baseUrl?.includes('openai.com')) return 'openai';
+  return 'kie';
+}
 
 const VALID_CRM_NAMES: readonly CrmName[] = [
   'hubspot',
@@ -1160,6 +1184,7 @@ function migrateKieSettingsStorage(): {
     baseUrl: DEFAULT_KIE_SETTINGS.baseUrl,
     model: DEFAULT_KIE_SETTINGS.model,
     tier: DEFAULT_KIE_SETTINGS.tier,
+    provider: DEFAULT_KIE_SETTINGS.provider,
     rememberKey: false,
   };
 
@@ -1174,10 +1199,11 @@ function migrateKieSettingsStorage(): {
           const strayKey = parsed.apiKey.trim();
           safeSet('session', CSO_STORAGE_KEYS.kieSessionKey, strayKey);
         }
+        const parsedBaseUrl = isNonEmptyString(parsed.baseUrl)
+          ? parsed.baseUrl.trim()
+          : DEFAULT_KIE_SETTINGS.baseUrl;
         publicMeta = {
-          baseUrl: isNonEmptyString(parsed.baseUrl)
-            ? parsed.baseUrl.trim()
-            : DEFAULT_KIE_SETTINGS.baseUrl,
+          baseUrl: parsedBaseUrl,
           model: isNonEmptyString(parsed.model)
             ? parsed.model.trim()
             : DEFAULT_KIE_SETTINGS.model,
@@ -1186,6 +1212,7 @@ function migrateKieSettingsStorage(): {
             (VALID_KIE_TIERS as readonly string[]).includes(parsed.tier)
               ? (parsed.tier as KieTier)
               : DEFAULT_KIE_SETTINGS.tier,
+          provider: inferAiProvider(parsed.provider, undefined, parsedBaseUrl),
           rememberKey: Boolean(parsed.rememberKey),
         };
       }
@@ -1219,6 +1246,12 @@ function migrateKieSettingsStorage(): {
           (VALID_KIE_TIERS as readonly string[]).includes(parsedLegacy.tier)
         ) {
           publicMeta.tier = parsedLegacy.tier as KieTier;
+        }
+        if (
+          typeof parsedLegacy.provider === 'string' &&
+          (VALID_AI_PROVIDERS as readonly string[]).includes(parsedLegacy.provider)
+        ) {
+          publicMeta.provider = parsedLegacy.provider as AiProvider;
         }
 
         if (legacyKey) {
@@ -1274,10 +1307,17 @@ function migrateKieSettingsStorage(): {
       : 'byok'
     : 'demo';
 
+  const effectiveProvider = inferAiProvider(
+    publicMeta.provider,
+    resolvedApiKey,
+    publicMeta.baseUrl
+  );
+
   const cleanPublic: KieSettingsPublic = {
     baseUrl: publicMeta.baseUrl || DEFAULT_KIE_SETTINGS.baseUrl,
     model: publicMeta.model || DEFAULT_KIE_SETTINGS.model,
     tier: effectiveTier,
+    provider: effectiveProvider,
     rememberKey: Boolean(publicMeta.rememberKey && resolvedApiKey),
   };
 
@@ -1289,6 +1329,7 @@ function migrateKieSettingsStorage(): {
       model: cleanPublic.model || DEFAULT_KIE_SETTINGS.model,
       baseUrl: cleanPublic.baseUrl || DEFAULT_KIE_SETTINGS.baseUrl,
       tier: effectiveTier,
+      provider: effectiveProvider,
       rememberKey: cleanPublic.rememberKey,
     },
     kieVerified: false,

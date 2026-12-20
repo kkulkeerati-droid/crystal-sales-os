@@ -46,6 +46,7 @@ import {
   localTodayIsoDate,
 } from '@/lib/formatters';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
+import { getAiModeDisplayLabel } from '@/lib/kieClient';
 import { useSalesOS } from '@/lib/store';
 import { navKeyFromHref } from '@/lib/v3/i18n';
 import type { AgentId, AgentStageGroup, Deal } from '@/lib/types';
@@ -328,6 +329,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     storageBlocked,
     storageQuotaWarning,
     aiMode,
+    kieSettings,
     persona,
     activePreset,
     completenessPct,
@@ -534,12 +536,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const isKieAiActive = aiMode === 'kie-ai';
-  const aiModeLabel = isKieAiActive ? 'AI (Kie.ai)' : 'Smart Template';
-  const aiBadgeClass = isKieAiActive
+  const isAiActive = aiMode === 'kie-ai';
+  const aiModeLabel = getAiModeDisplayLabel(aiMode, kieSettings);
+  const sidebarAiShortLabel =
+    aiModeLabel === 'AI (Gemini)'
+      ? 'Gemini'
+      : aiModeLabel === 'AI (OpenAI)'
+      ? 'OpenAI'
+      : aiModeLabel === 'AI (Kie.ai)'
+      ? 'Kie.ai'
+      : 'Template';
+  const aiBadgeClass = isAiActive
     ? 'border-blue-200 bg-blue-50 text-blue-700'
     : 'border-slate-200 bg-slate-100 text-slate-700';
-  const aiDotClass = isKieAiActive ? 'bg-blue-600' : 'bg-slate-400';
+  const aiDotClass = isAiActive
+    ? aiModeLabel === 'AI (Gemini)'
+      ? 'bg-emerald-500'
+      : 'bg-blue-600'
+    : 'bg-slate-400';
 
   const kbItemCount =
     knowledge.productFiles.length + knowledge.caseStudies.length;
@@ -742,7 +756,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors hover:opacity-90 ${aiBadgeClass}`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${aiDotClass}`} />
-              <span>{isKieAiActive ? 'Kie.ai' : 'Template'}</span>
+              <span>{sidebarAiShortLabel}</span>
             </button>
           </div>
         </div>
@@ -858,9 +872,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
               <HelpTip
                 title="สถานะการทำงาน AI ปัจจุบัน"
-                what="Smart Template คือสูตรข้อความและข้อมูลอุตสาหกรรมสำเร็จรูปโดยไม่ได้เรียก AI ส่วน AI (Kie.ai) คือการเชื่อมต่อโมเดลจริงด้วยคีย์ของคุณ"
+                what="Smart Template คือสูตรข้อความสำเร็จรูปโดยไม่ได้เรียก AI ส่วน AI (Gemini), AI (Kie.ai) และ AI (OpenAI) คือการเชื่อมต่อโมเดลจริงด้วย Gemini API (ฟรี/เสียเงิน) หรือ Kie.ai / OpenAI Key"
                 when="สังเกตป้ายนี้เพื่อทราบว่าผลลัพธ์มาจากเทมเพลตหรือโมเดล AI จริง"
-                result="คลิกที่ป้ายเพื่อเปิดหน้าตั้งค่า API Key และสำรองข้อมูล"
+                result="คลิกที่ป้ายเพื่อเปิดหน้าตั้งค่าผู้ให้บริการ API Key และสำรองข้อมูล"
               />
             </div>
 
@@ -896,7 +910,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ) : null}
               </button>
 
-              {/* Kie.ai Settings */}
+              {/* AI Provider Settings */}
               <button
                 type="button"
                 onClick={() => setOpenDrawer('settings')}
@@ -1333,7 +1347,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
 
-      {/* 3. Kie.ai Settings & Backup Modal */}
+      {/* 3. AI Settings & Backup Modal */}
       <SettingsBackupModal
         isOpen={openDrawer === 'settings'}
         onClose={closeDrawer}
@@ -1408,9 +1422,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </li>
                   <li>
                     <span className="font-medium text-slate-800">
-                      Smart Template vs AI (Kie.ai):
+                      Smart Template vs AI จริง (Gemini API / Kie.ai):
                     </span>{' '}
-                    Smart Template ทำงานออฟไลน์ได้ทันที ส่วน AI (Kie.ai) จะเรียกโมเดลจริงเมื่อตั้งค่าและยืนยัน API Key
+                    Smart Template ทำงานออฟไลน์ได้ทันที ส่วน AI (Gemini), AI (Kie.ai) หรือ AI (OpenAI) จะเรียกโมเดลจริงเมื่อตั้งค่าและยืนยัน API Key (รองรับ Gemini Key ฟรีจาก AI Studio)
                   </li>
                   <li>
                     <span className="font-medium text-slate-800">

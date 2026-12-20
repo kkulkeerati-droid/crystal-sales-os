@@ -55,11 +55,8 @@ async function callGeminiChat(
   opts: { model?: string; temperature: number; maxTokens: number; timeoutMs: number }
 ): Promise<ChatCompletionResult> {
   const requested = opts.model?.trim() || '';
-  const defaultModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.1-flash-lite';
-  const model =
-    requested.startsWith('gemini-') && !requested.startsWith('gemini-2.5-')
-      ? requested
-      : defaultModel;
+  const defaultModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = requested.startsWith('gemini-') ? requested : defaultModel;
 
   const systemParts: Array<{ text: string }> = [];
   const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
@@ -102,15 +99,21 @@ async function callGeminiChat(
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
+      await res.text().catch(() => '');
+      if (res.status === 429) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'GEMINI_RATE_LIMITED',
+          error:
+            'โควต้า Gemini API (Free Tier) เต็มชั่วคราว (429) — รอ 30–60 วินาที หรือสลับเป็นรุ่น gemini-2.5-flash-lite',
+        };
+      }
       return {
         ok: false,
-        status: res.status === 429 ? 429 : 502,
+        status: 502,
         code: 'GEMINI_UPSTREAM_ERROR',
-        error: redact(
-          `Gemini API ตอบกลับผิดพลาด (HTTP ${res.status})${errText ? '' : ''}`,
-          apiKey
-        ),
+        error: redact(`Gemini API ตอบกลับผิดพลาด (HTTP ${res.status})`, apiKey),
       };
     }
 
@@ -389,7 +392,7 @@ async function transcribeWithGemini(
   mimeType: string,
   timeoutMs: number
 ): Promise<AudioTranscribeResult> {
-  const model = process.env.GEMINI_AUDIO_MODEL?.trim() || 'gemini-3.1-flash-lite';
+  const model = process.env.GEMINI_AUDIO_MODEL?.trim() || 'gemini-2.5-flash';
   const cleanMime = normalizeAudioMime(mimeType, filename);
   const inlineThresholdBytes = 14 * 1024 * 1024;
 
@@ -481,9 +484,18 @@ async function transcribeWithGemini(
     );
 
     if (!genRes.ok) {
+      if (genRes.status === 429) {
+        return {
+          ok: false,
+          status: 429,
+          code: 'GEMINI_RATE_LIMITED',
+          error:
+            'โควต้า Gemini API (Free Tier) เต็มชั่วคราว (429) — รอ 30–60 วินาที หรือสลับเป็นรุ่น gemini-2.5-flash-lite',
+        };
+      }
       return {
         ok: false,
-        status: genRes.status === 429 ? 429 : 502,
+        status: 502,
         code: 'GEMINI_TRANSCRIBE_ERROR',
         error: `ถอดเสียงด้วย Gemini ไม่สำเร็จ (HTTP ${genRes.status})`,
       };

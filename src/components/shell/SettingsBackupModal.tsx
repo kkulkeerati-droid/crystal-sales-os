@@ -7,12 +7,14 @@ import {
   Check,
   Database,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   HardDrive,
   KeyRound,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -24,14 +26,24 @@ import {
   formatNumber,
   formatThaiDate,
 } from '@/lib/formatters';
-import { testKieConnection } from '@/lib/kieClient';
+import {
+  GEMINI_MODELS,
+  KIE_MODELS,
+  detectAiProvider,
+  isGeminiApiKey,
+  testKieConnection,
+} from '@/lib/kieClient';
 import { STORAGE_QUOTA_LIMIT_BYTES } from '@/lib/storage';
 import { useSalesOS } from '@/lib/store';
 import type {
+  AiProvider,
   BackupImportMode,
   BackupSummary,
   WorkspaceBackupV1,
 } from '@/lib/types';
+
+const DEFAULT_KIE_BASE_URL = 'https://api.kie.ai/v1';
+const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 import { PlanQuotaCard } from './PlanQuotaCard';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -128,6 +140,44 @@ export function SettingsBackupModal({
   if (!isOpen) return null;
 
   const trimmedKey = kieSettings.apiKey.trim();
+  const activeProvider: AiProvider = detectAiProvider(kieSettings);
+  const isGeminiProvider = activeProvider === 'gemini';
+  const selectedModel = isGeminiProvider
+    ? GEMINI_MODELS.some((m) => m.id === kieSettings.model)
+      ? kieSettings.model
+      : GEMINI_MODELS[0]?.id ?? 'gemini-2.5-flash'
+    : (KIE_MODELS as readonly string[]).includes(kieSettings.model)
+    ? kieSettings.model
+    : KIE_MODELS[0] ?? 'gpt-4o-mini';
+
+  const handleSelectProvider = (nextProvider: 'gemini' | 'kie') => {
+    setKieVerified(false);
+    setKeyActionNotice(null);
+    setHealthStatus(null);
+    if (nextProvider === 'gemini') {
+      setKieSettings((prev) => ({
+        ...prev,
+        provider: 'gemini',
+        model: prev.model.startsWith('gemini-')
+          ? prev.model
+          : 'gemini-2.5-flash',
+      }));
+      return;
+    }
+    setKieSettings((prev) => ({
+      ...prev,
+      provider: 'kie',
+      baseUrl:
+        prev.baseUrl &&
+        !prev.baseUrl.includes('generativelanguage.googleapis.com')
+          ? prev.baseUrl
+          : DEFAULT_KIE_BASE_URL,
+      model: (KIE_MODELS as readonly string[]).includes(prev.model)
+        ? prev.model
+        : 'gpt-4o-mini',
+    }));
+  };
+
   const storageStatusMeta = !trimmedKey
     ? {
         label: 'ยังไม่ได้ตั้งค่า',
@@ -292,7 +342,7 @@ export function SettingsBackupModal({
               </h2>
               <HelpTip
                 title="ตั้งค่า AI และสำรองข้อมูล"
-                what="จัดการ Kie.ai API Key อย่างปลอดภัยและส่งออก/นำเข้าข้อมูลพื้นที่ทำงานเป็นไฟล์ .json"
+                what="จัดการ Google Gemini API Key (ฟรี/เสียเงิน) หรือ Kie.ai / OpenAI API Key อย่างปลอดภัย และส่งออก/นำเข้าข้อมูลพื้นที่ทำงานเป็นไฟล์ .json"
                 when="ใช้เมื่อต้องการสลับจาก Smart Template เป็น AI จริง หรือย้ายข้อมูลข้ามเครื่อง"
                 result="คีย์ถูกเก็บเฉพาะในเบราว์เซอร์ของคุณและไม่รวมในไฟล์สำรอง"
               />
@@ -356,10 +406,10 @@ export function SettingsBackupModal({
                       โหมดการทำงาน
                     </span>
                     <HelpTip
-                      title="โหมด Smart Template vs AI (Kie.ai)"
-                      what="เลือกได้ระหว่าง Smart Template (เทมเพลตสำเร็จรูปไม่ใช้คีย์) หรือ BYOK / Enterprise เพื่อเชื่อม AI จริง"
-                      when="ใช้ BYOK เมื่อมี Kie.ai API Key ของตนเอง"
-                      result="ป้ายสถานะด้านบนจะแสดง Smart Template หรือ AI (Kie.ai) ตามโหมดจริง"
+                      title="โหมด Smart Template vs AI จริง (Gemini API / Kie.ai)"
+                      what="เลือกได้ระหว่าง Smart Template (เทมเพลตสำเร็จรูปไม่ใช้คีย์) หรือ BYOK / Enterprise เพื่อเชื่อม Gemini API (ฟรี/เสียเงิน) หรือ Kie.ai / OpenAI"
+                      when="ใช้ BYOK เมื่อมี Google Gemini API Key (ฟรีจาก AI Studio ได้) หรือ Kie.ai API Key ของตนเอง"
+                      result="ป้ายสถานะด้านบนจะแสดง Smart Template, AI (Gemini), AI (Kie.ai) หรือ AI (OpenAI) ตามโหมดจริง"
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -390,6 +440,68 @@ export function SettingsBackupModal({
                   </div>
                 </div>
 
+                {/* AI Provider Selector */}
+                <div>
+                  <div className="mb-1.5 flex items-center gap-1.5">
+                    <span className="text-xs font-medium text-slate-700">
+                      ผู้ให้บริการ AI (AI Provider)
+                    </span>
+                    <HelpTip
+                      title="เลือกผู้ให้บริการ AI"
+                      what="สลับระหว่าง Google Gemini API (ใช้ฟรีได้ผ่าน Google AI Studio) และ Kie.ai / OpenAI"
+                      when="เลือก Google Gemini API หากต้องการเริ่มต้นฟรีด้วยคีย์ AIza... หรือเลือก Kie.ai / OpenAI เมื่อใช้คีย์ตระกูล sk- / kie_"
+                      result="ระบบจะปรับช่องกรอกคีย์ รายการโมเดล และ Endpoint ให้อัตโนมัติ และตรวจจับคีย์ AIza... ให้ทันทีเมื่อวาง"
+                    />
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="ผู้ให้บริการ AI"
+                    className="grid grid-cols-2 gap-2"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={isGeminiProvider}
+                      onClick={() => handleSelectProvider('gemini')}
+                      className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors ${
+                        isGeminiProvider
+                          ? 'border-blue-600 bg-blue-50 text-blue-800'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Sparkles
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isGeminiProvider ? 'text-blue-600' : 'text-slate-400'
+                        }`}
+                        strokeWidth={1.75}
+                      />
+                      <span className="truncate">
+                        <span className="hidden sm:inline">Google </span>Gemini API
+                      </span>
+                      <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-emerald-700">
+                        ใช้ฟรีได้
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!isGeminiProvider}
+                      onClick={() => handleSelectProvider('kie')}
+                      className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors ${
+                        !isGeminiProvider
+                          ? 'border-blue-600 bg-blue-50 text-blue-800'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <KeyRound
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          !isGeminiProvider ? 'text-blue-600' : 'text-slate-400'
+                        }`}
+                        strokeWidth={1.75}
+                      />
+                      <span className="truncate">Kie.ai / OpenAI</span>
+                    </button>
+                  </div>
+                </div>
+
                 {/* API Key Input + Storage Status */}
                 <div>
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -397,7 +509,9 @@ export function SettingsBackupModal({
                       htmlFor="kie-api-key"
                       className="text-xs font-medium text-slate-700"
                     >
-                      Kie.ai API Key
+                      {isGeminiProvider
+                        ? 'Google Gemini API Key'
+                        : 'Kie.ai / OpenAI API Key'}
                     </label>
                     <span
                       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${storageStatusMeta.badgeClass}`}
@@ -417,13 +531,30 @@ export function SettingsBackupModal({
                         setKieVerified(false);
                         setKeyActionNotice(null);
                         const val = e.target.value;
+                        const detectedGemini = isGeminiApiKey(val);
                         setKieSettings((prev) => ({
                           ...prev,
                           apiKey: val,
-                          tier: val.trim() ? (prev.tier === 'enterprise' ? 'enterprise' : 'byok') : 'demo',
+                          ...(detectedGemini
+                            ? {
+                                provider: 'gemini' as const,
+                                model: prev.model.startsWith('gemini-')
+                                  ? prev.model
+                                  : 'gemini-2.5-flash',
+                              }
+                            : {}),
+                          tier: val.trim()
+                            ? prev.tier === 'enterprise'
+                              ? 'enterprise'
+                              : 'byok'
+                            : 'demo',
                         }));
                       }}
-                      placeholder="เช่น kie_live_xxxxxxxxxxxx (เว้นว่างเพื่อใช้ Smart Template)"
+                      placeholder={
+                        isGeminiProvider
+                          ? 'เช่น AIzaSyxxxxxxxxxxxxxxxxx (ใช้คีย์ฟรีจาก AI Studio ได้)'
+                          : 'เช่น kie_live_xxxx หรือ sk-xxxx (เว้นว่างเพื่อใช้ Smart Template)'
+                      }
                       className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
                     />
                     <button
@@ -439,6 +570,39 @@ export function SettingsBackupModal({
                       )}
                     </button>
                   </div>
+
+                  {/* Gemini Free Tier Callout */}
+                  {isGeminiProvider ? (
+                    <div className="mt-2.5 rounded-xl border border-emerald-200/90 bg-emerald-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-950">
+                      <div className="flex items-start gap-2">
+                        <Sparkles
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600"
+                          strokeWidth={1.75}
+                        />
+                        <div className="min-w-0 space-y-1.5">
+                          <p>
+                            ใช้ Gemini API Key แบบฟรี (Free Tier) จาก Google AI Studio ได้ทันที ไม่ต้องผูกบัตรเครดิต ใช้ได้ทั้งแชท วิเคราะห์ประชุม MoM และถอดเสียงบนเว็บนี้โดยตรง แนะนำรุ่น{' '}
+                            <span className="font-mono text-[11px] font-semibold">
+                              gemini-2.5-flash
+                            </span>{' '}
+                            หรือ{' '}
+                            <span className="font-mono text-[11px] font-semibold">
+                              gemini-2.5-flash-lite
+                            </span>
+                          </p>
+                          <a
+                            href="https://aistudio.google.com/api-keys"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-blue-700 underline decoration-blue-300 underline-offset-2 transition-colors hover:text-blue-800 hover:decoration-blue-500"
+                          >
+                            <span>รับคีย์ฟรีที่ Google AI Studio</span>
+                            <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
 
                   {/* Remember key checkbox + Clear API Key button */}
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -496,16 +660,24 @@ export function SettingsBackupModal({
                     </label>
                     <select
                       id="kie-model"
-                      value={kieSettings.model}
-                      onChange={(e) =>
-                        setKieSettings({ model: e.target.value })
-                      }
+                      value={selectedModel}
+                      onChange={(e) => {
+                        setKieVerified(false);
+                        setKieSettings({ model: e.target.value });
+                      }}
                       className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
                     >
-                      <option value="gpt-4o-mini">gpt-4o-mini</option>
-                      <option value="gpt-4o">gpt-4o</option>
-                      <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                      <option value="claude-3-5-sonnet">claude-3-5-sonnet</option>
+                      {isGeminiProvider
+                        ? GEMINI_MODELS.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))
+                        : KIE_MODELS.map((modelId) => (
+                            <option key={modelId} value={modelId}>
+                              {modelId}
+                            </option>
+                          ))}
                     </select>
                   </div>
 
@@ -514,18 +686,30 @@ export function SettingsBackupModal({
                       htmlFor="kie-base-url"
                       className="mb-1.5 block text-xs font-medium text-slate-700"
                     >
-                      Base URL
+                      {isGeminiProvider ? 'Google API Endpoint' : 'Base URL'}
                     </label>
-                    <input
-                      id="kie-base-url"
-                      type="url"
-                      value={kieSettings.baseUrl}
-                      onChange={(e) => {
-                        setKieVerified(false);
-                        setKieSettings({ baseUrl: e.target.value });
-                      }}
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
-                    />
+                    {isGeminiProvider ? (
+                      <input
+                        id="kie-base-url"
+                        type="url"
+                        value={GEMINI_BASE_URL}
+                        readOnly
+                        disabled
+                        title="เชื่อมต่อตรงกับ Google Generative Language API"
+                        className="h-10 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-[11px] text-slate-500"
+                      />
+                    ) : (
+                      <input
+                        id="kie-base-url"
+                        type="url"
+                        value={kieSettings.baseUrl}
+                        onChange={(e) => {
+                          setKieVerified(false);
+                          setKieSettings({ baseUrl: e.target.value });
+                        }}
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -805,10 +989,10 @@ export function SettingsBackupModal({
                   {checkingHealth ? 'กำลังตรวจสอบ...' : 'ทดสอบการเชื่อมต่อ'}
                 </button>
                 <HelpTip
-                  title="ทดสอบการเชื่อมต่อ Kie.ai"
-                  what="ตรวจสอบความพร้อมของคีย์ที่กรอกและสถานะเซิร์ฟเวอร์"
-                  when="กดหลังกรอก API Key หรือเปลี่ยน Base URL / โมเดล"
-                  result="หากยืนยันสำเร็จ ป้ายสถานะจะเปลี่ยนเป็น AI (Kie.ai) ทันที"
+                  title="ทดสอบการเชื่อมต่อ AI"
+                  what="ตรวจสอบความพร้อมของ Gemini API (ฟรี/เสียเงิน) หรือ Kie.ai / OpenAI Key และสถานะเซิร์ฟเวอร์"
+                  when="กดหลังกรอก API Key หรือเปลี่ยนผู้ให้บริการ / โมเดล / Base URL"
+                  result="หากยืนยันสำเร็จ ป้ายสถานะจะเปลี่ยนเป็น AI (Gemini), AI (Kie.ai) หรือ AI (OpenAI) ทันที"
                 />
               </div>
             ) : (
