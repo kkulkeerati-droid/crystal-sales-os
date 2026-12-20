@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeftRight,
   ArrowUpRight,
@@ -12,14 +13,19 @@ import {
   Check,
   ChevronDown,
   CheckCircle2,
+  ClipboardCheck,
+  Clock,
   Download,
   FileSpreadsheet,
   Flame,
   Globe,
   Headphones,
   Scale,
+  ShieldCheck,
   SlidersHorizontal,
+  Target,
   TrendingUp,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -43,6 +49,11 @@ import {
 } from '@/lib/agents/coaching';
 import { analyzeWinLoss } from '@/lib/agents/winloss';
 import { weightedForecast } from '@/lib/forecast';
+import {
+  computeForecastGrid,
+  selectWeeklyInspectionDeals,
+  type DealHealthRiskKind,
+} from '@/lib/salesIntelligence';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
 import { MONTHLY_STATS, WEEKLY_STATS } from '@/lib/mock-data';
 import {
@@ -76,6 +87,57 @@ const PILLAR_BAR_COLORS: Record<'people' | 'price' | 'product', string> = {
   price: 'bg-sky-500',
   product: 'bg-slate-400',
 };
+
+const RISK_BADGE_META: Record<
+  DealHealthRiskKind,
+  { label: string; className: string }
+> = {
+  logging_gap: {
+    label: 'Logging Gap',
+    className: 'border-sky-200 bg-sky-50 text-sky-700',
+  },
+  neglected_deal: {
+    label: 'Neglected Deal',
+    className: 'border-rose-200 bg-rose-50 text-rose-700',
+  },
+  single_threaded: {
+    label: 'Single-Threaded',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
+  velocity_slip: {
+    label: 'Velocity Slip',
+    className: 'border-orange-200 bg-orange-50 text-orange-800',
+  },
+  healthy: {
+    label: 'Healthy',
+    className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  },
+};
+
+function getHealthScorePillClass(score: number): string {
+  if (score >= 75) {
+    return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  }
+  if (score >= 50) {
+    return 'border-amber-200 bg-amber-50 text-amber-700';
+  }
+  return 'border-rose-200 bg-rose-50 text-rose-700';
+}
+
+function renderRiskIcon(kind: DealHealthRiskKind) {
+  switch (kind) {
+    case 'logging_gap':
+      return <ClipboardCheck className="h-3 w-3 shrink-0" strokeWidth={1.75} />;
+    case 'neglected_deal':
+      return <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.75} />;
+    case 'single_threaded':
+      return <Users className="h-3 w-3 shrink-0" strokeWidth={1.75} />;
+    case 'velocity_slip':
+      return <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />;
+    default:
+      return <ShieldCheck className="h-3 w-3 shrink-0" strokeWidth={1.75} />;
+  }
+}
 
 function buildWebsiteIntel(
   deal: Deal,
@@ -112,6 +174,7 @@ export default function DashboardPage() {
   const [briefDownloaded, setBriefDownloaded] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showLegacy, setShowLegacy] = useState(false);
+  const [showInspectionList, setShowInspectionList] = useState(true);
   const [crmPipelineOverride, setCrmPipelineOverride] = useState<
     boolean | null
   >(null);
@@ -128,6 +191,11 @@ export default function DashboardPage() {
   const chartData = period === 'weekly' ? WEEKLY_STATS : MONTHLY_STATS;
 
   const forecast = useMemo(() => weightedForecast(deals), [deals]);
+  const forecastGrid = useMemo(() => computeForecastGrid(deals), [deals]);
+  const weeklyInspectionDeals = useMemo(
+    () => selectWeeklyInspectionDeals(deals, 8),
+    [deals]
+  );
 
   const metrics = useMemo(() => {
     const activeDeals = deals.filter((d) => d.stage !== 'lost');
@@ -836,6 +904,303 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Executive 45-Min Weekly Pipeline Inspection & Forecast Grid */}
+      <section
+        aria-label="โหมดตรวจ Pipeline รายสัปดาห์ (45 นาที) & Forecast Grid"
+        className="min-w-0 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
+              <Activity className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </span>
+            <h2 className="text-sm font-semibold text-slate-900">
+              โหมดตรวจ Pipeline รายสัปดาห์ (45 นาที) &amp; Forecast Grid
+            </h2>
+            <HelpTip
+              title="โหมดตรวจ Pipeline รายสัปดาห์ (45 นาที)"
+              what="สรุปตัวเลขคาดการณ์ยอดขาย 4 ระดับ (Commit, Best Case, AI Predicted, At-Risk Value) พร้อมคัดดีลที่คะแนนสุขภาพต่ำสุด 6-8 ดีลแรกมาซักถามในประชุมประจำสัปดาห์"
+              when="ใช้เปิดนำประชุม Weekly Pipeline Review 45 นาที เพื่อตัดสินใจให้ไวว่าดีลไหนจะปิดจริงและดีลไหนต้องช่วยแก้จุดติดขัด"
+              result="เห็นมูลค่าเสี่ยงและสาเหตุหลักรายดีล (Logging Gap, Neglected Deal, Single-Threaded, Velocity Slip) พร้อมกดเข้าไปจัดการใน A5 CRM ได้ทันที"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="hidden items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-600 tabular-nums sm:inline-flex">
+              <Clock className="h-3 w-3 text-slate-400" strokeWidth={1.75} />
+              Closed Won: {formatThb(forecastGrid.closedWon)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowInspectionList((v) => !v)}
+              aria-expanded={showInspectionList}
+              aria-controls="weekly-inspection-list"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-slate-50"
+            >
+              <span>
+                {showInspectionList
+                  ? 'ซ่อนรายชื่อดีลเสี่ยง'
+                  : `ดูดีลเสี่ยง Top ${weeklyInspectionDeals.length}`}
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                  showInspectionList ? 'rotate-180' : ''
+                }`}
+                strokeWidth={1.75}
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* Forecast Grid: 4 Executive Metric Tiles */}
+        <div className="grid grid-cols-1 gap-3 border-b border-slate-100 bg-slate-50/40 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4">
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                Commit
+              </span>
+              <ShieldCheck
+                className="h-4 w-4 text-emerald-600"
+                strokeWidth={1.75}
+              />
+            </div>
+            <p className="mt-2.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">
+              {formatThb(forecastGrid.commit)}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              ดีลขั้นเจรจา / มั่นใจปิดตามแผน
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                Best Case
+              </span>
+              <Target className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+            </div>
+            <p className="mt-2.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">
+              {formatThb(forecastGrid.bestCase)}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              ดีลขั้นเสนอราคา / กรณีดีที่สุด
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold tracking-wide text-blue-700 uppercase">
+                AI Predicted
+              </span>
+              <TrendingUp
+                className="h-4 w-4 text-blue-600"
+                strokeWidth={1.75}
+              />
+            </div>
+            <p className="mt-2.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">
+              {formatThb(forecastGrid.aiPredicted)}
+            </p>
+            <p className="mt-1 text-[11px] text-blue-700/80 tabular-nums">
+              Pipeline ทั่วไป {formatThb(forecastGrid.pipeline)}
+            </p>
+          </div>
+
+          <div
+            className={`rounded-xl border p-4 ${
+              forecastGrid.atRiskValue > 0
+                ? 'border-rose-200/90 bg-rose-50/40'
+                : 'border-[#E2E8F0] bg-white'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className={`text-[11px] font-semibold tracking-wide uppercase ${
+                  forecastGrid.atRiskValue > 0
+                    ? 'text-rose-700'
+                    : 'text-slate-500'
+                }`}
+              >
+                At-Risk Value
+              </span>
+              <AlertTriangle
+                className={`h-4 w-4 ${
+                  forecastGrid.atRiskValue > 0
+                    ? 'text-rose-600'
+                    : 'text-slate-400'
+                }`}
+                strokeWidth={1.75}
+              />
+            </div>
+            <p
+              className={`mt-2.5 text-xl font-semibold tracking-tight tabular-nums ${
+                forecastGrid.atRiskValue > 0
+                  ? 'text-rose-900'
+                  : 'text-slate-900'
+              }`}
+            >
+              {formatThb(forecastGrid.atRiskValue)}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              มูลค่าดีลเสี่ยงหรือ Health &lt; 60
+            </p>
+          </div>
+        </div>
+
+        {/* Collapsible Top 6-8 At-Risk Deals List */}
+        {showInspectionList ? (
+          <div id="weekly-inspection-list">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3 sm:px-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Top {weeklyInspectionDeals.length} ดีลเสี่ยงสูงสุดประจำสัปดาห์
+                </h3>
+                <span className="font-mono text-[10.5px] text-slate-400 tabular-nums">
+                  เรียงจาก Health Score ต่ำสุด → มูลค่าสูงสุด
+                </span>
+              </div>
+              <Link
+                href="/crm"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+              >
+                เปิดหน้า A5 CRM ทั้งหมด
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </Link>
+            </div>
+
+            {weeklyInspectionDeals.length === 0 ? (
+              <div className="px-6 py-8 text-center text-xs text-slate-500">
+                ยังไม่มีดีลที่เปิดอยู่สำหรับตรวจในสัปดาห์นี้
+              </div>
+            ) : (
+              <>
+                {/* Mobile Card List (< md) */}
+                <div className="divide-y divide-slate-100 md:hidden">
+                  {weeklyInspectionDeals.map(({ deal, health }) => {
+                    const riskMeta = RISK_BADGE_META[health.riskKind];
+                    const scoreClass = getHealthScorePillClass(health.score);
+                    return (
+                      <div key={deal.id} className="space-y-2.5 px-5 py-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-slate-900">
+                              {deal.company}
+                            </p>
+                            <p className="truncate text-xs text-slate-500">
+                              {deal.owner} · {STAGE_LABELS[deal.stage]}
+                            </p>
+                          </div>
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${scoreClass}`}
+                          >
+                            {health.score}/100
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${riskMeta.className}`}
+                          >
+                            {renderRiskIcon(health.riskKind)}
+                            {riskMeta.label}
+                          </span>
+                          <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                            {formatThb(deal.value)}
+                          </span>
+                        </div>
+
+                        <p className="text-xs leading-relaxed text-slate-600">
+                          {health.reasons[0] ?? health.riskLabel}
+                        </p>
+
+                        <Link
+                          href="/crm"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700"
+                        >
+                          ตรวจใน A5 CRM
+                          <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table (md+) */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-[11px] font-medium tracking-wide text-slate-400 uppercase">
+                        <th className="px-6 py-2.5">บริษัท / ผู้ดูแล</th>
+                        <th className="px-4 py-2.5 text-right">มูลค่า</th>
+                        <th className="px-4 py-2.5 text-center">CRM Health</th>
+                        <th className="px-4 py-2.5">สัญญาณเสี่ยง</th>
+                        <th className="px-4 py-2.5">สาเหตุหลัก</th>
+                        <th className="px-6 py-2.5 text-right">ตรวจสอบ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {weeklyInspectionDeals.map(({ deal, health }) => {
+                        const riskMeta = RISK_BADGE_META[health.riskKind];
+                        const scoreClass = getHealthScorePillClass(health.score);
+                        return (
+                          <tr
+                            key={deal.id}
+                            className="transition-colors hover:bg-slate-50/70"
+                          >
+                            <td className="px-6 py-3">
+                              <p className="font-semibold text-slate-900">
+                                {deal.company}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                {deal.owner} · {STAGE_LABELS[deal.stage]}
+                              </p>
+                            </td>
+                            <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-900 tabular-nums">
+                              {formatThb(deal.value)}
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${scoreClass}`}
+                              >
+                                {health.score}/100
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${riskMeta.className}`}
+                              >
+                                {renderRiskIcon(health.riskKind)}
+                                {riskMeta.label}
+                              </span>
+                            </td>
+                            <td className="max-w-[260px] px-4 py-3 text-slate-600">
+                              <p className="line-clamp-1">
+                                {health.reasons[0] ?? health.riskLabel}
+                              </p>
+                            </td>
+                            <td className="px-6 py-3 text-right whitespace-nowrap">
+                              <Link
+                                href="/crm"
+                                className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
+                              >
+                                ตรวจดีล
+                                <ArrowUpRight
+                                  className="h-3 w-3"
+                                  strokeWidth={1.75}
+                                />
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
       </section>
 
       {/* CRM Pipeline Intelligence & Velocity (A5 Add-on) */}

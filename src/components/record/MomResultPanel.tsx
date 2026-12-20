@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
+  BarChart3,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -23,8 +24,10 @@ import {
   formatPercent,
   formatThb,
 } from '@/lib/formatters';
+import { analyzeCallScorecard } from '@/lib/salesIntelligence';
 import {
   OBJECTION_CATEGORY_LABELS,
+  type CallScorecardMetrics,
   type LeadTemp,
   type MeetingObjection,
   type MeetingSkills,
@@ -69,6 +72,7 @@ export interface MomResultPanelProps {
   onAddStuckQuestion: (question: string) => void;
   onRemoveStuckQuestion: (index: number) => void;
   skills: MeetingSkills;
+  callScorecard?: CallScorecardMetrics;
   savedHubResult: SavedDataHubConfirmation | null;
   onSaveToDataHub: () => void;
   onRematchRolePlay: () => void;
@@ -108,12 +112,17 @@ export function MomResultPanel({
   onAddStuckQuestion,
   onRemoveStuckQuestion,
   skills,
+  callScorecard,
   savedHubResult,
   onSaveToDataHub,
   onRematchRolePlay,
 }: MomResultPanelProps) {
   const isKieAi = result.aiSource === 'kie-ai';
   const [newQuestionInput, setNewQuestionInput] = useState('');
+
+  const scorecard =
+    callScorecard ??
+    analyzeCallScorecard(editableTranscript.trim() || result.transcript);
 
   const skillBars = [
     { label: 'Discovery (การค้นหาปัญหา)', score: skills.discovery },
@@ -545,6 +554,153 @@ export function MomResultPanel({
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Call Scorecard: 80/20 Talk Ratio & Anti-Interrogation */}
+          <div className="mt-6 space-y-3.5 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <BarChart3
+                  className="h-3.5 w-3.5 shrink-0 text-blue-600"
+                  strokeWidth={1.75}
+                />
+                <h3 className="truncate text-xs font-semibold text-slate-900">
+                  Call Scorecard (วิเคราะห์จังหวะการคุย 80/20 & Anti-Interrogation)
+                </h3>
+                <HelpTip
+                  title="วิเคราะห์จังหวะการคุย 80/20 & Anti-Interrogation"
+                  what="วัดสัดส่วนการพูดของเซลส์เทียบลูกค้า การไม่ยิงคำถามติดกันแบบสอบปากคำ (Q->A->Comment) และการเชื่อมโยงผลลัพธ์แทนการอ่านสเปก"
+                  when="ตรวจสอบอัตโนมัติจากข้อความบทสนทนาจริง (ยิ่งระบุผู้พูด เซลส์:/ลูกค้า: ยิ่งแม่นยำ)"
+                  result="ช่วยให้หัวหน้าทีมขายโค้ชจังหวะการฟังและตั้งคำถามได้อย่างตรงจุด"
+                />
+              </div>
+
+              <span
+                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ${
+                  scorecard.overallScore >= 80
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : scorecard.overallScore >= 60
+                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                      : 'border-rose-200 bg-rose-50 text-rose-700'
+                }`}
+              >
+                รวม {scorecard.overallScore}/100
+              </span>
+            </div>
+
+            {/* Talk Ratio Rep vs Customer */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-medium text-slate-700">
+                  อัตราพูดของเซลส์ vs ลูกค้า
+                </span>
+                <span className="font-semibold text-slate-900 tabular-nums">
+                  {scorecard.talkRatioRepPct}% / {scorecard.talkRatioCustomerPct}%
+                  <span
+                    className={`ml-1.5 font-normal ${
+                      scorecard.talkRatioRepPct <= 35
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    (เป้า &lt;=35%)
+                  </span>
+                </span>
+              </div>
+              <div
+                aria-label={`สัดส่วนการพูด เซลส์ ${scorecard.talkRatioRepPct}% ลูกค้า ${scorecard.talkRatioCustomerPct}%`}
+                className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-200"
+              >
+                <div
+                  className={`h-full transition-all ${
+                    scorecard.talkRatioRepPct <= 35
+                      ? 'bg-blue-600'
+                      : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${scorecard.talkRatioRepPct}%` }}
+                />
+                <div
+                  className="h-full bg-slate-900/80 transition-all"
+                  style={{ width: `${scorecard.talkRatioCustomerPct}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10.5px] text-slate-500 tabular-nums">
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      scorecard.talkRatioRepPct <= 35
+                        ? 'bg-blue-600'
+                        : 'bg-amber-500'
+                    }`}
+                  />
+                  เซลส์ {scorecard.talkRatioRepPct}%
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-900/80" />
+                  ลูกค้า {scorecard.talkRatioCustomerPct}%
+                </span>
+              </div>
+            </div>
+
+            {/* 3 Core Coaching Metrics */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                <p className="text-[10px] font-medium leading-tight text-slate-500">
+                  Anti-Interrogation
+                  <span className="block text-[9.5px] text-slate-400">
+                    (Q-&gt;A-&gt;Comment)
+                  </span>
+                </p>
+                <p className="mt-1 text-base font-semibold text-slate-900 tabular-nums">
+                  {scorecard.antiInterrogationScore}
+                  <span className="ml-0.5 text-[10.5px] font-normal text-slate-400">
+                    /100
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                <p className="text-[10px] font-medium leading-tight text-slate-500">
+                  Outcome vs Feature-Dump
+                  <span className="block text-[9.5px] text-slate-400">
+                    (ผลลัพธ์เทียบสเปก)
+                  </span>
+                </p>
+                <p className="mt-1 text-base font-semibold text-slate-900 tabular-nums">
+                  {scorecard.outcomeVsSpecScore}
+                  <span className="ml-0.5 text-[10.5px] font-normal text-slate-400">
+                    /100
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                <p className="text-[10px] font-medium leading-tight text-slate-500">
+                  จำนวนคำถาม
+                  <span className="block text-[9.5px] text-slate-400">
+                    (คำถามเปิดคัดกรอง)
+                  </span>
+                </p>
+                <p className="mt-1 text-base font-semibold text-slate-900 tabular-nums">
+                  {scorecard.questionCount}
+                  <span className="ml-0.5 text-[10.5px] font-normal text-slate-500">
+                    ข้อ
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            {/* Thai Coaching Verdict */}
+            <div
+              className={`rounded-lg border px-3 py-2 text-[11.5px] leading-relaxed ${
+                scorecard.overallScore >= 80
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : scorecard.overallScore >= 60
+                    ? 'border-blue-200 bg-blue-50/70 text-slate-800'
+                    : 'border-amber-200 bg-amber-50/80 text-amber-900'
+              }`}
+            >
+              <span className="font-semibold">คำแนะนำโค้ช: </span>
+              {scorecard.verdict}
+            </div>
           </div>
         </div>
 

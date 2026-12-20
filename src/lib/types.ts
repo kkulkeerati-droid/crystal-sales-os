@@ -37,6 +37,53 @@ export interface BantFlags {
   timeline: boolean;
 }
 
+export interface MeddicFlags {
+  metrics: boolean;
+  economicBuyer: boolean;
+  decisionCriteria: boolean;
+  decisionProcess: boolean;
+  identifyPain: boolean;
+  champion: boolean;
+  paperProcess: boolean;
+}
+
+export type StakeholderRole =
+  | 'owner'
+  | 'specifier'
+  | 'purchasing'
+  | 'approver'
+  | 'dealer';
+
+export type StakeholderStance = 'champion' | 'neutral' | 'blocker';
+
+export interface BuyingStakeholder {
+  id: string;
+  name: string;
+  role: StakeholderRole;
+  stance: StakeholderStance;
+  notes?: string;
+}
+
+export interface PdpaConsentAudit {
+  recordingConsent: boolean;
+  aiProcessingConsent: boolean;
+  coachingConsent: boolean;
+  noExternalShareConsent: boolean;
+  consentedAt: string;
+}
+
+export interface CallScorecardMetrics {
+  talkRatioRepPct: number;
+  talkRatioCustomerPct: number;
+  questionCount: number;
+  antiInterrogationScore: number;
+  outcomeVsSpecScore: number;
+  overallScore: number;
+  verdict: string;
+}
+
+export type ForecastCategory = 'commit' | 'best_case' | 'pipeline';
+
 export type ActivityKind =
   | 'note'
   | 'stage_change'
@@ -207,6 +254,8 @@ export interface MeetingRecord {
   stuckQuestions: StuckQuestion[];
   skills: MeetingSkills;
   transcript?: string;
+  pdpaConsent?: PdpaConsentAudit;
+  callScorecard?: CallScorecardMetrics;
 }
 
 export type CrmDraftStatus = 'draft' | 'applied' | 'dismissed';
@@ -563,6 +612,16 @@ export interface Deal extends DealV2Fields {
   nextBestActions: NextBestActionTones;
   rebuttal: string;
   notes?: string;
+  meddic?: MeddicFlags;
+  stakeholders?: BuyingStakeholder[];
+  stageEvidence?: string;
+  quoteVersion?: number;
+  doNotContact?: boolean;
+  forecastCategory?: ForecastCategory;
+  taxId?: string;
+  pp20Registered?: boolean;
+  creditDays?: number;
+  whtApplicable?: boolean;
 }
 
 export interface WeeklyStat {

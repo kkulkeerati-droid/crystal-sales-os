@@ -20,10 +20,11 @@ export const PIPELINE_COLUMNS = [
   'next_followup_date',
   'activity_log_summary',
   'updated_at',
+  'days_overdue',
 ] as const;
 
 export const APPS_SCRIPT_TEMPLATE = `/**
- * Sale AITeamMate - Google Sheets CRM (2-Way Sync Web App)
+ * Sale AITeamMate - Google Sheets CRM (2-Way Sync Web App v2)
  *
  * Setup:
  * 1. Open your Google Sheet -> Extensions -> Apps Script
@@ -34,7 +35,8 @@ export const APPS_SCRIPT_TEMPLATE = `/**
  */
 
 var SHEET_NAME = 'Pipeline';
-var SERVICE_NAME = 'Sale AITeamMate Google Sheets CRM';
+var ARCHIVE_SHEET_NAME = 'Archive_WonLost';
+var SERVICE_NAME = 'Sale AITeamMate Google Sheets CRM v2';
 var HEADERS = [
   'deal_id',
   'company',
@@ -49,8 +51,10 @@ var HEADERS = [
   'next_step',
   'next_followup_date',
   'activity_log_summary',
-  'updated_at'
+  'updated_at',
+  'days_overdue'
 ];
+var ARCHIVE_HEADERS = HEADERS.concat(['archived_at', 'archived_stage']);
 
 function jsonResponse_(payload) {
   return ContentService
@@ -71,8 +75,52 @@ function getPipelineSheet_() {
       .setBackground('#EFF6FF')
       .setFontColor('#0F172A');
     sheet.setFrozenRows(1);
+    applyOverdueFormatting_(sheet);
+  } else if (sheet.getLastColumn() < HEADERS.length) {
+    sheet.getRange(1, HEADERS.length).setValue('days_overdue').setFontWeight('bold');
+    applyOverdueFormatting_(sheet);
   }
   return sheet;
+}
+
+function getArchiveSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(ARCHIVE_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(ARCHIVE_SHEET_NAME);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, ARCHIVE_HEADERS.length).setValues([ARCHIVE_HEADERS]);
+    sheet.getRange(1, 1, 1, ARCHIVE_HEADERS.length)
+      .setFontWeight('bold')
+      .setBackground('#F1F5F9')
+      .setFontColor('#0F172A');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function applyOverdueFormatting_(sheet) {
+  try {
+    var range = sheet.getRange('A2:O1000');
+    var rule = SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=AND($L2<>"",IFERROR(DATEVALUE($L2),999999)<TODAY(),$E2<>"won",$E2<>"lost")')
+      .setBackground('#FEE2E2')
+      .setFontColor('#991B1B')
+      .setRanges([range])
+      .build();
+    var rules = sheet.getConditionalFormatRules();
+    rules.push(rule);
+    sheet.setConditionalFormatRules(rules);
+  } catch (err) {
+    // Non-fatal: formatting helper should never block sync
+  }
+}
+
+function daysOverdueFormula_(rowIndex) {
+  var r = Number(rowIndex);
+  if (!isFinite(r) || r < 2) return '=IF(L2="","",MAX(0,TODAY()-DATEVALUE(L2)))';
+  return '=IF(L' + r + '="","",MAX(0,TODAY()-DATEVALUE(L' + r + ')))';
 }
 
 function safeCell_(value) {
@@ -166,6 +214,7 @@ function readDeals_(sheet) {
     var valueNum = Number(obj.value_thb || 0);
     var probNum = Number(obj.probability_pct || 0);
     var daysNum = Number(obj.days_since_last_activity || 0);
+    var overdueNum = Number(obj.days_overdue || 0);
     var nextStep = String(obj.next_step || '');
     var nextFollow = String(obj.next_followup_date || '');
     var activitySummary = String(obj.activity_log_summary || '');
@@ -187,6 +236,7 @@ function readDeals_(sheet) {
       lead_temp: leadTemp,
       temp: leadTemp,
       days_since_last_activity: isFinite(daysNum) ? daysNum : 0,
+      days_overdue: isFinite(overdueNum) ? overdueNum : 0,
       has_decision_maker: obj.has_decision_maker === true || String(obj.has_decision_maker).toLowerCase() === 'true',
       next_step: nextStep,
       nextAction: nextStep,
@@ -200,11 +250,60 @@ function readDeals_(sheet) {
   return deals;
 }
 
+function archiveRowToWonLost_(sourceSheet, rowNumber, stageValue) {
+  var archiveSheet = getArchiveSheet_();
+  var rowValues = sourceSheet.getRange(rowNumber, 1, 1, HEADERS.length).getValues()[0];
+  var dealId = String(rowValues[0] || '').trim();
+  var archivedAt = new Date().toISOString();
+  var archiveRecord = [];
+  for (var i = 0; i < HEADERS.length; i++) {
+    archiveRecord.push(i === 14 ? rowValues[i] : safeCell_(rowValues[i]));
+  }
+  archiveRecord.push(archivedAt, stageValue);
+
+  var archiveLast = archiveSheet.getLastRow();
+  if (dealId && archiveLast > 1) {
+    var existing = archiveSheet.getRange(2, 1, archiveLast - 1, 1).getValues();
+    for (var j = 0; j < existing.length; j++) {
+      if (String(existing[j][0] || '').trim() === dealId) {
+        archiveSheet.getRange(j + 2, 1, 1, ARCHIVE_HEADERS.length).setValues([archiveRecord]);
+        return;
+      }
+    }
+  }
+  archiveSheet.getRange(archiveLast + 1, 1, 1, ARCHIVE_HEADERS.length).setValues([archiveRecord]);
+}
+
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    var sheet = e.range.getSheet();
+    if (!sheet || sheet.getName() !== SHEET_NAME) return;
+    var row = e.range.getRow();
+    var col = e.range.getColumn();
+    if (row < 2 || col !== 5) return; // column E = stage
+
+    var newStage = String(e.value !== undefined ? e.value : e.range.getValue()).trim().toLowerCase();
+    if (newStage !== 'won' && newStage !== 'lost') return;
+
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return;
+    try {
+      archiveRowToWonLost_(sheet, row, newStage);
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (err) {
+    // Keep manual edits safe and uninterrupted
+  }
+}
+
 function doGet() {
   var sheet = getPipelineSheet_();
   return jsonResponse_({
     status: 'ok',
     service: SERVICE_NAME,
+    version: 2,
     sheet: SHEET_NAME,
     rows: Math.max(0, sheet.getLastRow() - 1)
   });
@@ -230,6 +329,7 @@ function doPost(e) {
       status: 'ok',
       action: 'ping',
       service: SERVICE_NAME,
+      version: 2,
       sheet: SHEET_NAME,
       rows: Math.max(0, sheet.getLastRow() - 1)
     });
@@ -276,7 +376,9 @@ function doPost(e) {
         var rowValues = dealToRow_(item, nowIso);
         var key = String(rowValues[0] || '').trim();
         if (key && idToRow[key]) {
-          sheet.getRange(idToRow[key], 1, 1, HEADERS.length).setValues([rowValues]);
+          var targetRow = idToRow[key];
+          sheet.getRange(targetRow, 1, 1, 14).setValues([rowValues]);
+          sheet.getRange(targetRow, 15).setFormula(daysOverdueFormula_(targetRow));
           updated += 1;
         } else {
           newRows.push(rowValues);
@@ -286,8 +388,16 @@ function doPost(e) {
       }
 
       if (newRows.length > 0) {
-        sheet.getRange(lastRow + 1, 1, newRows.length, HEADERS.length).setValues(newRows);
+        var startRow = lastRow + 1;
+        sheet.getRange(startRow, 1, newRows.length, 14).setValues(newRows);
+        var formulas = [];
+        for (var f = 0; f < newRows.length; f++) {
+          formulas.push([daysOverdueFormula_(startRow + f)]);
+        }
+        sheet.getRange(startRow, 15, newRows.length, 1).setFormulas(formulas);
       }
+
+      applyOverdueFormatting_(sheet);
 
       return jsonResponse_({
         status: 'ok',

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Check,
   CheckCircle2,
+  ClipboardList,
   Copy,
   Download,
   ExternalLink,
@@ -18,6 +19,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Scale,
   Share2,
   Sparkles,
   X,
@@ -48,6 +50,10 @@ import {
   formatQuoteNo,
   marginGuard,
 } from '@/lib/pricing';
+import {
+  NO_DISCOUNT_TRADEOFFS,
+  buildMutualActionPlan,
+} from '@/lib/salesIntelligence';
 import { useSalesOS } from '@/lib/store';
 import { AutoMatchPanel } from '@/components/v3/AutoMatchPanel';
 import type { AiMode, Deal } from '@/lib/types';
@@ -117,6 +123,8 @@ export default function ProposalsPage() {
 
   // Copy & Companion Modal state
   const [copiedProposal, setCopiedProposal] = useState(false);
+  const [copiedMap, setCopiedMap] = useState(false);
+  const [copiedTradeoffIdx, setCopiedTradeoffIdx] = useState<number | null>(null);
   const [showMessageModal, setShowMessageModal] = useState(false);
   const [msgChannel, setMsgChannel] = useState<'line' | 'email'>('line');
   const [copiedMsg, setCopiedMsg] = useState(false);
@@ -306,6 +314,25 @@ export default function ProposalsPage() {
     [selectedDeal?.quoteNo, docDate]
   );
 
+  const quoteVersion = selectedDeal?.quoteVersion ?? 1;
+
+  const mapSteps = useMemo(
+    () => (selectedDeal ? buildMutualActionPlan(selectedDeal, docDate) : []),
+    [selectedDeal, docDate]
+  );
+
+  const mapClipboardText = useMemo(() => {
+    if (!selectedDeal || mapSteps.length === 0) return '';
+    const header = `Mutual Action Plan (MAP 5 ขั้นตอนปิดดีล) — ${selectedDeal.company}\nอ้างอิงใบเสนอราคา: ${quotationNo} (v${quoteVersion})\n`;
+    const body = mapSteps
+      .map(
+        (s) =>
+          `${s.step}. ${s.title} | ผู้รับผิดชอบ: ${s.owner} | เป้าหมาย: ${formatThaiDate(s.targetDate)}\n   ส่งมอบ: ${s.deliverable}`
+      )
+      .join('\n');
+    return `${header}\n${body}`;
+  }, [selectedDeal, mapSteps, quotationNo, quoteVersion]);
+
   const templateSummary = useMemo(() => {
     if (!selectedDeal) return '';
     return `${selectedDeal.preMeetingBrief} ทาง ${financials.brand} จึงขอเสนอ ${financials.product} เพื่อช่วยแก้ไขประเด็นสำคัญของ ${selectedDeal.company} ให้เห็นผลลัพธ์ที่วัดผลได้จริงตั้งแต่ระยะเริ่มต้น`;
@@ -415,6 +442,21 @@ export default function ProposalsPage() {
     await copySafe(companionMessages[msgChannel]);
     setCopiedMsg(true);
     window.setTimeout(() => setCopiedMsg(false), 1800);
+  };
+
+  const handleCopyMap = async () => {
+    if (!mapClipboardText) return;
+    await copySafe(mapClipboardText);
+    setCopiedMap(true);
+    window.setTimeout(() => setCopiedMap(false), 2000);
+  };
+
+  const handleCopyTradeoffScript = async (idx: number, script: string) => {
+    await copySafe(script);
+    setCopiedTradeoffIdx(idx);
+    window.setTimeout(() => {
+      setCopiedTradeoffIdx((prev) => (prev === idx ? null : prev));
+    }, 1800);
   };
 
   const handlePolishWithAi = async () => {
@@ -672,9 +714,12 @@ export default function ProposalsPage() {
                   </div>
                   <div
                     suppressHydrationWarning
-                    className="flex h-9 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 tabular-nums"
+                    className="flex h-9 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 tabular-nums"
                   >
-                    {quotationNo}
+                    <span className="truncate">{quotationNo}</span>
+                    <span className="shrink-0 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
+                      v{quoteVersion}
+                    </span>
                   </div>
                 </div>
 
@@ -1196,6 +1241,174 @@ export default function ProposalsPage() {
             aiSource={proposalAiSource}
           />
         </div>
+      </div>
+
+      {/* Embedded Mutual Action Plan (MAP 5 ขั้นตอนปิดดีล) + No-Discount Give-Get Matrix */}
+      <div
+        data-no-print="true"
+        className="mt-5 space-y-4 print:hidden"
+      >
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5">
+          <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-600">
+                  <ClipboardList className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Mutual Action Plan (MAP 5 ขั้นตอนปิดดีล)
+                </h2>
+                <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-semibold text-blue-700 tabular-nums">
+                  v{quoteVersion}
+                </span>
+                <HelpTip
+                  title="Mutual Action Plan (MAP 5 ขั้นตอน)"
+                  what="แผนดำเนินงานร่วมกันระหว่างเซลส์และลูกค้าตั้งแต่ตรวจสเปกจนถึง Go-Live พร้อมวันเป้าหมายและผู้รับผิดชอบ"
+                  when="กดคัดลอกแนบไปกับใบเสนอราคาหรือข้อความ LINE เพื่อตกลงไทม์ไลน์ปิดดีลอย่างชัดเจน"
+                  result="ลดปัญหาใบเสนอราคาค้างอนุมัติและทำให้ทั้งสองฝ่ายเห็นกำหนดส่งมอบตรงกัน"
+                />
+              </div>
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                ดีล: {selectedDeal.company} · เลขที่ {quotationNo} (v{quoteVersion})
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyMap()}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+            >
+              {copiedMap ? (
+                <>
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                  คัดลอก MAP แล้ว
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  คัดลอก MAP แนบใบเสนอราคา
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {mapSteps.map((step) => {
+              const ownerStyle =
+                step.owner === 'ลูกค้า'
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : step.owner === 'เซลส์'
+                    ? 'border-blue-200 bg-blue-50 text-blue-700'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-700';
+
+              return (
+                <div
+                  key={step.step}
+                  className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-slate-900 text-[10.5px] font-semibold text-white tabular-nums">
+                        {step.step}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${ownerStyle}`}
+                      >
+                        {step.owner}
+                      </span>
+                    </div>
+                    <h3 className="mt-2.5 text-xs font-semibold text-slate-900">
+                      {step.title}
+                    </h3>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600">
+                      {step.deliverable}
+                    </p>
+                  </div>
+                  <p className="mt-3 border-t border-slate-200/80 pt-2 text-[10.5px] font-medium text-slate-500 tabular-nums">
+                    เป้าหมาย: {formatThaiDate(step.targetDate)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-900 text-white">
+                <Scale className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                ตารางแลกเปลี่ยนไม่ลดราคา (Give-Get Trade-Off)
+              </h2>
+              <HelpTip
+                title="ตารางแลกเปลี่ยนไม่ลดราคา (Give-Get)"
+                what="แนวทางต่อรองเมื่อลูกค้าขอส่วนลด โดยแลกกับเงื่อนไขทางธุรกิจที่มีคุณค่าแทนการตัดราคาตรง ๆ"
+                when="ใช้ก่อนอนุมัติส่วนลดเพิ่มเติมในขั้น Proposal หรือ Negotiation"
+                result="รักษาอัตรากำไรขั้นต้นของบริษัทและสร้างความคุ้มค่าให้ทั้งผู้ซื้อและผู้ขาย"
+              />
+            </div>
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-600 tabular-nums">
+              {NO_DISCOUNT_TRADEOFFS.length} ทางเลือกแลกเปลี่ยน
+            </span>
+          </div>
+
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <th className="w-[24%] px-3 py-2.5">สิ่งที่ขอแลกจากลูกค้า (Ask)</th>
+                  <th className="w-[26%] px-3 py-2.5">
+                    สิ่งที่มอบให้แทนส่วนลด (Give)
+                  </th>
+                  <th className="px-3 py-2.5">สคริปต์เจรจาภาษาไทยพร้อมใช้</th>
+                  <th className="w-24 px-3 py-2.5 text-right">คัดลอก</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {NO_DISCOUNT_TRADEOFFS.map((row, idx) => (
+                  <tr
+                    key={row.ask}
+                    className="align-top transition-colors hover:bg-slate-50/70"
+                  >
+                    <td className="px-3 py-3 font-semibold text-slate-900">
+                      {row.ask}
+                    </td>
+                    <td className="px-3 py-3 text-slate-700">{row.give}</td>
+                    <td className="px-3 py-3 leading-relaxed text-slate-600">
+                      {row.script}
+                    </td>
+                    <td className="px-3 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyTradeoffScript(idx, row.script)
+                        }
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700"
+                      >
+                        {copiedTradeoffIdx === idx ? (
+                          <>
+                            <Check
+                              className="h-3 w-3 text-emerald-600"
+                              strokeWidth={2}
+                            />
+                            คัดลอกแล้ว
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" strokeWidth={1.75} />
+                            คัดลอก
+                          </>
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
 
       {/* Companion Send Message Modal (LINE / Email) */}

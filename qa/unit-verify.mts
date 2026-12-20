@@ -84,6 +84,18 @@ import {
   buildRoleplayScenariosFromHub,
   verifyScenariosPdpaAnonymized,
 } from '../src/lib/agents/roleplay';
+import {
+  STAKEHOLDER_ROLE_LABELS,
+  MEDDIC_LABELS,
+  computeDealHealthScore,
+  selectWeeklyInspectionDeals,
+  computeForecastGrid,
+  analyzeCallScorecard,
+  generateThaiFollowUpScripts,
+  buildMutualActionPlan,
+  NO_DISCOUNT_TRADEOFFS,
+  buildFlowAccountHandoffPacket,
+} from '../src/lib/salesIntelligence';
 import { SCHEMA_VERSION, type Deal, type KnowledgeBase } from '../src/lib/types';
 
 function makeMockStorage() {
@@ -1263,6 +1275,216 @@ testAsync('sheets-direct-client-sync', async () => {
     if (prevStatic === undefined) delete process.env.NEXT_PUBLIC_STATIC_EXPORT;
     else process.env.NEXT_PUBLIC_STATIC_EXPORT = prevStatic;
   }
+});
+
+test('research-800-sales-intelligence', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+  const todayIso = '2026-12-20';
+  const daysAgoIso = (days: number) =>
+    new Date(now.getTime() - days * 86_400_000).toISOString();
+  const baseDeal = (overrides: Partial<Deal>): Deal => ({
+    ...INITIAL_DEALS[0],
+    id: 'intel-base',
+    company: 'บริษัท ทดสอบ อินเทลลิเจนซ์ จำกัด',
+    contactName: 'คุณสมชาย',
+    stage: 'proposal',
+    value: 100000,
+    isOverdue: false,
+    lastContactDate: todayIso,
+    nextFollowUpDate: '2026-12-25',
+    createdAt: daysAgoIso(14),
+    updatedAt: daysAgoIso(1),
+    activities: [{ id: 'a1', at: daysAgoIso(1), kind: 'note', text: 'ส่งสรุปข้อเสนอ' }],
+    meddic: {
+      metrics: true,
+      economicBuyer: true,
+      decisionCriteria: true,
+      decisionProcess: true,
+      identifyPain: true,
+      champion: true,
+      paperProcess: true,
+    },
+    stakeholders: [
+      { id: 's1', name: 'คุณเอ', role: 'owner', stance: 'champion' },
+      { id: 's2', name: 'คุณบี', role: 'purchasing', stance: 'neutral' },
+    ],
+    ...overrides,
+  });
+
+  // Labels & tradeoffs
+  assert.equal(STAKEHOLDER_ROLE_LABELS.owner, 'เจ้าของงบประมาณ');
+  assert.equal(STAKEHOLDER_ROLE_LABELS.specifier, 'ผู้กำหนดสเปก/วิศวกร');
+  assert.equal(STAKEHOLDER_ROLE_LABELS.purchasing, 'ฝ่ายจัดซื้อ');
+  assert.equal(STAKEHOLDER_ROLE_LABELS.approver, 'ผู้บริหารอนุมัติ');
+  assert.equal(STAKEHOLDER_ROLE_LABELS.dealer, 'ดีลเลอร์/พาร์ทเนอร์');
+  assert.equal(Object.keys(MEDDIC_LABELS).length, 7);
+  assert.equal(NO_DISCOUNT_TRADEOFFS.length, 4);
+
+  // Health score risk kinds
+  const healthy = computeDealHealthScore(baseDeal({}), now);
+  assert.equal(healthy.riskKind, 'healthy');
+  assert.ok(healthy.score >= 85, `Expected healthy score >= 85, got ${healthy.score}`);
+
+  const singleThreaded = computeDealHealthScore(
+    baseDeal({
+      id: 'd-st',
+      stakeholders: [{ id: 's1', name: 'คุณเอ', role: 'owner', stance: 'neutral' }],
+    }),
+    now
+  );
+  assert.equal(singleThreaded.riskKind, 'single_threaded');
+  assert.ok(singleThreaded.score < healthy.score);
+
+  const loggingGap = computeDealHealthScore(
+    baseDeal({
+      id: 'd-lg',
+      stage: 'discovery',
+      activities: [],
+    }),
+    now
+  );
+  assert.equal(loggingGap.riskKind, 'logging_gap');
+
+  const neglected = computeDealHealthScore(
+    baseDeal({
+      id: 'd-ng',
+      isOverdue: false,
+      lastContactDate: '2026-12-05',
+      updatedAt: daysAgoIso(15),
+    }),
+    now
+  );
+  assert.equal(neglected.riskKind, 'neglected_deal');
+
+  const velocitySlip = computeDealHealthScore(
+    baseDeal({
+      id: 'd-vs',
+      createdAt: daysAgoIso(65),
+    }),
+    now
+  );
+  assert.equal(velocitySlip.riskKind, 'velocity_slip');
+
+  // selectWeeklyInspectionDeals sorts by lowest health score then highest value, excludes won/lost
+  const inspectPool: Deal[] = [
+    baseDeal({ id: 'won-1', stage: 'won', value: 999999 }),
+    baseDeal({ id: 'lost-1', stage: 'lost', value: 999999 }),
+    baseDeal({ id: 'good-1', value: 50000 }),
+    baseDeal({ id: 'risk-low-val', isOverdue: true, value: 120000 }),
+    baseDeal({ id: 'risk-high-val', isOverdue: true, value: 480000 }),
+  ];
+  const inspected = selectWeeklyInspectionDeals(inspectPool, 6, now);
+  assert.equal(inspected.length, 3);
+  assert.equal(inspected[0].deal.id, 'risk-high-val');
+  assert.equal(inspected[1].deal.id, 'risk-low-val');
+  assert.equal(inspected[2].deal.id, 'good-1');
+
+  // computeForecastGrid
+  const grid = computeForecastGrid(
+    [
+      baseDeal({ id: 'f-won', stage: 'won', value: 100000 }),
+      baseDeal({ id: 'f-commit', stage: 'negotiation', forecastCategory: 'commit', value: 200000 }),
+      baseDeal({ id: 'f-best', stage: 'proposal', forecastCategory: 'best_case', value: 150000 }),
+      baseDeal({ id: 'f-pipe', stage: 'discovery', forecastCategory: 'pipeline', value: 80000, isOverdue: true }),
+      baseDeal({ id: 'f-lost', stage: 'lost', value: 500000 }),
+    ],
+    now
+  );
+  assert.equal(grid.closedWon, 100000);
+  assert.equal(grid.commit, 200000);
+  assert.equal(grid.bestCase, 150000);
+  assert.equal(grid.pipeline, 80000);
+  assert.ok(grid.aiPredicted > grid.closedWon);
+  assert.ok(grid.atRiskValue >= 80000);
+
+  // analyzeCallScorecard (good consultative call vs interrogation/spec-dump)
+  const goodTranscript = [
+    'เซลส์: สวัสดีครับ เป้าหมายลดต้นทุนของทีมในไตรมาสนี้เป็นอย่างไรบ้าง?',
+    'ลูกค้า: ตอนนี้ทีมเสียเวลาคีย์ข้อมูลในสเปรดชีตวันละประมาณ 3 ชั่วโมง และผู้บริหารอยากเห็นตัวเลขรายงานแบบเรียลไทม์ก่อนตัดสินใจลงทุนครับ',
+    'เซลส์: เข้าใจเลยครับว่าภาระงานซ้ำซ้อนกระทบทั้งเวลาทีมและการตัดสินใจ แล้วหากลดเวลางานนี้ได้ผลลัพธ์ ROI ที่ทีมคาดหวังคือประมาณไหนครับ?',
+    'ลูกค้า: ถ้าคืนทุนได้ภายใน 6 เดือนและประหยัดเวลาได้เกินครึ่ง ทางผู้บริหารพร้อมอนุมัติงบประมาณและให้ฝ่ายจัดซื้อช่วยดูรายละเอียดได้เลยครับ',
+  ].join('\n');
+  const goodScore = analyzeCallScorecard(goodTranscript);
+  assert.ok(goodScore.talkRatioRepPct <= 45, `Expected rep talk ratio <=45, got ${goodScore.talkRatioRepPct}`);
+  assert.ok(goodScore.talkRatioCustomerPct >= 55);
+  assert.ok(goodScore.questionCount >= 2);
+  assert.ok(goodScore.antiInterrogationScore >= 90);
+  assert.ok(goodScore.outcomeVsSpecScore >= 75);
+  assert.ok(goodScore.overallScore >= 75);
+  assert.ok(goodScore.verdict.length > 0);
+
+  const badTranscript = [
+    'เซลส์: ระบบเรามีสเปก API ฟีเจอร์ โมดูล เวอร์ชัน 4.2 สไลด์หน้า 3 มีตาราง RAM CPU bandwidth ครบครับ งบเท่าไหร่? ใช้กี่คน? เริ่มเมื่อไหร่? ซื้อไหม?',
+    'ลูกค้า: ขอไปดูก่อนครับ',
+  ].join('\n');
+  const badScore = analyzeCallScorecard(badTranscript);
+  assert.ok(badScore.talkRatioRepPct > 65);
+  assert.ok(badScore.antiInterrogationScore < 100);
+  assert.ok(badScore.outcomeVsSpecScore < goodScore.outcomeVsSpecScore);
+  assert.ok(badScore.overallScore < goodScore.overallScore);
+
+  // generateThaiFollowUpScripts (including wa.me URL)
+  const sampleDeal = baseDeal({ quoteNo: 'QT-2026-0099', painPoints: ['งานติดตามดีลช้า'] });
+  for (const mode of ['stalled_quote', 'gentle_nudge', 'keep_warm'] as const) {
+    const script = generateThaiFollowUpScripts(sampleDeal, mode);
+    assert.ok(script.title.length > 0);
+    assert.ok(script.message.includes('คุณสมชาย'));
+    assert.equal(script.rulesApplied.length, 5);
+    assert.ok(script.whatsappUrl.startsWith('https://wa.me/?text='));
+    const decoded = decodeURIComponent(script.whatsappUrl.replace('https://wa.me/?text=', ''));
+    assert.equal(decoded, script.message);
+  }
+
+  // buildMutualActionPlan
+  const map = buildMutualActionPlan(sampleDeal, new Date(2026, 11, 20));
+  assert.equal(map.length, 5);
+  assert.equal(map[0].step, 1);
+  assert.equal(map[4].step, 5);
+  assert.ok(map.every((s) => /^\d{4}-\d{2}-\d{2}$/.test(s.targetDate)));
+  assert.ok(map[0].title.includes('ตรวจสเปก'));
+  assert.ok(map[4].title.includes('Go-Live'));
+
+  // buildFlowAccountHandoffPacket (VAT 7% / WHT 3% math)
+  const packetWithWht = buildFlowAccountHandoffPacket(
+    baseDeal({
+      company: 'บริษัท บัญชีไทย จำกัด',
+      taxId: '0105566001234',
+      pp20Registered: true,
+      creditDays: 45,
+      whtApplicable: true,
+      value: 100000,
+    })
+  );
+  assert.equal(packetWithWht.company, 'บริษัท บัญชีไทย จำกัด');
+  assert.equal(packetWithWht.taxId, '0105566001234');
+  assert.equal(packetWithWht.pp20Registered, true);
+  assert.equal(packetWithWht.creditDays, 45);
+  assert.equal(packetWithWht.whtApplicable, true);
+  assert.equal(packetWithWht.vatRate, 7);
+  assert.equal(packetWithWht.subtotal, 100000);
+  assert.equal(packetWithWht.vatAmount, 7000);
+  assert.equal(packetWithWht.whtAmount, 3000);
+  assert.equal(packetWithWht.netPayable, 104000);
+  assert.equal(packetWithWht.eTaxReady, true);
+  assert.equal(typeof packetWithWht.exportedAt, 'string');
+
+  const packetNoWht = buildFlowAccountHandoffPacket(
+    baseDeal({ whtApplicable: false, value: 100000 })
+  );
+  assert.equal(packetNoWht.whtAmount, 0);
+  assert.equal(packetNoWht.netPayable, 107000);
+
+  // APPS_SCRIPT_TEMPLATE v2 JS syntax & features
+  new Function(APPS_SCRIPT_TEMPLATE);
+  assert.ok(APPS_SCRIPT_TEMPLATE.includes('function onEdit(e)'));
+  assert.ok(APPS_SCRIPT_TEMPLATE.includes('Archive_WonLost'));
+  assert.ok(APPS_SCRIPT_TEMPLATE.includes('days_overdue'));
+  assert.ok(APPS_SCRIPT_TEMPLATE.includes('DATEVALUE('));
+  assert.ok(APPS_SCRIPT_TEMPLATE.includes('LockService'));
+  assert.ok(APPS_SCRIPT_TEMPLATE.includes('safeCell_'));
+  assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(APPS_SCRIPT_TEMPLATE));
+
+  return 'Health (5 kinds), inspection sort, forecast grid, scorecard, Thai follow-up + wa.me, MAP(5), FlowAccount VAT7/WHT3, Apps Script v2 syntax PASS';
 });
 
 await Promise.all(asyncTests);

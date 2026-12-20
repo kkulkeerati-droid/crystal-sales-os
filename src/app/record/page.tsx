@@ -13,9 +13,11 @@ import {
   FileText,
   Info,
   Loader2,
+  Lock,
   MessageSquareText,
   Mic,
   Play,
+  ShieldCheck,
   Sparkles,
   Square,
   Upload,
@@ -26,7 +28,6 @@ import {
   MomResultPanel,
   type SavedDataHubConfirmation,
 } from '@/components/record/MomResultPanel';
-import { PdpaConsentBanner } from '@/components/record/PdpaConsentBanner';
 import {
   extractA4SignalsFromMom,
   generateHonestMom,
@@ -47,6 +48,7 @@ import {
   transcribeAudioWithGeminiDirect,
 } from '@/lib/kieClient';
 import { TEAM_REPS } from '@/lib/mock-data';
+import { analyzeCallScorecard } from '@/lib/salesIntelligence';
 import { useSalesOS } from '@/lib/store';
 import { RecordsTable } from '@/components/record/RecordsTable';
 import {
@@ -60,6 +62,7 @@ import type {
   MeetingObjection,
   MeetingSkills,
   ObjectionCategory,
+  PdpaConsentAudit,
   StuckQuestion,
   TranscriptionMode,
 } from '@/lib/types';
@@ -91,7 +94,36 @@ export default function RecordMomPage() {
   const [activeTab, setActiveTab] = useState<RecordTab>('text');
   const userSelectedTabRef = useRef(false);
 
-  const [pdpaConsented, setPdpaConsented] = useState(false);
+  const [pdpaFlags, setPdpaFlags] = useState({
+    recordingConsent: false,
+    aiProcessingConsent: false,
+    coachingConsent: true,
+    noExternalShareConsent: true,
+  });
+  const [pdpaConsentedAt, setPdpaConsentedAt] = useState<string | null>(null);
+  const [pdpaGuardMsg, setPdpaGuardMsg] = useState<string | null>(null);
+  const pdpaConsented =
+    pdpaFlags.recordingConsent && pdpaFlags.aiProcessingConsent;
+
+  const updatePdpaFlag = (
+    key: keyof typeof pdpaFlags,
+    checked: boolean
+  ) => {
+    setPdpaFlags((prev) => {
+      const next = { ...prev, [key]: checked };
+      const requiredOk = next.recordingConsent && next.aiProcessingConsent;
+      if (requiredOk) {
+        setPdpaConsentedAt((old) => old ?? new Date().toISOString());
+        setPdpaGuardMsg(null);
+        setErrorMsg((curr) =>
+          curr && curr.includes('PDPA') ? null : curr
+        );
+      } else {
+        setPdpaConsentedAt(null);
+      }
+      return next;
+    });
+  };
   const [meetingType, setMeetingType] = useState<MeetingType>('first_meeting');
   const [selectedRepId, setSelectedRepId] = useState<string>(
     TEAM_REPS[0]?.id ?? 'rep-nat'
@@ -467,8 +499,8 @@ export default function RecordMomPage() {
     if (!file) return;
 
     if (!pdpaConsented) {
-      setErrorMsg(
-        'กรุณาติ๊กยืนยันความยินยอม PDPA ด้านบนก่อนอัปโหลดไฟล์เสียง'
+      setPdpaGuardMsg(
+        'กรุณาติ๊กยืนยันข้อ 1 (ยินยอมบันทึกเสียง) และข้อ 2 (ยินยอมให้ AI ประมวลผล) ในด่าน PDPA ด้านบนก่อนอัปโหลดไฟล์เสียง'
       );
       return;
     }
@@ -604,7 +636,9 @@ export default function RecordMomPage() {
 
   const handleStartRecording = async () => {
     if (!pdpaConsented) {
-      setErrorMsg('กรุณาติ๊กยืนยันความยินยอม PDPA ด้านบนก่อนเริ่มใช้ไมค์สด');
+      setPdpaGuardMsg(
+        'กรุณาติ๊กยืนยันข้อ 1 (ยินยอมบันทึกเสียง) และข้อ 2 (ยินยอมให้ AI ประมวลผล) ในด่าน PDPA ด้านบนก่อนเริ่มบันทึกไมค์สด'
+      );
       return;
     }
 
@@ -817,7 +851,21 @@ export default function RecordMomPage() {
       preset: activePreset,
     });
 
-    const { record, draft } = addMeetingRecord(payload);
+    const transcriptForScore = editableTranscript.trim() || result.transcript;
+    const pdpaConsent: PdpaConsentAudit = {
+      recordingConsent: pdpaFlags.recordingConsent,
+      aiProcessingConsent: pdpaFlags.aiProcessingConsent,
+      coachingConsent: pdpaFlags.coachingConsent,
+      noExternalShareConsent: pdpaFlags.noExternalShareConsent,
+      consentedAt: pdpaConsentedAt ?? new Date().toISOString(),
+    };
+    const callScorecard = analyzeCallScorecard(transcriptForScore);
+
+    const { record, draft } = addMeetingRecord({
+      ...payload,
+      pdpaConsent,
+      callScorecard,
+    });
     setSavedHubResult({
       recordId: record.id,
       draftId: draft.id,
@@ -864,6 +912,14 @@ export default function RecordMomPage() {
     []
   );
 
+  const liveCallScorecard = useMemo(
+    () =>
+      result
+        ? analyzeCallScorecard(editableTranscript.trim() || result.transcript)
+        : undefined,
+    [result, editableTranscript]
+  );
+
   const handleRematchRolePlay = () => {
     if (!result) return;
     setRematchContext({
@@ -884,14 +940,153 @@ export default function RecordMomPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      {/* 1. Mandatory Top PDPA Consent Banner */}
-      <PdpaConsentBanner
-        checked={pdpaConsented}
-        onChange={(next) => {
-          setPdpaConsented(next);
-          if (next) setErrorMsg(null);
-        }}
-      />
+      {/* 1. Mandatory 4-Toggle Thai PDPA Consent Gate */}
+      <section
+        aria-label="ด่านขอความยินยอม PDPA พ.ศ. 2562 (4 ข้อ)"
+        className={`rounded-2xl border p-4 transition-colors sm:p-5 ${
+          pdpaConsented
+            ? 'border-blue-200 bg-blue-50/40'
+            : 'border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <div
+              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                pdpaConsented
+                  ? 'border-blue-200 bg-white text-blue-600'
+                  : 'border-slate-200 bg-slate-50 text-slate-600'
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  ด่านขอความยินยอม PDPA พ.ศ. 2562 (4 ข้อ)
+                </h2>
+                <HelpTip
+                  title="ด่านขอความยินยอม PDPA พ.ศ. 2562"
+                  what="ตรวจสอบความยินยอม 4 ข้อก่อนบันทึกเสียงหรืออัปโหลดไฟล์เสียงจริงของลูกค้า โดยข้อ 1 และข้อ 2 เป็นเงื่อนไขบังคับ"
+                  when="ต้องยืนยันข้อ 1–2 ทุกครั้งก่อนเริ่มไมค์สดหรืออัปโหลดไฟล์เสียง (แท็บวางข้อความใช้งานได้ทันที)"
+                  result="บันทึกหลักฐานความยินยอมพร้อมเวลาที่กดยินยอม (consentedAt) แนบไปกับ MeetingRecord ในคลัง A4"
+                />
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                ยืนยันข้อ 1 และข้อ 2 เพื่อปลดล็อกไมค์สดและอัปโหลดไฟล์เสียง · แนบ Audit Log อัตโนมัติเมื่อบันทึกเข้า Data Hub
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              pdpaConsented
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}
+          >
+            {pdpaConsented ? (
+              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+            ) : (
+              <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+            )}
+            {pdpaConsented ? 'ผ่านเกณฑ์บังคับ 2/2 ข้อ' : 'รอติ๊กข้อบังคับ 1–2'}
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {(
+            [
+              {
+                key: 'recordingConsent',
+                id: 'pdpa-consent-recording',
+                title: '1. แจ้งผู้เข้าร่วมและได้รับความยินยอมให้บันทึกเสียงแล้ว',
+                badge: 'จำเป็นสำหรับไมค์/อัปโหลด',
+                required: true,
+              },
+              {
+                key: 'aiProcessingConsent',
+                id: 'pdpa-consent-ai',
+                title: '2. ยินยอมให้ AI ประมวลผลถอดเสียงและสรุป MoM',
+                badge: 'จำเป็นสำหรับไมค์/อัปโหลด',
+                required: true,
+              },
+              {
+                key: 'coachingConsent',
+                id: 'pdpa-consent-coaching',
+                title: '3. อนุญาตให้นำบทสรุปไปใช้โค้ชทีมขายภายในองค์กร',
+                badge: 'ตัวเลือกองค์กร',
+                required: false,
+              },
+              {
+                key: 'noExternalShareConsent',
+                id: 'pdpa-consent-no-external',
+                title:
+                  '4. ยืนยันไม่นำข้อมูลลูกค้าจริงไปเผยแพร่หรือใช้ในโหมดเดโมภายนอก',
+                badge: 'การคุ้มครองข้อมูล',
+                required: false,
+              },
+            ] as const
+          ).map((item) => {
+            const isChecked = pdpaFlags[item.key];
+            return (
+              <label
+                key={item.key}
+                htmlFor={item.id}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors ${
+                  isChecked
+                    ? 'border-blue-200 bg-white'
+                    : item.required
+                      ? 'border-slate-200 bg-slate-50/70 hover:border-slate-300'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <input
+                  id={item.id}
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={(e) => updatePdpaFlag(item.key, e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                />
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="block text-xs font-medium leading-snug text-slate-900">
+                    {item.title}
+                  </span>
+                  <span
+                    className={`inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                      item.required
+                        ? isChecked
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-800'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+
+        {pdpaGuardMsg ? (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-amber-900"
+          >
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+              strokeWidth={1.75}
+            />
+            <span className="min-w-0 break-words">{pdpaGuardMsg}</span>
+          </div>
+        ) : pdpaConsentedAt ? (
+          <p className="mt-3 text-[11px] text-slate-500 tabular-nums">
+            บันทึกเวลายืนยันความยินยอมแล้ว:{' '}
+            {formatThaiDate(pdpaConsentedAt, { includeTime: true })}
+          </p>
+        ) : null}
+      </section>
 
       {/* 2. Studio Capture Card with Meeting Type, Sample Demo Trigger, and 3 Clean Tabs */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
@@ -1211,16 +1406,29 @@ export default function RecordMomPage() {
                 id="record-audio-file-input"
                 type="file"
                 accept="audio/*,.m4a,.mp3,.wav,.webm,.ogg"
-                disabled={!pdpaConsented || processing || isRecording}
+                disabled={processing || isRecording}
                 onChange={(e) => void handleFileSelected(e)}
                 className="sr-only"
               />
 
               <button
                 type="button"
-                disabled={!pdpaConsented || processing || isRecording}
-                onClick={() => fileInputRef.current?.click()}
-                className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-7 text-center text-xs font-medium text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-50/40 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                aria-disabled={!pdpaConsented}
+                disabled={processing || isRecording}
+                onClick={() => {
+                  if (!pdpaConsented) {
+                    setPdpaGuardMsg(
+                      'กรุณาติ๊กยืนยันข้อ 1 (ยินยอมบันทึกเสียง) และข้อ 2 (ยินยอมให้ AI ประมวลผล) ในด่าน PDPA ด้านบนก่อนอัปโหลดไฟล์เสียง'
+                    );
+                    return;
+                  }
+                  fileInputRef.current?.click();
+                }}
+                className={`flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-7 text-center text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  pdpaConsented
+                    ? 'border-slate-300 bg-slate-50/60 text-slate-700 hover:border-blue-400 hover:bg-blue-50/40 hover:text-blue-700'
+                    : 'border-amber-300 bg-amber-50/40 text-amber-900 hover:bg-amber-50'
+                }`}
               >
                 {processing ? (
                   <>
@@ -1233,17 +1441,29 @@ export default function RecordMomPage() {
                 ) : (
                   <>
                     <FileAudio
-                      className="h-5 w-5 text-slate-400"
+                      className={`h-5 w-5 ${pdpaConsented ? 'text-slate-400' : 'text-amber-600'}`}
                       strokeWidth={1.75}
                     />
                     <span>
                       {pdpaConsented
                         ? 'เลือกไฟล์เสียง (.mp3, .m4a, .wav, .webm) จากอุปกรณ์'
-                        : 'ปุ่มถูกปิดไว้ — กรุณาติ๊กยืนยัน PDPA ด้านบนก่อนอัปโหลดเสียง'}
+                        : 'กรุณาติ๊กยืนยัน PDPA ข้อ 1–2 ด้านบนก่อนอัปโหลดไฟล์เสียง'}
                     </span>
                   </>
                 )}
               </button>
+
+              {!pdpaConsented ? (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                    strokeWidth={1.75}
+                  />
+                  <span>
+                    ต้องยืนยันความยินยอม PDPA ข้อ 1 และข้อ 2 ด้านบนก่อนจึงจะเลือกไฟล์เสียงเพื่อถอดความได้
+                  </span>
+                </div>
+              ) : null}
 
               {/* Honest Guard Amber Callout when !canTranscribeUploadedAudio(mode) */}
               {blockedUploadFilename ? (
@@ -1312,14 +1532,19 @@ export default function RecordMomPage() {
                 {!isRecording ? (
                   <button
                     type="button"
-                    disabled={!pdpaConsented || processing}
+                    aria-disabled={!pdpaConsented}
+                    disabled={processing}
                     onClick={() => void handleStartRecording()}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      pdpaConsented
+                        ? 'bg-blue-600 text-white hover:bg-blue-700'
+                        : 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    }`}
                   >
                     <Mic className="h-4 w-4" strokeWidth={1.75} />
                     {pdpaConsented
                       ? 'เริ่มบันทึกไมค์สด'
-                      : 'ติ๊กยินยอม PDPA ก่อนเริ่มไมค์สด'}
+                      : 'ติ๊กยินยอม PDPA ข้อ 1–2 ก่อนเริ่มไมค์สด'}
                   </button>
                 ) : (
                   <button
@@ -1335,6 +1560,18 @@ export default function RecordMomPage() {
                   </button>
                 )}
               </div>
+
+              {!pdpaConsented ? (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                    strokeWidth={1.75}
+                  />
+                  <span>
+                    ต้องยืนยันความยินยอม PDPA ข้อ 1 และข้อ 2 ด้านบนก่อนจึงจะเปิดไมโครโฟนเพื่อบันทึกเสียงลูกค้าได้
+                  </span>
+                </div>
+              ) : null}
 
               {liveTranscript ? (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700">
@@ -1404,6 +1641,7 @@ export default function RecordMomPage() {
           onAddStuckQuestion={handleAddStuckQuestion}
           onRemoveStuckQuestion={handleRemoveStuckQuestion}
           skills={meetingSkills}
+          callScorecard={liveCallScorecard}
           savedHubResult={savedHubResult}
           onSaveToDataHub={handleSaveToDataHub}
           onRematchRolePlay={handleRematchRolePlay}
