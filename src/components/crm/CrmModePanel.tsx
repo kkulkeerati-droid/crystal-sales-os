@@ -5,24 +5,54 @@ import {
   AlertCircle,
   ArrowDownToLine,
   ArrowUpFromLine,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Code2,
+  Copy,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   KeyRound,
   Loader2,
   Plug,
   Send,
   Webhook,
+  Wifi,
 } from 'lucide-react';
 import { AgentBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { downloadTextFile, escapeCsvCell, formatNumber } from '@/lib/formatters';
+import { APPS_SCRIPT_TEMPLATE, syncGoogleSheets } from '@/lib/sheetsClient';
 import { safeGet, safeSet } from '@/lib/storage';
 import { useSalesOS, type CrmMode } from '@/lib/store';
+import type { DealStage, DealTemp } from '@/lib/types';
 
 const SHEETS_WEBHOOK_STORAGE_KEY = 'cso.a5.sheets_webhook';
 const CRM_WEBHOOK_STORAGE_KEY = 'cso.a5.crm_webhook';
+
+const VALID_DEAL_STAGES = new Set<DealStage>([
+  'new',
+  'discovery',
+  'proposal',
+  'negotiation',
+  'won',
+  'lost',
+]);
+
+const VALID_DEAL_TEMPS = new Set<DealTemp>(['hot', 'warm', 'cold']);
+
+function parseDealStage(raw: unknown): DealStage | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const normalized = raw.trim().toLowerCase() as DealStage;
+  return VALID_DEAL_STAGES.has(normalized) ? normalized : undefined;
+}
+
+function parseDealTemp(raw: unknown): DealTemp | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const normalized = raw.trim().toLowerCase() as DealTemp;
+  return VALID_DEAL_TEMPS.has(normalized) ? normalized : undefined;
+}
 
 interface MatrixRow {
   name: string;
@@ -80,8 +110,10 @@ export function buildSheetTemplateCsv(): string {
 export function CrmModePanel() {
   const { crmMode, setCrmMode, deals, meetingRecords, upsertDeal, t } = useSalesOS();
   const [webhookUrl, setWebhookUrl] = useState('');
-  const [syncBusy, setSyncBusy] = useState<'push' | 'pull' | null>(null);
+  const [syncBusy, setSyncBusy] = useState<'push' | 'pull' | 'ping' | null>(null);
   const [syncNotice, setSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [guideOpen, setGuideOpen] = useState(true);
+  const [scriptCopied, setScriptCopied] = useState(false);
   const [crmWebhookUrl, setCrmWebhookUrl] = useState('');
   const [crmSigningSecret, setCrmSigningSecret] = useState('');
   const [crmBusy, setCrmBusy] = useState(false);
@@ -89,10 +121,38 @@ export function CrmModePanel() {
 
   useEffect(() => {
     const saved = safeGet('local', SHEETS_WEBHOOK_STORAGE_KEY);
-    if (saved) setWebhookUrl(saved);
+    if (saved) {
+      setWebhookUrl(saved);
+      setGuideOpen(false);
+    }
     const savedCrm = safeGet('local', CRM_WEBHOOK_STORAGE_KEY);
     if (savedCrm) setCrmWebhookUrl(savedCrm);
   }, []);
+
+  const handleCopyAppsScript = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = APPS_SCRIPT_TEMPLATE;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setScriptCopied(true);
+      window.setTimeout(() => setScriptCopied(false), 2000);
+    } catch {
+      setSyncNotice({
+        ok: false,
+        text: 'ไม่สามารถคัดลอกอัตโนมัติได้ กรุณากดดาวน์โหลดไฟล์ .gs หรือเลือกคัดลอกจากกล่องโค้ดด้านล่าง',
+      });
+    }
+  };
 
   const handleCrmWebhookDispatch = async () => {
     const cleanUrl = crmWebhookUrl.trim();
@@ -151,7 +211,7 @@ export function CrmModePanel() {
     }
   };
 
-  const handleSheetsSync = async (action: 'push' | 'pull') => {
+  const handleSheetsSync = async (action: 'push' | 'pull' | 'ping') => {
     const cleanUrl = webhookUrl.trim();
     if (cleanUrl) {
       safeSet('local', SHEETS_WEBHOOK_STORAGE_KEY, cleanUrl);
@@ -159,53 +219,70 @@ export function CrmModePanel() {
     setSyncBusy(action);
     setSyncNotice(null);
     try {
-      const res = await fetch('/api/a5/sheets-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          webhookUrl: cleanUrl || undefined,
-          deals: action === 'push' ? deals : undefined,
-          meetings: action === 'push' ? meetingRecords : undefined,
-        }),
+      const result = await syncGoogleSheets({
+        action,
+        webhookUrl: cleanUrl,
+        deals: action === 'push' ? deals : undefined,
+        meetings: action === 'push' ? meetingRecords : undefined,
       });
-      const json = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        summary?: string;
-        message?: string;
-        error?: string;
-        remote?: { deals?: Array<Record<string, unknown>> } | null;
-      };
-      if (!res.ok || !json.ok) {
+      if (!result.ok) {
         setSyncNotice({
           ok: false,
           text:
-            json.message ||
-            json.error ||
-            'ซิงก์ Google Sheets ไม่สำเร็จ กรุณาเข้าสู่ระบบและตรวจสอบ Apps Script URL',
+            result.summary ||
+            'ซิงก์ Google Sheets ไม่สำเร็จ กรุณาตรวจสอบ Apps Script URL และสิทธิ์การเข้าถึง (Anyone)',
         });
         return;
       }
 
-      if (action === 'pull' && Array.isArray(json.remote?.deals)) {
+      if (action === 'pull' && Array.isArray(result.remote?.deals)) {
         let imported = 0;
-        for (const row of json.remote.deals) {
+        for (const row of result.remote.deals) {
           const company = typeof row.company === 'string' ? row.company.trim() : '';
           if (!company) continue;
+          const rawId =
+            typeof row.id === 'string' && row.id.trim()
+              ? row.id.trim()
+              : typeof row.deal_id === 'string' && row.deal_id.trim()
+              ? row.deal_id.trim()
+              : undefined;
+          const rawContact =
+            typeof row.contactName === 'string' && row.contactName
+              ? row.contactName
+              : typeof row.contact_person === 'string'
+              ? row.contact_person
+              : '';
+          const rawValue = row.value ?? row.value_thb;
+          const parsedValue = typeof rawValue === 'number' ? rawValue : Number(rawValue || 0);
+          const rawFollowUp =
+            typeof row.nextFollowUpDate === 'string' && row.nextFollowUpDate
+              ? row.nextFollowUpDate
+              : typeof row.next_followup_date === 'string' && row.next_followup_date
+              ? row.next_followup_date
+              : undefined;
+          const rawNotes =
+            typeof row.notes === 'string' && row.notes
+              ? row.notes
+              : typeof row.nextAction === 'string' && row.nextAction
+              ? row.nextAction
+              : typeof row.next_step === 'string' && row.next_step
+              ? row.next_step
+              : typeof row.activity_log_summary === 'string' && row.activity_log_summary
+              ? row.activity_log_summary
+              : undefined;
+          const parsedStage = parseDealStage(row.stage);
+          const parsedTemp = parseDealTemp(row.temp ?? row.lead_temp);
+
           upsertDeal({
-            id: typeof row.id === 'string' && row.id ? row.id : undefined,
+            id: rawId,
             company,
-            contactName: typeof row.contactName === 'string' ? row.contactName : '',
-            owner: typeof row.owner === 'string' ? row.owner : undefined,
-            value: typeof row.value === 'number' ? row.value : Number(row.value || 0),
-            nextFollowUpDate:
-              typeof row.nextFollowUpDate === 'string' ? row.nextFollowUpDate : undefined,
-            notes:
-              typeof row.notes === 'string' && row.notes
-                ? row.notes
-                : typeof row.nextAction === 'string'
-                ? row.nextAction
-                : undefined,
+            contactName: rawContact,
+            owner: typeof row.owner === 'string' && row.owner ? row.owner : undefined,
+            stage: parsedStage,
+            temp: parsedTemp,
+            value: Number.isFinite(parsedValue) ? parsedValue : 0,
+            nextFollowUpDate: rawFollowUp,
+            notes: rawNotes,
           });
           imported += 1;
         }
@@ -218,12 +295,12 @@ export function CrmModePanel() {
 
       setSyncNotice({
         ok: true,
-        text: json.summary || 'ซิงก์ข้อมูลกับ Google Sheets สำเร็จแล้ว',
+        text: result.summary || 'ซิงก์ข้อมูลกับ Google Sheets สำเร็จแล้ว',
       });
     } catch {
       setSyncNotice({
         ok: false,
-        text: 'ไม่สามารถเชื่อมต่อ /api/a5/sheets-sync ได้ในขณะนี้',
+        text: 'ไม่สามารถเชื่อมต่อ Google Sheets Apps Script ได้ในขณะนี้ กรุณาตรวจสอบ URL และการตั้งค่าสิทธิ์ Anyone',
       });
     } finally {
       setSyncBusy(null);
@@ -533,38 +610,83 @@ export function CrmModePanel() {
               </div>
             ))}
           </div>
-          {process.env.NEXT_PUBLIC_STATIC_EXPORT !== '1' ? (
-            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-semibold text-slate-900">
-                  Google Sheets 2-Way Sync (A5 Live Webhook)
-                </p>
-                <HelpTip
-                  title="ซิงก์ข้อมูลกับ Google Sheets จริง"
-                  what="เชื่อมต่อ Google Apps Script Web App เพื่อส่งดีล/บันทึกประชุมขึ้น Sheet (Push) หรือดึงรายการล่าสุดจาก Sheet กลับมาในแอป (Pull)"
-                  when="ใช้เมื่อต้องการให้ทีมขายดูและแก้ไข Pipeline ร่วมกันบน Google Sheets"
-                  result="ส่งคำขอผ่านเซิร์ฟเวอร์อย่างปลอดภัยพร้อมป้องกัน CSV Formula Injection"
-                />
+          <div className="space-y-3 rounded-xl border border-blue-200/70 bg-gradient-to-b from-[#EFF4FF]/60 to-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
+                  <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Google Sheets 2-Way Sync (A5 Live Webhook)
+                    </h3>
+                    <HelpTip
+                      title="ซิงก์ข้อมูลกับ Google Sheets จริง (ฟรี 100%)"
+                      what="เชื่อมต่อ Google Apps Script Web App เพื่อส่งดีล/บันทึกประชุมขึ้น Sheet (Push), ดึงรายการล่าสุดกลับเข้าแอป (Pull) และทดสอบการเชื่อมต่อ (Ping)"
+                      when="ใช้ได้ทั้งบน GitHub Pages และ Cloud Server (Vercel) เมื่อต้องการให้ทีมขายดูและแก้ไข Pipeline ร่วมกันบน Google Sheets"
+                      result="ป้องกัน CSV Formula Injection อัตโนมัติ และทำงานตรงระหว่างเบราว์เซอร์กับ Google Sheet ของคุณโดยไม่ต้องเสียค่าเซิร์ฟเวอร์"
+                    />
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    เชื่อมต่อ Google Sheet ส่วนตัวของคุณแบบ 2 ทาง ใช้งานได้ทันทีทั้ง GitHub Pages และ Vercel (ฟรี 100%)
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-200/80 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    webhookUrl.trim() ? 'bg-emerald-500' : 'bg-slate-300'
+                  }`}
+                />
+                {formatNumber(deals.length)} ดีล · {formatNumber(meetingRecords.length)} MoM
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <label
+                htmlFor="a5-sheets-webhook-url"
+                className="block text-[11px] font-medium text-slate-600"
+              >
+                Google Apps Script Web App URL
+              </label>
+              <div className="flex flex-col gap-2 lg:flex-row">
                 <input
+                  id="a5-sheets-webhook-url"
                   type="url"
                   value={webhookUrl}
-                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setWebhookUrl(next);
+                    safeSet('local', SHEETS_WEBHOOK_STORAGE_KEY, next.trim());
+                  }}
                   placeholder="https://script.google.com/macros/s/.../exec"
-                  className="h-9 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                  className="h-9 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-600/15"
                 />
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={syncBusy !== null}
+                    onClick={() => handleSheetsSync('ping')}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-emerald-800 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {syncBusy === 'ping' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    )}
+                    ทดสอบการเชื่อม
+                  </button>
                   <button
                     type="button"
                     disabled={syncBusy !== null}
                     onClick={() => handleSheetsSync('push')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
                   >
                     {syncBusy === 'push' ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <ArrowUpFromLine className="h-3.5 w-3.5" />
+                      <ArrowUpFromLine className="h-3.5 w-3.5" strokeWidth={2} />
                     )}
                     ส่งขึ้น Sheet
                   </button>
@@ -572,34 +694,159 @@ export function CrmModePanel() {
                     type="button"
                     disabled={syncBusy !== null}
                     onClick={() => handleSheetsSync('pull')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:cursor-wait disabled:opacity-60"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-[#1D4ED8] disabled:cursor-wait disabled:opacity-60"
                   >
                     {syncBusy === 'pull' ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <ArrowDownToLine className="h-3.5 w-3.5" />
+                      <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={1.75} />
                     )}
                     ดึงจาก Sheet
                   </button>
                 </div>
               </div>
-              {syncNotice ? (
-                <p
-                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
-                    syncNotice.ok
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                      : 'border-rose-200 bg-rose-50 text-rose-700'
-                  }`}
-                >
-                  {syncNotice.text}
-                </p>
-              ) : null}
             </div>
-          ) : (
-            <p className="text-[11px] text-slate-400">
-              Google Sheets API sync พร้อมใช้งานในโหมด Cloud Server (Vercel)
-            </p>
-          )}
+
+            {syncNotice ? (
+              <div
+                role="status"
+                className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11.5px] font-medium ${
+                  syncNotice.ok
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-rose-200 bg-rose-50 text-rose-700'
+                }`}
+              >
+                {syncNotice.ok ? (
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" strokeWidth={2} />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" strokeWidth={2} />
+                )}
+                <span className="leading-relaxed">{syncNotice.text}</span>
+              </div>
+            ) : null}
+
+            <details
+              open={guideOpen}
+              onToggle={(e) => setGuideOpen(e.currentTarget.open)}
+              className="group rounded-xl border border-slate-200/90 bg-white"
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50/70 [&::-webkit-details-marker]:hidden">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Code2 className="h-4 w-4 shrink-0 text-[#1D4ED8]" strokeWidth={1.75} />
+                  <span className="truncate">
+                    วิธีเชื่อม Google Sheet ของคุณใน 3 ขั้นตอน (ฟรี 100%)
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="hidden rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 sm:inline-flex">
+                    Apps Script
+                  </span>
+                  <ChevronDown
+                    className="h-4 w-4 text-slate-500 transition-transform duration-200 group-open:rotate-180"
+                    strokeWidth={1.75}
+                  />
+                </div>
+              </summary>
+
+              <div className="space-y-3.5 border-t border-slate-100 px-4 py-4">
+                <ol className="space-y-2.5 text-xs leading-relaxed text-slate-600">
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#09090B] text-[10.5px] font-semibold text-white tabular-nums">
+                      1
+                    </span>
+                    <span>
+                      เปิด Google Sheet ของคุณ (หรือสร้างใหม่ที่{' '}
+                      <a
+                        href="https://sheets.new"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-0.5 font-semibold text-[#1D4ED8] underline decoration-blue-300 underline-offset-2 hover:text-blue-800"
+                      >
+                        sheets.new
+                        <ExternalLink className="h-3 w-3" strokeWidth={2} />
+                      </a>
+                      ) แล้วไปที่เมนู <strong className="font-semibold text-slate-900">ส่วนขยาย (Extensions) → Apps Script</strong>
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#09090B] text-[10.5px] font-semibold text-white tabular-nums">
+                      2
+                    </span>
+                    <span>
+                      วางโค้ด Apps Script ด้านล่างแทนโค้ดเดิม แล้วกด{' '}
+                      <strong className="font-semibold text-slate-900">Deploy → New deployment → Web app</strong>{' '}
+                      ตั้งค่า <strong className="font-semibold text-slate-900">Execute as: Me</strong> และ{' '}
+                      <strong className="font-semibold text-slate-900">Who has access: Anyone (ทุกคน)</strong>
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#09090B] text-[10.5px] font-semibold text-white tabular-nums">
+                      3
+                    </span>
+                    <span>
+                      คัดลอก <strong className="font-semibold text-slate-900">Web App URL</strong> (
+                      <span className="font-mono text-[11px] text-slate-700">
+                        https://script.google.com/macros/s/.../exec
+                      </span>
+                      ) มาวางในช่องด้านบน แล้วกด <strong className="font-semibold text-slate-900">ทดสอบการเชื่อม</strong> หรือ{' '}
+                      <strong className="font-semibold text-slate-900">ส่งขึ้น Sheet</strong> ได้ทันที
+                    </span>
+                  </li>
+                </ol>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyAppsScript}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                      scriptCopied
+                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'bg-[#09090B] text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    {scriptCopied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" strokeWidth={2.25} />
+                        คัดลอกแล้ว
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        คัดลอกโค้ด Apps Script
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTextFile(
+                        'sale-aiteammate-sheets-crm.gs',
+                        APPS_SCRIPT_TEMPLATE,
+                        'text/plain;charset=utf-8'
+                      )
+                    }
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-[#EFF4FF] px-3 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-blue-100/80"
+                  >
+                    <Download className="h-3.5 w-3.5" strokeWidth={2} />
+                    ดาวน์โหลดไฟล์ .gs
+                  </button>
+                  <a
+                    href="https://sheets.new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-[#1D4ED8]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    สร้าง Sheet ใหม่ (sheets.new)
+                  </a>
+                </div>
+
+                <pre className="max-h-52 overflow-auto rounded-lg border border-slate-800 bg-[#09090B] p-3 font-mono text-[10.5px] leading-relaxed text-slate-100">
+                  <code>{APPS_SCRIPT_TEMPLATE}</code>
+                </pre>
+              </div>
+            </details>
+          </div>
         </div>
       )}
     </section>

@@ -53,6 +53,10 @@ import {
   resolveTranscriptionMode,
 } from '../src/lib/transcription';
 import {
+  APPS_SCRIPT_TEMPLATE,
+  syncGoogleSheets,
+} from '../src/lib/sheetsClient';
+import {
   buildRepPerformance,
   sortReps,
   buildTeamTotals,
@@ -1069,6 +1073,191 @@ testAsync('gemini-direct-browser-chat-and-transcription-mode', async () => {
     assert.equal(emptyAudioRes.ok, false);
 
     return 'Direct Gemini chat (x-goog-api-key, systemInstruction, contents, 429, redact), client-gemini mode, >14MB & EMPTY_AUDIO guards PASS';
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevStatic === undefined) delete process.env.NEXT_PUBLIC_STATIC_EXPORT;
+    else process.env.NEXT_PUBLIC_STATIC_EXPORT = prevStatic;
+  }
+});
+
+testAsync('sheets-direct-client-sync', async () => {
+  const prevStatic = process.env.NEXT_PUBLIC_STATIC_EXPORT;
+  const prevFetch = globalThis.fetch;
+  process.env.NEXT_PUBLIC_STATIC_EXPORT = '1';
+
+  const validExecUrl = 'https://script.google.com/macros/s/AKfycbTestDeploy123/exec';
+  let capturedUrl = '';
+  let capturedMethod = '';
+  let capturedHeaders: Record<string, string> = {};
+  let capturedBody: Record<string, unknown> = {};
+
+  try {
+    // 1. APPS_SCRIPT_TEMPLATE contract check (no emojis, core handlers + 14 columns)
+    assert.ok(APPS_SCRIPT_TEMPLATE.includes('function doGet()'), 'Template missing doGet()');
+    assert.ok(APPS_SCRIPT_TEMPLATE.includes('function doPost(e)'), 'Template missing doPost(e)');
+    assert.ok(APPS_SCRIPT_TEMPLATE.includes("action === 'pull'"), 'Template missing pull handler');
+    assert.ok(APPS_SCRIPT_TEMPLATE.includes("action === 'push'"), 'Template missing push handler');
+    assert.ok(APPS_SCRIPT_TEMPLATE.includes("action === 'ping'"), 'Template missing ping handler');
+    assert.ok(APPS_SCRIPT_TEMPLATE.includes("'deal_id'"), 'Template missing deal_id column');
+    assert.ok(APPS_SCRIPT_TEMPLATE.includes("'updated_at'"), 'Template missing updated_at column');
+    assert.ok(
+      !/[\u{1F300}-\u{1FAFF}]/u.test(APPS_SCRIPT_TEMPLATE),
+      'APPS_SCRIPT_TEMPLATE must not contain emojis'
+    );
+
+    // 2. Invalid URL rejection (never calls fetch)
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      throw new Error('should not be called');
+    }) as typeof fetch;
+
+    const badUrlRes = await syncGoogleSheets({
+      action: 'push',
+      webhookUrl: 'https://evil.example.com/macros/s/fake/exec',
+      deals: [],
+    });
+    assert.equal(badUrlRes.ok, false);
+    assert.equal(fetchCalled, false, 'Invalid URL must be rejected before fetch');
+    assert.ok(badUrlRes.summary.includes('https://script.google.com/macros/s/'));
+
+    // 3. Direct push with text/plain;charset=utf-8 and formula neutralization
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedMethod = String(init?.method ?? '');
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          status: 'ok',
+          action: 'push',
+          inserted: 1,
+          updated: 2,
+          updated_at: '2026-12-20T12:00:00.000Z',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const pushRes = await syncGoogleSheets({
+      action: 'push',
+      webhookUrl: validExecUrl,
+      deals: [
+        {
+          id: 'deal-1',
+          company: '=CMD()',
+          contactName: '+66812345678',
+          value: 150000,
+        },
+      ],
+      meetings: [{ id: 'm-1', summary: '@inject' }],
+    });
+    assert.equal(pushRes.ok, true);
+    assert.equal(pushRes.via, 'direct');
+    assert.equal(pushRes.inserted, 1);
+    assert.equal(pushRes.updated, 2);
+    assert.equal(capturedUrl, validExecUrl);
+    assert.equal(capturedMethod, 'POST');
+    assert.equal(capturedHeaders['Content-Type'], 'text/plain;charset=utf-8');
+    const pushedDeals = capturedBody.deals as Array<Record<string, unknown>>;
+    const pushedMeetings = capturedBody.meetings as Array<Record<string, unknown>>;
+    assert.equal(pushedDeals[0].company, "'=CMD()", 'Formula must be neutralized on push');
+    assert.equal(pushedDeals[0].contactName, "'+66812345678", 'Leading + must be neutralized');
+    assert.equal(pushedMeetings[0].summary, "'@inject", 'Leading @ must be neutralized');
+
+    // 4. Direct pull returning deals
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      capturedMethod = String(init?.method ?? '');
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          status: 'ok',
+          action: 'pull',
+          deals: [
+            {
+              deal_id: 'deal-9',
+              company: 'บริษัท สยามเทค จำกัด',
+              value_thb: 240000,
+              notes: '=SUM(A1:A2)',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const pullRes = await syncGoogleSheets({
+      action: 'pull',
+      webhookUrl: validExecUrl,
+    });
+    assert.equal(pullRes.ok, true);
+    assert.equal(pullRes.via, 'direct');
+    assert.equal(capturedMethod, 'POST');
+    assert.equal(capturedBody.action, 'pull');
+    assert.equal(pullRes.remote?.deals?.length, 1);
+    assert.equal(pullRes.remote?.deals?.[0].company, 'บริษัท สยามเทค จำกัด');
+    assert.equal(pullRes.remote?.deals?.[0].notes, "'=SUM(A1:A2)", 'Remote formula must be neutralized');
+
+    // 5. Direct ping uses GET
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      capturedMethod = String(init?.method ?? '');
+      return new Response(
+        JSON.stringify({
+          status: 'ok',
+          service: 'Sale AITeamMate Google Sheets CRM',
+          sheet: 'Pipeline',
+          rows: 4,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const pingRes = await syncGoogleSheets({
+      action: 'ping',
+      webhookUrl: validExecUrl,
+    });
+    assert.equal(pingRes.ok, true);
+    assert.equal(pingRes.via, 'direct');
+    assert.equal(capturedMethod, 'GET');
+
+    // 6. HTML login-redirect detection (Who has access: Anyone hint)
+    globalThis.fetch = (async () =>
+      new Response(
+        '<!DOCTYPE html><html><body><a href="https://accounts.google.com/ServiceLogin">Sign in</a></body></html>',
+        { status: 200, headers: { 'content-type': 'text/html' } }
+      )) as typeof fetch;
+
+    const htmlRes = await syncGoogleSheets({
+      action: 'pull',
+      webhookUrl: validExecUrl,
+    });
+    assert.equal(htmlRes.ok, false);
+    assert.equal(htmlRes.via, 'direct');
+    assert.ok(htmlRes.summary.includes('Anyone'), 'Expected Anyone permission hint');
+
+    // 7. Server-first mode fallback on 404 -> direct
+    delete process.env.NEXT_PUBLIC_STATIC_EXPORT;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const u = String(input);
+      calls.push(u);
+      if (u === '/api/a5/sheets-sync') {
+        return new Response('Not Found', { status: 404 });
+      }
+      return new Response(
+        JSON.stringify({ status: 'ok', action: 'pull', deals: [{ deal_id: 'd-fb', company: 'Fallback Co' }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const fbRes = await syncGoogleSheets({ action: 'pull', webhookUrl: validExecUrl });
+    assert.equal(fbRes.ok, true);
+    assert.equal(fbRes.via, 'direct');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0], '/api/a5/sheets-sync');
+    assert.equal(calls[1], validExecUrl);
+
+    return 'Template contract, invalid URL guard, direct push (text/plain + formula neutralized), pull, GET ping, HTML Anyone hint, 404 server->direct fallback PASS';
   } finally {
     globalThis.fetch = prevFetch;
     if (prevStatic === undefined) delete process.env.NEXT_PUBLIC_STATIC_EXPORT;
