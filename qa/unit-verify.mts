@@ -54,6 +54,11 @@ import {
 } from '../src/lib/transcription';
 import {
   APPS_SCRIPT_TEMPLATE,
+  isGoogleSheetUrl,
+  mapSheetRowsToDeals,
+  parseGoogleSheetUrl,
+  parseGvizJsonResponse,
+  pullFromGoogleSheetUrl,
   syncGoogleSheets,
 } from '../src/lib/sheetsClient';
 import {
@@ -881,22 +886,20 @@ test('v4-2-api-guard-secret-and-ratelimit', () => {
   return 'Constant-time secret validation + sliding window rateLimit PASS';
 });
 
-const asyncTests: Array<Promise<void>> = [];
+const asyncTests: Array<() => Promise<void>> = [];
 function testAsync(id: string, fn: () => Promise<string | void>) {
-  asyncTests.push(
-    fn().then(
-      (detail) => {
-        results.push({ id, ok: true, detail: detail || 'PASS' });
-      },
-      (err) => {
-        results.push({
-          id,
-          ok: false,
-          detail: err instanceof Error ? err.message : String(err),
-        });
-      }
-    )
-  );
+  asyncTests.push(async () => {
+    try {
+      const detail = (await fn()) || 'PASS';
+      results.push({ id, ok: true, detail });
+    } catch (err) {
+      results.push({
+        id,
+        ok: false,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
 }
 
 test('gemini-provider-helpers', () => {
@@ -1487,7 +1490,184 @@ test('research-800-sales-intelligence', () => {
   return 'Health (5 kinds), inspection sort, forecast grid, scorecard, Thai follow-up + wa.me, MAP(5), FlowAccount VAT7/WHT3, Apps Script v2 syntax PASS';
 });
 
-await Promise.all(asyncTests);
+testAsync('sheets-live-url-gviz-automap', async () => {
+  const prevFetch = globalThis.fetch;
+  const targetUrl =
+    'https://docs.google.com/spreadsheets/d/1EiLcnrDIPCNDR60N-ER1QWuD9E9XB0NkB2M9ZEqjdYQ/edit?gid=35073010#gid=35073010';
+
+  try {
+    // 1. URL detection & parsing (query/hash gid + default 0 + invalid rejection)
+    assert.equal(isGoogleSheetUrl(targetUrl), true);
+    assert.equal(
+      isGoogleSheetUrl('https://script.google.com/macros/s/abc/exec'),
+      false
+    );
+    const parsedTarget = parseGoogleSheetUrl(targetUrl);
+    assert.equal(parsedTarget.ok, true);
+    if (parsedTarget.ok) {
+      assert.equal(
+        parsedTarget.sheetId,
+        '1EiLcnrDIPCNDR60N-ER1QWuD9E9XB0NkB2M9ZEqjdYQ'
+      );
+      assert.equal(parsedTarget.gid, '35073010');
+    }
+    const parsedHashOnly = parseGoogleSheetUrl(
+      'https://docs.google.com/spreadsheets/d/abc_123-XYZ/edit#gid=99'
+    );
+    assert.equal(parsedHashOnly.ok, true);
+    if (parsedHashOnly.ok) {
+      assert.equal(parsedHashOnly.sheetId, 'abc_123-XYZ');
+      assert.equal(parsedHashOnly.gid, '99');
+    }
+    const parsedDefaultGid = parseGoogleSheetUrl(
+      'https://docs.google.com/spreadsheets/d/abc123456/edit'
+    );
+    assert.equal(parsedDefaultGid.ok && parsedDefaultGid.gid, '0');
+    assert.equal(
+      parseGoogleSheetUrl('https://evil.example.com/spreadsheets/d/abc/edit').ok,
+      false
+    );
+
+    // 2. GViz JSON parsing with empty col labels -> promotes row 0 Thai headers + formula guard
+    const gvizSample = `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify({
+      version: '0.6',
+      reqId: '0',
+      status: 'ok',
+      table: {
+        cols: [
+          { id: 'A', label: '', type: 'string' },
+          { id: 'B', label: '', type: 'string' },
+          { id: 'C', label: '', type: 'string' },
+          { id: 'D', label: '', type: 'string' },
+          { id: 'E', label: '', type: 'string' },
+          { id: 'F', label: '', type: 'string' },
+        ],
+        rows: [
+          {
+            c: [
+              { v: 'ชื่อบริษัท' },
+              { v: 'ผู้ติดต่อ' },
+              { v: 'มูลค่า (บาท)' },
+              { v: 'สถานะ' },
+              { v: 'เซลส์' },
+              { v: 'หมายเหตุ' },
+            ],
+          },
+          {
+            c: [
+              { v: 'บริษัท สยามออโต้ จำกัด' },
+              { v: 'คุณสมชาย' },
+              { v: 120000, f: '฿120,000 บาท' },
+              { v: 'เสนอราคา' },
+              { v: 'นัท' },
+              { v: '=HYPERLINK("https://evil.test","x")' },
+            ],
+          },
+          {
+            c: [
+              { v: 'บริษัท อันดามันเทค จำกัด' },
+              { v: 'คุณวิภา' },
+              { v: 450000, f: '450,000' },
+              { v: 'ปิดการขาย' },
+              { v: 'บอย' },
+              { v: 'ชำระครบแล้ว' },
+            ],
+          },
+        ],
+      },
+    })});`;
+
+    const parsedGviz = parseGvizJsonResponse(gvizSample);
+    assert.deepEqual(parsedGviz.headers, [
+      'ชื่อบริษัท',
+      'ผู้ติดต่อ',
+      'มูลค่า (บาท)',
+      'สถานะ',
+      'เซลส์',
+      'หมายเหตุ',
+    ]);
+    assert.equal(parsedGviz.rows.length, 2);
+    assert.equal(
+      parsedGviz.rows[0]['หมายเหตุ'],
+      `'=HYPERLINK("https://evil.test","x")`,
+      'GViz cell formulas must be neutralized'
+    );
+
+    const mapped = mapSheetRowsToDeals(parsedGviz.headers, parsedGviz.rows, {
+      idPrefix: '1EiLcnrD-35073010',
+    });
+    assert.equal(mapped.deals.length, 2);
+    assert.equal(mapped.matchedColumns.company, 'ชื่อบริษัท');
+    assert.equal(mapped.matchedColumns.contactName, 'ผู้ติดต่อ');
+    assert.equal(mapped.matchedColumns.value, 'มูลค่า (บาท)');
+    assert.equal(mapped.matchedColumns.stage, 'สถานะ');
+    assert.equal(mapped.matchedColumns.owner, 'เซลส์');
+    assert.equal(mapped.matchedColumns.notes, 'หมายเหตุ');
+    assert.equal(mapped.deals[0].id, 'gsheet-1EiLcnrD-35073010-1');
+    assert.equal(mapped.deals[0].value, 120000);
+    assert.equal(mapped.deals[0].stage, 'proposal');
+    assert.equal(mapped.deals[1].id, 'gsheet-1EiLcnrD-35073010-2');
+    assert.equal(mapped.deals[1].value, 450000);
+    assert.equal(mapped.deals[1].stage, 'won');
+
+    // 3. pullFromGoogleSheetUrl returns deterministic IDs across repeated polls (zero duplicates)
+    let requestedUrl = '';
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      requestedUrl = String(input);
+      return new Response(gvizSample, {
+        status: 200,
+        headers: { 'content-type': 'text/javascript' },
+      });
+    }) as typeof fetch;
+
+    const pull1 = await pullFromGoogleSheetUrl(targetUrl);
+    const pull2 = await pullFromGoogleSheetUrl(targetUrl);
+    assert.equal(pull1.ok, true);
+    assert.equal(pull2.ok, true);
+    assert.ok(
+      requestedUrl.startsWith(
+        'https://docs.google.com/spreadsheets/d/1EiLcnrDIPCNDR60N-ER1QWuD9E9XB0NkB2M9ZEqjdYQ/gviz/tq?tqx=out:json&gid=35073010'
+      ),
+      `Unexpected GViz URL: ${requestedUrl}`
+    );
+    assert.deepEqual(
+      pull1.deals.map((d) => d.id),
+      pull2.deals.map((d) => d.id),
+      'Repeated live polls must yield identical deterministic deal IDs'
+    );
+    assert.equal(pull1.rowCount, 2);
+
+    // 4. Private sheet HTML / login redirect returns helpful Thai Viewer share hint
+    globalThis.fetch = (async () =>
+      new Response(
+        '<!DOCTYPE html><html><body><a href="https://accounts.google.com/ServiceLogin">Sign in</a></body></html>',
+        { status: 200, headers: { 'content-type': 'text/html' } }
+      )) as typeof fetch;
+
+    const privateRes = await pullFromGoogleSheetUrl(targetUrl);
+    assert.equal(privateRes.ok, false);
+    assert.equal(privateRes.deals.length, 0);
+    assert.ok(
+      privateRes.summary.includes('ทุกคนที่มีลิงก์ (Viewer)'),
+      `Expected Thai Viewer share hint, got: ${privateRes.summary}`
+    );
+
+    // 5. HTTP 403 returns private sheet hint
+    globalThis.fetch = (async () =>
+      new Response('Forbidden', { status: 403 })) as typeof fetch;
+    const forbiddenRes = await pullFromGoogleSheetUrl(targetUrl);
+    assert.equal(forbiddenRes.ok, false);
+    assert.ok(forbiddenRes.summary.includes('ทุกคนที่มีลิงก์ (Viewer)'));
+
+    return 'URL parser (gid=35073010), GViz Thai header promotion + formula guard, auto-mapper, deterministic IDs, private HTML/403 hint PASS';
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+for (const runAsync of asyncTests) {
+  await runAsync();
+}
 
 let failed = 0;
 for (const r of results) {

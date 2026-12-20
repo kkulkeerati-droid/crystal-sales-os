@@ -3,7 +3,11 @@
  * Works seamlessly on Static Exports (e.g. GitHub Pages) and Next.js Server deployments.
  */
 
-import { sanitizePayload, validateAppsScriptUrl } from '@/lib/v4/netSafety';
+import {
+  neutralizeFormula,
+  sanitizePayload,
+  validateAppsScriptUrl,
+} from '@/lib/v4/netSafety';
 
 export const PIPELINE_COLUMNS = [
   'deal_id',
@@ -673,6 +677,546 @@ export async function syncGoogleSheets(params: {
       via: 'direct',
       summary:
         'ไม่สามารถเชื่อมต่อ Google Apps Script จากเบราว์เซอร์ได้ — กรุณาตรวจสอบอินเทอร์เน็ต, URL ลงท้ายด้วย /exec และตั้งค่า Deploy เป็น Who has access: Anyone (ทุกคน)',
+    };
+  }
+}
+
+// ============================================================================
+// Direct Google Sheet URL Live Pull (GViz JSON CORS — zero Apps Script needed)
+// ============================================================================
+
+export interface LiveSheetMappedDeal {
+  id?: string;
+  company: string;
+  contactName: string;
+  owner?: string;
+  stage?: 'new' | 'discovery' | 'proposal' | 'negotiation' | 'won' | 'lost';
+  temp?: 'hot' | 'warm' | 'cold';
+  value: number;
+  nextFollowUpDate?: string;
+  notes?: string;
+}
+
+export interface LiveSheetPullResult {
+  ok: boolean;
+  sheetId?: string;
+  gid?: string;
+  deals: LiveSheetMappedDeal[];
+  matchedColumns: Record<string, string>;
+  rowCount: number;
+  pulledAt: string;
+  summary: string;
+}
+
+const PRIVATE_SHEET_SUMMARY =
+  'ไม่สามารถอ่าน Google Sheet นี้ได้ (ติดสิทธิ์ส่วนตัว) — กรุณากดปุ่ม แชร์ (Share) ใน Google Sheet แล้วเลือก "ทุกคนที่มีลิงก์ (Viewer)" จากนั้นลองกดเชื่อมอีกครั้ง';
+
+export function isGoogleSheetUrl(raw: string): boolean {
+  return raw.trim().toLowerCase().includes('docs.google.com/spreadsheets/d/');
+}
+
+export function parseGoogleSheetUrl(
+  raw: string
+): { ok: true; sheetId: string; gid: string } | { ok: false; error: string } {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) {
+    return { ok: false, error: 'กรุณาระบุลิงก์ Google Sheet' };
+  }
+
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    return {
+      ok: false,
+      error:
+        'รูปแบบลิงก์ Google Sheet ไม่ถูกต้อง — ตัวอย่าง: https://docs.google.com/spreadsheets/d/.../edit?gid=0',
+    };
+  }
+
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname.toLowerCase() !== 'docs.google.com'
+  ) {
+    return {
+      ok: false,
+      error:
+        'รองรับเฉพาะลิงก์ HTTPS จาก docs.google.com/spreadsheets/d/... เท่านั้น',
+    };
+  }
+
+  const idMatch = /^\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9-_]+)/.exec(
+    url.pathname
+  );
+  if (!idMatch || !idMatch[1]) {
+    return {
+      ok: false,
+      error:
+        'ไม่พบ Sheet ID ในลิงก์ — กรุณาคัดลอกลิงก์เต็มจากแถบที่อยู่ของ Google Sheet',
+    };
+  }
+
+  const queryGid = url.searchParams.get('gid');
+  const hashMatch = /(?:^|[#&?])gid=(\d+)/.exec(url.hash);
+  const gidCandidate =
+    queryGid && /^\d+$/.test(queryGid.trim())
+      ? queryGid.trim()
+      : hashMatch?.[1] || '0';
+
+  return {
+    ok: true,
+    sheetId: idMatch[1],
+    gid: gidCandidate,
+  };
+}
+
+interface GvizCell {
+  v?: unknown;
+  f?: string | null;
+}
+
+interface GvizCol {
+  id?: string;
+  label?: string;
+  type?: string;
+}
+
+interface GvizRow {
+  c?: Array<GvizCell | null | undefined>;
+}
+
+interface GvizPayload {
+  status?: string;
+  errors?: Array<{ detailed_message?: string; message?: string }>;
+  table?: {
+    cols?: GvizCol[];
+    rows?: GvizRow[];
+  };
+}
+
+function gvizCellToString(cell: GvizCell | null | undefined): string {
+  if (!cell) return '';
+  const hasFormatted =
+    cell.f !== undefined && cell.f !== null && String(cell.f).trim() !== '';
+  const raw = hasFormatted
+    ? cell.f
+    : cell.v !== undefined && cell.v !== null
+      ? cell.v
+      : '';
+  if (raw === '' || raw === null || raw === undefined) return '';
+
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    const dateMatch = /^Date\((\d{4}),\s*(\d{1,2}),\s*(\d{1,2})/.exec(trimmed);
+    if (dateMatch && !hasFormatted) {
+      const y = dateMatch[1];
+      const m = String(Number(dateMatch[2]) + 1).padStart(2, '0');
+      const d = String(Number(dateMatch[3])).padStart(2, '0');
+      return neutralizeFormula(`${y}-${m}-${d}`);
+    }
+    return neutralizeFormula(trimmed);
+  }
+
+  return neutralizeFormula(String(raw).trim());
+}
+
+function dedupeHeaders(rawHeaders: string[]): string[] {
+  const seen = new Map<string, number>();
+  return rawHeaders.map((h, idx) => {
+    const base = h.trim() || `col_${idx + 1}`;
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return count === 0 ? base : `${base}_${count + 1}`;
+  });
+}
+
+export function parseGvizJsonResponse(rawText: string): {
+  headers: string[];
+  rows: Array<Record<string, string>>;
+} {
+  const text = (rawText ?? '').trim();
+  if (!text) {
+    throw new Error('Google Sheet ส่งข้อมูลว่างกลับมา');
+  }
+
+  const marker = 'google.visualization.Query.setResponse(';
+  const markerIdx = text.indexOf(marker);
+  let jsonStr = text;
+  if (markerIdx >= 0) {
+    const afterMarker = text.slice(markerIdx + marker.length);
+    const openBrace = afterMarker.indexOf('{');
+    const closeBrace = afterMarker.lastIndexOf('}');
+    if (openBrace < 0 || closeBrace <= openBrace) {
+      throw new Error('ไม่สามารถแกะรูปแบบข้อมูล GViz จาก Google Sheet ได้');
+    }
+    jsonStr = afterMarker.slice(openBrace, closeBrace + 1);
+  } else {
+    const openBrace = text.indexOf('{');
+    const closeBrace = text.lastIndexOf('}');
+    if (openBrace < 0 || closeBrace <= openBrace) {
+      throw new Error('รูปแบบข้อมูลตอบกลับไม่ใช่ JSON ของ Google Sheet');
+    }
+    jsonStr = text.slice(openBrace, closeBrace + 1);
+  }
+
+  const parsed = JSON.parse(jsonStr) as GvizPayload;
+  if (parsed.status === 'error') {
+    const detail =
+      parsed.errors?.[0]?.detailed_message ||
+      parsed.errors?.[0]?.message ||
+      'GViz query error';
+    throw new Error(detail);
+  }
+
+  const cols = Array.isArray(parsed.table?.cols) ? parsed.table!.cols! : [];
+  const rawRows = Array.isArray(parsed.table?.rows) ? parsed.table!.rows! : [];
+
+  const colCount = Math.max(
+    cols.length,
+    rawRows.reduce((max, r) => Math.max(max, Array.isArray(r?.c) ? r.c.length : 0), 0)
+  );
+  if (colCount === 0) {
+    return { headers: [], rows: [] };
+  }
+
+  const colLabels = Array.from({ length: colCount }, (_, idx) =>
+    typeof cols[idx]?.label === 'string' ? cols[idx]!.label!.trim() : ''
+  );
+  const nonEmptyColLabels = colLabels.filter(Boolean).length;
+
+  const row0Cells =
+    rawRows.length > 0
+      ? Array.from({ length: colCount }, (_, idx) => gvizCellToString(rawRows[0]?.c?.[idx]))
+      : [];
+  const row0NonEmpty = row0Cells.filter(Boolean).length;
+
+  // Use row 0 as headers when GViz returned empty or mostly empty col labels.
+  const useFirstRowAsHeaders =
+    rawRows.length > 0 &&
+    (nonEmptyColLabels === 0 ||
+      (nonEmptyColLabels / colCount < 0.4 && row0NonEmpty > nonEmptyColLabels));
+
+  const headerSource = useFirstRowAsHeaders ? row0Cells : colLabels;
+  const headers = dedupeHeaders(headerSource);
+  const dataRows = useFirstRowAsHeaders ? rawRows.slice(1) : rawRows;
+
+  const rows: Array<Record<string, string>> = [];
+  for (const r of dataRows) {
+    const cells = Array.isArray(r?.c) ? r.c : [];
+    const record: Record<string, string> = {};
+    let hasAnyValue = false;
+    for (let i = 0; i < headers.length; i++) {
+      const val = gvizCellToString(cells[i]);
+      record[headers[i]] = val;
+      if (val !== '') hasAnyValue = true;
+    }
+    if (hasAnyValue) {
+      rows.push(record);
+    }
+  }
+
+  return { headers, rows };
+}
+
+type MappedFieldKey = keyof LiveSheetMappedDeal;
+
+const COLUMN_MATCH_RULES: Array<{
+  field: MappedFieldKey;
+  patterns: RegExp[];
+}> = [
+  {
+    field: 'id',
+    patterns: [/\bdeal_?id\b/i, /รหัสดีล|รหัสลูกค้า|รหัส|เลขที่/i, /\bid\b/i],
+  },
+  {
+    field: 'contactName',
+    patterns: [/ชื่อผู้ติดต่อ|ผู้ติดต่อ|contact|เบอร์|โทร|line|phone/i],
+  },
+  {
+    field: 'owner',
+    patterns: [/ผู้ดูแล|เซลส์|พนักงานขาย|owner|rep|sales|assigned/i],
+  },
+  {
+    field: 'company',
+    patterns: [
+      /ชื่อบริษัท|ชื่อลูกค้า|บริษัท|องค์กร|company|customer|client|account/i,
+      /ลูกค้า|\bname\b|ชื่อ/i,
+    ],
+  },
+  {
+    field: 'stage',
+    patterns: [/ขั้นตอน|สถานะ|stage|status|pipeline|ความคืบหน้า/i],
+  },
+  {
+    field: 'temp',
+    patterns: [/ระดับ|โอกาส|lead_?temp|temp|priority|hot|warm|cold/i],
+  },
+  {
+    field: 'value',
+    patterns: [/มูลค่า|ยอด|ราคา|งบ|value|amount|budget|thb|price|deal/i],
+  },
+  {
+    field: 'nextFollowUpDate',
+    patterns: [/ติดตาม|นัด|follow|next_?date|due|วันที่/i],
+  },
+  {
+    field: 'notes',
+    patterns: [
+      /หมายเหตุ|บันทึก|สรุป|รายละเอียด|next_?step|note|remark|detail|outcome|comment/i,
+    ],
+  },
+];
+
+function stripFormulaQuote(raw: string): string {
+  return raw.replace(/^'+/, '').trim();
+}
+
+function parseThaiNumber(raw: string | undefined): number {
+  if (!raw) return 0;
+  const cleaned = stripFormulaQuote(raw)
+    .replace(/บาท/g, '')
+    .replace(/THB/gi, '')
+    .replace(/[฿,\s]/g, '');
+  const numericOnly = cleaned.replace(/[^0-9.-]/g, '');
+  if (!numericOnly) return 0;
+  const num = Number(numericOnly);
+  return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+function normalizeSheetStage(
+  raw: string | undefined
+): NonNullable<LiveSheetMappedDeal['stage']> {
+  const s = (raw ?? '').trim().toLowerCase();
+  if (!s) return 'new';
+  if (/ปิดการขาย|ชนะ|won|สำเร็จ/.test(s)) return 'won';
+  if (/แพ้|ยกเลิก|lost|ไม่ซื้อ/.test(s)) return 'lost';
+  if (/เจรจา|ต่อรอง|negotiation/.test(s)) return 'negotiation';
+  if (/เสนอราคา|ใบเสนอราคา|proposal|quote/.test(s)) return 'proposal';
+  if (/สำรวจ|คุย|ประชุม|discovery|first/.test(s)) return 'discovery';
+  return 'new';
+}
+
+function normalizeSheetTemp(
+  raw: string | undefined
+): NonNullable<LiveSheetMappedDeal['temp']> {
+  const s = (raw ?? '').trim().toLowerCase();
+  if (!s) return 'warm';
+  if (/hot|ด่วน|ร้อน|สูง/.test(s)) return 'hot';
+  if (/cold|เย็น|เงียบ|ต่ำ/.test(s)) return 'cold';
+  return 'warm';
+}
+
+function isMostlyNumericColumn(
+  header: string,
+  rows: Array<Record<string, string>>
+): boolean {
+  const samples = rows
+    .map((r) => stripFormulaQuote(r[header] ?? ''))
+    .filter(Boolean);
+  if (samples.length === 0) return false;
+  const numericCount = samples.filter((v) =>
+    /^[฿\s0-9.,+-]+(บาท|thb)?$/i.test(v)
+  ).length;
+  return numericCount === samples.length;
+}
+
+export function mapSheetRowsToDeals(
+  headers: string[],
+  rows: Array<Record<string, string>>,
+  options?: { idPrefix?: string }
+): {
+  deals: LiveSheetMappedDeal[];
+  matchedColumns: Record<string, string>;
+  skippedRows: number;
+} {
+  const matchedColumns: Record<string, string> = {};
+  const usedHeaders = new Set<string>();
+
+  for (const rule of COLUMN_MATCH_RULES) {
+    let foundHeader: string | undefined;
+    for (const pattern of rule.patterns) {
+      foundHeader = headers.find(
+        (h) => !usedHeaders.has(h) && pattern.test(h)
+      );
+      if (foundHeader) break;
+    }
+    if (foundHeader) {
+      matchedColumns[rule.field] = foundHeader;
+      usedHeaders.add(foundHeader);
+    }
+  }
+
+  // Fallback for company: first unused non-numeric text column with at least one value.
+  if (!matchedColumns.company) {
+    const fallbackHeader = headers.find(
+      (h) =>
+        !usedHeaders.has(h) &&
+        rows.some((r) => (r[h] ?? '').trim() !== '') &&
+        !isMostlyNumericColumn(h, rows)
+    );
+    if (fallbackHeader) {
+      matchedColumns.company = fallbackHeader;
+      usedHeaders.add(fallbackHeader);
+    }
+  }
+
+  const idPrefix = options?.idPrefix?.trim() || 'sheet';
+  const deals: LiveSheetMappedDeal[] = [];
+  let skippedRows = 0;
+
+  for (const row of rows) {
+    const companyRaw = matchedColumns.company
+      ? (row[matchedColumns.company] ?? '').trim()
+      : '';
+    if (!companyRaw) {
+      skippedRows += 1;
+      continue;
+    }
+
+    const rowIdx = deals.length + 1;
+    const rawId = matchedColumns.id ? (row[matchedColumns.id] ?? '').trim() : '';
+    const dealId = rawId || `gsheet-${idPrefix}-${rowIdx}`;
+
+    const contactName = matchedColumns.contactName
+      ? (row[matchedColumns.contactName] ?? '').trim()
+      : '';
+    const owner = matchedColumns.owner
+      ? (row[matchedColumns.owner] ?? '').trim() || undefined
+      : undefined;
+    const stage = matchedColumns.stage
+      ? normalizeSheetStage(row[matchedColumns.stage])
+      : undefined;
+    const temp = matchedColumns.temp
+      ? normalizeSheetTemp(row[matchedColumns.temp])
+      : undefined;
+    const value = matchedColumns.value
+      ? parseThaiNumber(row[matchedColumns.value])
+      : 0;
+    const nextFollowUpDate = matchedColumns.nextFollowUpDate
+      ? (row[matchedColumns.nextFollowUpDate] ?? '').trim() || undefined
+      : undefined;
+    const notes = matchedColumns.notes
+      ? (row[matchedColumns.notes] ?? '').trim() || undefined
+      : undefined;
+
+    deals.push({
+      id: dealId,
+      company: companyRaw,
+      contactName,
+      owner,
+      stage,
+      temp,
+      value,
+      nextFollowUpDate,
+      notes,
+    });
+  }
+
+  return { deals, matchedColumns, skippedRows };
+}
+
+export async function pullFromGoogleSheetUrl(
+  sheetUrl: string
+): Promise<LiveSheetPullResult> {
+  const pulledAt = new Date().toISOString();
+  const parsedUrl = parseGoogleSheetUrl(sheetUrl);
+  if (!parsedUrl.ok) {
+    return {
+      ok: false,
+      deals: [],
+      matchedColumns: {},
+      rowCount: 0,
+      pulledAt,
+      summary: parsedUrl.error,
+    };
+  }
+
+  const { sheetId, gid } = parsedUrl;
+  const gvizUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&gid=${gid}&_=${Date.now()}`;
+
+  try {
+    const res = await fetch(gvizUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      redirect: 'follow',
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        sheetId,
+        gid,
+        deals: [],
+        matchedColumns: {},
+        rowCount: 0,
+        pulledAt,
+        summary: PRIVATE_SHEET_SUMMARY,
+      };
+    }
+
+    const text = await res.text();
+    if (isHtmlOrLoginRedirect(text)) {
+      return {
+        ok: false,
+        sheetId,
+        gid,
+        deals: [],
+        matchedColumns: {},
+        rowCount: 0,
+        pulledAt,
+        summary: PRIVATE_SHEET_SUMMARY,
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        sheetId,
+        gid,
+        deals: [],
+        matchedColumns: {},
+        rowCount: 0,
+        pulledAt,
+        summary: `ไม่สามารถดึงข้อมูลจาก Google Sheet ได้ (HTTP ${res.status}) — กรุณาตรวจสอบลิงก์และสิทธิ์การแชร์`,
+      };
+    }
+
+    const { headers, rows } = parseGvizJsonResponse(text);
+    const idPrefix = `${sheetId.slice(0, 8)}-${gid}`;
+    const { deals, matchedColumns } = mapSheetRowsToDeals(headers, rows, {
+      idPrefix,
+    });
+
+    return {
+      ok: true,
+      sheetId,
+      gid,
+      deals,
+      matchedColumns,
+      rowCount: rows.length,
+      pulledAt,
+      summary:
+        deals.length > 0
+          ? `ดึงข้อมูลสดจาก Google Sheet สำเร็จ (${deals.length} ดีล จาก ${rows.length} แถว)`
+          : `เชื่อม Google Sheet สำเร็จ แต่ยังไม่พบแถวข้อมูลที่มีชื่อบริษัท (${rows.length} แถว)`,
+    };
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : '';
+    return {
+      ok: false,
+      sheetId,
+      gid,
+      deals: [],
+      matchedColumns: {},
+      rowCount: 0,
+      pulledAt,
+      summary: detail
+        ? `ดึงข้อมูลจาก Google Sheet ไม่สำเร็จ: ${detail} — กรุณาตรวจสอบสิทธิ์แชร์เป็น "ทุกคนที่มีลิงก์ (Viewer)"`
+        : 'ไม่สามารถเชื่อมต่อ Google Sheet จากเบราว์เซอร์ได้ — กรุณาตรวจสอบอินเทอร์เน็ตและสิทธิ์แชร์เป็น "ทุกคนที่มีลิงก์ (Viewer)"',
     };
   }
 }

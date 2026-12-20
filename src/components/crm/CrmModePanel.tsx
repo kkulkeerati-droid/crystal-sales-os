@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -8,14 +8,18 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Code2,
   Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
   KeyRound,
+  Link2,
   Loader2,
   Plug,
+  Radio,
+  RefreshCw,
   Send,
   Webhook,
   Wifi,
@@ -23,13 +27,61 @@ import {
 import { AgentBadge } from '@/components/AgentBadge';
 import { HelpTip } from '@/components/HelpTip';
 import { downloadTextFile, escapeCsvCell, formatNumber } from '@/lib/formatters';
-import { APPS_SCRIPT_TEMPLATE, syncGoogleSheets } from '@/lib/sheetsClient';
+import {
+  APPS_SCRIPT_TEMPLATE,
+  isGoogleSheetUrl,
+  parseGoogleSheetUrl,
+  pullFromGoogleSheetUrl,
+  syncGoogleSheets,
+} from '@/lib/sheetsClient';
 import { safeGet, safeSet } from '@/lib/storage';
 import { useSalesOS, type CrmMode } from '@/lib/store';
 import type { DealStage, DealTemp } from '@/lib/types';
 
 const SHEETS_WEBHOOK_STORAGE_KEY = 'cso.a5.sheets_webhook';
+const SHEETS_AUTOSYNC_STORAGE_KEY = 'cso.a5.sheets_autosync';
 const CRM_WEBHOOK_STORAGE_KEY = 'cso.a5.crm_webhook';
+
+type AutoSyncIntervalSec = 30 | 60 | 300;
+
+const VALID_AUTOSYNC_INTERVALS: AutoSyncIntervalSec[] = [30, 60, 300];
+
+const MATCHED_COLUMN_LABELS: Record<string, string> = {
+  id: 'รหัสดีล',
+  company: 'บริษัท',
+  contactName: 'ผู้ติดต่อ',
+  owner: 'ผู้ดูแล',
+  stage: 'ขั้นตอน',
+  temp: 'ระดับโอกาส',
+  value: 'มูลค่า',
+  nextFollowUpDate: 'วันติดตาม',
+  notes: 'หมายเหตุ',
+};
+
+function formatClockTime(iso: string): string {
+  const parsed = new Date(iso);
+  const d = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
+}
+
+function readSavedAutoSync(): { enabled: boolean; intervalSec: AutoSyncIntervalSec } {
+  const raw = safeGet('local', SHEETS_AUTOSYNC_STORAGE_KEY);
+  if (!raw) return { enabled: false, intervalSec: 60 };
+  if (raw === '1' || raw === 'true') return { enabled: true, intervalSec: 60 };
+  if (raw === '0' || raw === 'false') return { enabled: false, intervalSec: 60 };
+  try {
+    const parsed = JSON.parse(raw) as { enabled?: unknown; intervalSec?: unknown };
+    const intervalNum = Number(parsed.intervalSec) as AutoSyncIntervalSec;
+    return {
+      enabled: Boolean(parsed.enabled),
+      intervalSec: VALID_AUTOSYNC_INTERVALS.includes(intervalNum) ? intervalNum : 60,
+    };
+  } catch {
+    return { enabled: false, intervalSec: 60 };
+  }
+}
 
 const VALID_DEAL_STAGES = new Set<DealStage>([
   'new',
@@ -110,14 +162,29 @@ export function buildSheetTemplateCsv(): string {
 export function CrmModePanel() {
   const { crmMode, setCrmMode, deals, meetingRecords, upsertDeal, t } = useSalesOS();
   const [webhookUrl, setWebhookUrl] = useState('');
-  const [syncBusy, setSyncBusy] = useState<'push' | 'pull' | 'ping' | null>(null);
+  const [syncBusy, setSyncBusy] = useState<'push' | 'pull' | 'ping' | 'live' | null>(null);
   const [syncNotice, setSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [guideOpen, setGuideOpen] = useState(true);
   const [scriptCopied, setScriptCopied] = useState(false);
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
+  const [autoSyncIntervalSec, setAutoSyncIntervalSec] = useState<AutoSyncIntervalSec>(60);
+  const [lastLiveSyncAt, setLastLiveSyncAt] = useState<string | null>(null);
+  const [matchedColumns, setMatchedColumns] = useState<Record<string, string>>({});
+  const [lastLiveRowCount, setLastLiveRowCount] = useState<number | null>(null);
   const [crmWebhookUrl, setCrmWebhookUrl] = useState('');
   const [crmSigningSecret, setCrmSigningSecret] = useState('');
   const [crmBusy, setCrmBusy] = useState(false);
   const [crmNotice, setCrmNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const upsertDealRef = useRef(upsertDeal);
+  upsertDealRef.current = upsertDeal;
+  const livePullInFlightRef = useRef(false);
+
+  const directSheetMode = useMemo(() => isGoogleSheetUrl(webhookUrl), [webhookUrl]);
+  const parsedSheetUrl = useMemo(
+    () => (directSheetMode ? parseGoogleSheetUrl(webhookUrl) : null),
+    [directSheetMode, webhookUrl]
+  );
 
   useEffect(() => {
     const saved = safeGet('local', SHEETS_WEBHOOK_STORAGE_KEY);
@@ -125,9 +192,111 @@ export function CrmModePanel() {
       setWebhookUrl(saved);
       setGuideOpen(false);
     }
+    const savedAuto = readSavedAutoSync();
+    setAutoSyncEnabled(savedAuto.enabled);
+    setAutoSyncIntervalSec(savedAuto.intervalSec);
     const savedCrm = safeGet('local', CRM_WEBHOOK_STORAGE_KEY);
     if (savedCrm) setCrmWebhookUrl(savedCrm);
   }, []);
+
+  const persistAutoSync = (enabled: boolean, intervalSec: AutoSyncIntervalSec) => {
+    safeSet(
+      'local',
+      SHEETS_AUTOSYNC_STORAGE_KEY,
+      JSON.stringify({ enabled, intervalSec })
+    );
+  };
+
+  const handleLiveSheetPull = useCallback(
+    async (targetUrl: string, opts?: { silent?: boolean }) => {
+      const cleanUrl = targetUrl.trim();
+      if (!cleanUrl || livePullInFlightRef.current) return;
+      if (!opts?.silent) {
+        safeSet('local', SHEETS_WEBHOOK_STORAGE_KEY, cleanUrl);
+      }
+      livePullInFlightRef.current = true;
+      if (!opts?.silent) {
+        setSyncBusy('live');
+        setSyncNotice(null);
+      }
+      try {
+        const result = await pullFromGoogleSheetUrl(cleanUrl);
+        if (!result.ok) {
+          setSyncNotice({
+            ok: false,
+            text:
+              result.summary ||
+              'ไม่สามารถอ่าน Google Sheet นี้ได้ กรุณาตั้งค่าแชร์เป็น "ทุกคนที่มีลิงก์ (Viewer)"',
+          });
+          return;
+        }
+        let imported = 0;
+        for (const deal of result.deals) {
+          const company = deal.company.trim();
+          if (!company) continue;
+          upsertDealRef.current({
+            id: deal.id,
+            company,
+            contactName: deal.contactName || '',
+            owner: deal.owner || undefined,
+            stage: deal.stage,
+            temp: deal.temp,
+            value: Number.isFinite(deal.value) ? deal.value : 0,
+            nextFollowUpDate: deal.nextFollowUpDate || undefined,
+            notes: deal.notes || undefined,
+          });
+          imported += 1;
+        }
+        setLastLiveSyncAt(result.pulledAt || new Date().toISOString());
+        setMatchedColumns(result.matchedColumns || {});
+        setLastLiveRowCount(imported);
+        if (!opts?.silent) {
+          setSyncNotice({
+            ok: true,
+            text:
+              result.summary ||
+              `ดึงข้อมูลสดจาก Google Sheet สำเร็จ (${formatNumber(imported)} ดีล)`,
+          });
+        }
+      } catch {
+        setSyncNotice({
+          ok: false,
+          text: 'ไม่สามารถเชื่อมต่อลิงก์ Google Sheet ได้ในขณะนี้ กรุณาตรวจสอบอินเทอร์เน็ตและสิทธิ์การแชร์แบบ Viewer',
+        });
+      } finally {
+        livePullInFlightRef.current = false;
+        if (!opts?.silent) {
+          setSyncBusy(null);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (
+      crmMode !== 'native' ||
+      !autoSyncEnabled ||
+      !directSheetMode ||
+      !parsedSheetUrl?.ok
+    ) {
+      return;
+    }
+    const cleanUrl = webhookUrl.trim();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void handleLiveSheetPull(cleanUrl, { silent: true });
+    }, autoSyncIntervalSec * 1000);
+    return () => window.clearInterval(timer);
+  }, [
+    autoSyncEnabled,
+    autoSyncIntervalSec,
+    crmMode,
+    directSheetMode,
+    handleLiveSheetPull,
+    parsedSheetUrl?.ok,
+    webhookUrl,
+  ]);
 
   const handleCopyAppsScript = async () => {
     try {
@@ -318,6 +487,14 @@ export function CrmModePanel() {
     }
     return c;
   }, [deals]);
+
+  const matchedColumnEntries = useMemo(
+    () =>
+      Object.entries(matchedColumns).filter(
+        ([, header]) => typeof header === 'string' && header.trim().length > 0
+      ),
+    [matchedColumns]
+  );
 
   const modes: Array<{ id: CrmMode; label: string }> = [
     { id: 'companion', label: t('crm.mode.companion') },
@@ -610,26 +787,44 @@ export function CrmModePanel() {
               </div>
             ))}
           </div>
-          <div className="space-y-3 rounded-xl border border-blue-200/70 bg-gradient-to-b from-[#EFF4FF]/60 to-white p-4 sm:p-5">
+          <div className="space-y-3.5 rounded-xl border border-blue-200/70 bg-gradient-to-b from-[#EFF4FF]/60 to-white p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-2.5">
-                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
-                  <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
+                <div
+                  className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white ${
+                    directSheetMode ? 'bg-emerald-600' : 'bg-[#1D4ED8]'
+                  }`}
+                >
+                  {directSheetMode ? (
+                    <Link2 className="h-4 w-4" strokeWidth={1.85} />
+                  ) : (
+                    <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
+                  )}
                 </div>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-semibold text-slate-900">
-                      Google Sheets 2-Way Sync (A5 Live Webhook)
+                      Google Sheets Live Sync (A5)
                     </h3>
+                    {directSheetMode ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                        โหมดเชื่อมลิงก์ Google Sheet สด (ไม่ต้องวางโค้ด)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-blue-200/80 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#1D4ED8]">
+                        เร็วที่สุด: วางลิงก์ชีตตรงได้ทันที
+                      </span>
+                    )}
                     <HelpTip
-                      title="ซิงก์ข้อมูลกับ Google Sheets จริง (ฟรี 100%)"
-                      what="เชื่อมต่อ Google Apps Script Web App เพื่อส่งดีล/บันทึกประชุมขึ้น Sheet (Push), ดึงรายการล่าสุดกลับเข้าแอป (Pull) และทดสอบการเชื่อมต่อ (Ping)"
-                      when="ใช้ได้ทั้งบน GitHub Pages และ Cloud Server (Vercel) เมื่อต้องการให้ทีมขายดูและแก้ไข Pipeline ร่วมกันบน Google Sheets"
-                      result="ป้องกัน CSV Formula Injection อัตโนมัติ และทำงานตรงระหว่างเบราว์เซอร์กับ Google Sheet ของคุณโดยไม่ต้องเสียค่าเซิร์ฟเวอร์"
+                      title="เชื่อม Google Sheet แบบ 1-Click Live Sync"
+                      what="วางลิงก์ Google Sheet ปกติ (docs.google.com/spreadsheets/d/...) เพื่อดึงดีลและจับคู่คอลัมน์ไทย/อังกฤษอัตโนมัติพร้อมเปิดซิงก์สดได้โดยไม่ต้องวางโค้ด หรือวาง Apps Script Web App URL หากต้องการส่งข้อมูลกลับขึ้น Sheet (2-Way)"
+                      when="ใช้ได้ทันทีเมื่อแชร์ Google Sheet เป็น ทุกคนที่มีลิงก์ (Viewer) สำหรับโหมดลิงก์ตรง หรือ Deploy Apps Script เป็น Anyone สำหรับโหมด 2-Way"
+                      result="ข้อมูลดีลถูกอัปเดตเข้าแอปโดยไม่สร้างรายการซ้ำ พร้อมแสดงคอลัมน์ที่จับคู่ได้จริง"
                     />
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    เชื่อมต่อ Google Sheet ส่วนตัวของคุณแบบ 2 ทาง ใช้งานได้ทันทีทั้ง GitHub Pages และ Vercel (ฟรี 100%)
+                    วางลิงก์ Google Sheet ปกติเพื่อดึงข้อมูลสดในคลิกเดียว (ไม่ต้องวางโค้ด) หรือใช้ Apps Script ด้านล่างหากต้องการส่งข้อมูลกลับขึ้น Sheet
                   </p>
                 </div>
               </div>
@@ -644,12 +839,19 @@ export function CrmModePanel() {
             </div>
 
             <div className="space-y-2">
-              <label
-                htmlFor="a5-sheets-webhook-url"
-                className="block text-[11px] font-medium text-slate-600"
-              >
-                Google Apps Script Web App URL
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="a5-sheets-webhook-url"
+                  className="block text-[11px] font-medium text-slate-600"
+                >
+                  วางลิงก์ Google Sheet โดยตรง หรือ Apps Script Web App URL
+                </label>
+                {directSheetMode && parsedSheetUrl?.ok ? (
+                  <span className="font-mono text-[10.5px] text-emerald-700 tabular-nums">
+                    Sheet ID: {parsedSheetUrl.sheetId.slice(0, 10)}... · gid: {parsedSheetUrl.gid}
+                  </span>
+                ) : null}
+              </div>
               <div className="flex flex-col gap-2 lg:flex-row">
                 <input
                   id="a5-sheets-webhook-url"
@@ -659,53 +861,214 @@ export function CrmModePanel() {
                     const next = e.target.value;
                     setWebhookUrl(next);
                     safeSet('local', SHEETS_WEBHOOK_STORAGE_KEY, next.trim());
+                    if (isGoogleSheetUrl(next)) {
+                      setGuideOpen(false);
+                    }
                   }}
-                  placeholder="https://script.google.com/macros/s/.../exec"
-                  className="h-9 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-600/15"
+                  placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..."
+                  className={`h-9 flex-1 rounded-xl border bg-white px-3 text-xs text-slate-900 outline-none focus:ring-2 ${
+                    directSheetMode
+                      ? 'border-emerald-300 focus:border-emerald-600 focus:ring-emerald-500/15'
+                      : 'border-slate-200 focus:border-[#1D4ED8] focus:ring-blue-600/15'
+                  }`}
                 />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={syncBusy !== null}
-                    onClick={() => handleSheetsSync('ping')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-emerald-800 disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {syncBusy === 'ping' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    )}
-                    ทดสอบการเชื่อม
-                  </button>
-                  <button
-                    type="button"
-                    disabled={syncBusy !== null}
-                    onClick={() => handleSheetsSync('push')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {syncBusy === 'push' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <ArrowUpFromLine className="h-3.5 w-3.5" strokeWidth={2} />
-                    )}
-                    ส่งขึ้น Sheet
-                  </button>
-                  <button
-                    type="button"
-                    disabled={syncBusy !== null}
-                    onClick={() => handleSheetsSync('pull')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-[#1D4ED8] disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {syncBusy === 'pull' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    )}
-                    ดึงจาก Sheet
-                  </button>
-                </div>
+                {directSheetMode ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={syncBusy !== null || !parsedSheetUrl?.ok}
+                      onClick={() => handleLiveSheetPull(webhookUrl)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {syncBusy === 'live' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} />
+                      )}
+                      ดึงข้อมูลสดตอนนี้
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={syncBusy !== null}
+                      onClick={() => handleSheetsSync('ping')}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-emerald-800 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {syncBusy === 'ping' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      )}
+                      ทดสอบการเชื่อม
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncBusy !== null}
+                      onClick={() => handleSheetsSync('push')}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {syncBusy === 'push' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ArrowUpFromLine className="h-3.5 w-3.5" strokeWidth={2} />
+                      )}
+                      ส่งขึ้น Sheet
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncBusy !== null}
+                      onClick={() => handleSheetsSync('pull')}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-[#1D4ED8] disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {syncBusy === 'pull' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      )}
+                      ดึงจาก Sheet
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {directSheetMode ? (
+                <p className="text-[11px] leading-relaxed text-slate-600">
+                  ตั้งค่าแชร์ชีตเป็น &ldquo;ทุกคนที่มีลิงก์ (Viewer)&rdquo; แล้วกดดึงข้อมูลหรือเปิดซิงก์สดได้ทันที (หากต้องการส่งข้อมูลกลับขึ้น Sheet ให้ใช้ Apps Script ด้านล่าง)
+                </p>
+              ) : null}
             </div>
+
+            {directSheetMode ? (
+              <div className="space-y-3 rounded-xl border border-emerald-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoSyncEnabled}
+                      aria-label="เปิดหรือปิดซิงก์สดอัตโนมัติเมื่อ Sheet อัปเดต"
+                      disabled={!parsedSheetUrl?.ok}
+                      onClick={() => {
+                        const nextEnabled = !autoSyncEnabled;
+                        setAutoSyncEnabled(nextEnabled);
+                        persistAutoSync(nextEnabled, autoSyncIntervalSec);
+                        if (nextEnabled && parsedSheetUrl?.ok) {
+                          void handleLiveSheetPull(webhookUrl, { silent: false });
+                        }
+                      }}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50 ${
+                        autoSyncEnabled
+                          ? 'border-emerald-600 bg-emerald-600'
+                          : 'border-slate-300 bg-slate-200'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                          autoSyncEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <Radio
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          autoSyncEnabled ? 'text-emerald-600' : 'text-slate-400'
+                        }`}
+                        strokeWidth={1.85}
+                      />
+                      <span className="text-xs font-semibold text-slate-900">
+                        ซิงก์สดอัตโนมัติเมื่อ Sheet อัปเดต
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label htmlFor="a5-sheets-autosync-interval" className="sr-only">
+                      ความถี่ซิงก์สดอัตโนมัติ
+                    </label>
+                    <select
+                      id="a5-sheets-autosync-interval"
+                      value={autoSyncIntervalSec}
+                      onChange={(e) => {
+                        const next = Number(e.target.value) as AutoSyncIntervalSec;
+                        setAutoSyncIntervalSec(next);
+                        persistAutoSync(autoSyncEnabled, next);
+                      }}
+                      className="h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11.5px] font-medium text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+                    >
+                      <option value={30}>ทุก 30 วินาที</option>
+                      <option value={60}>ทุก 1 นาที</option>
+                      <option value={300}>ทุก 5 นาที</option>
+                    </select>
+
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 tabular-nums">
+                      {lastLiveSyncAt ? (
+                        <>
+                          <span
+                            className={`h-2 w-2 rounded-full bg-emerald-500 ${
+                              autoSyncEnabled ? 'animate-pulse' : ''
+                            }`}
+                          />
+                          <Clock className="h-3 w-3 text-emerald-600" strokeWidth={1.85} />
+                          <span>อัปเดตสดล่าสุด {formatClockTime(lastLiveSyncAt)}</span>
+                          {lastLiveRowCount !== null ? (
+                            <span className="text-slate-400">
+                              ({formatNumber(lastLiveRowCount)} ดีล)
+                            </span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              autoSyncEnabled
+                                ? 'animate-pulse bg-emerald-500'
+                                : 'bg-slate-300'
+                            }`}
+                          />
+                          <span>
+                            {autoSyncEnabled
+                              ? 'รอการซิงก์รอบแรก...'
+                              : 'ยังไม่ได้ดึงข้อมูลสด'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {matchedColumnEntries.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+                    <span className="mr-0.5 text-[11px] font-medium text-slate-500">
+                      คอลัมน์ที่จับคู่แล้ว:
+                    </span>
+                    {matchedColumnEntries.map(([field, header]) => (
+                      <span
+                        key={field}
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-200/80 bg-emerald-50/70 px-2 py-0.5 text-[11px] font-medium text-emerald-900"
+                      >
+                        <span className="font-semibold">
+                          {MATCHED_COLUMN_LABELS[field] ?? field}
+                        </span>
+                        <span className="text-emerald-600">←</span>
+                        <span className="truncate">{header}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {directSheetMode && parsedSheetUrl && !parsedSheetUrl.ok ? (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] font-medium text-amber-800"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" strokeWidth={2} />
+                <span className="leading-relaxed">{parsedSheetUrl.error}</span>
+              </div>
+            ) : null}
 
             {syncNotice ? (
               <div
@@ -734,7 +1097,7 @@ export function CrmModePanel() {
                 <div className="flex min-w-0 items-center gap-2">
                   <Code2 className="h-4 w-4 shrink-0 text-[#1D4ED8]" strokeWidth={1.75} />
                   <span className="truncate">
-                    วิธีเชื่อม Google Sheet ของคุณใน 3 ขั้นตอน (ฟรี 100%)
+                    วิธีเชื่อมแบบ 2-Way (ส่งข้อมูลกลับขึ้น Sheet ด้วย Apps Script)
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
