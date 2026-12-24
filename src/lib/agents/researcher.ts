@@ -295,6 +295,78 @@ export function buildPreMeetingResearch(
     knowledge,
   });
 
+  // 6. Depth fill: detailed prompts appended after the real signals so that every section
+  // is usable. They are hypotheses to verify, never claims about the client, and are added
+  // after A3 matching so they do not influence product suggestions.
+  const hypothesis = (text: string): PrepBriefItem => ({
+    text,
+    source: 'hypothesis',
+    confidence: 'low',
+    needsVerification: true,
+  });
+  const targetCustomer =
+    persona.targetCustomer.trim() || preset.persona.targetCustomer;
+  const commonObjections =
+    persona.commonObjections.trim() || preset.persona.commonObjections;
+  const offer = persona.productService.trim() || preset.persona.productService;
+
+  snapshot.push(
+    hypothesis(
+      `โปรไฟล์ลูกค้าเป้าหมายของ ${brand} คือ "${targetCustomer}" ให้ตรวจก่อนนัดว่า ${company} ตรงกลุ่มนี้แค่ไหน ทั้งขนาดทีม จำนวนสาขา และช่องทางขายหลัก`
+    ),
+    hypothesis(
+      `ผู้เกี่ยวข้องกับการตัดสินใจที่ควรระบุชื่อให้ได้: ผู้ใช้งานจริง ผู้อนุมัติงบ และฝ่ายจัดซื้อ/บัญชีของ ${company} พร้อมดูว่าใครสนับสนุนหรือคัดค้าน`
+    ),
+    hypothesis(
+      `สิ่งที่ควรเช็กก่อนเข้าพบ: สินค้า/บริการหลักของ ${company} ความเคลื่อนไหวล่าสุดบนเพจหรือเว็บไซต์ รีวิวลูกค้า และประกาศรับสมัครงานที่สะท้อนแผนขยาย`
+    ),
+    hypothesis(
+      `เป้าหมายของการนัดครั้งนี้: ยืนยันปัญหาหลัก 1-2 ข้อ รู้กรอบงบและกรอบเวลา และได้วันนัดขั้นถัดไปที่มีผู้มีอำนาจเข้าร่วม`
+    )
+  );
+  likelyPains.push(
+    hypothesis(
+      `ผู้บริหารอาจมองไม่เห็นสถานะงานขายแบบเป็นปัจจุบัน ต้องรอทีมสรุปเอง ทำให้แก้ดีลที่เสี่ยงหลุดได้ช้า`
+    ),
+    hypothesis(
+      `ข้อมูลและประวัติลูกค้าอาจอยู่กับพนักงานรายคน (แชทส่วนตัว ไฟล์แยก) เมื่อคนลาหรือออก การติดตามจึงขาดช่วง`
+    ),
+    hypothesis(
+      `การตอบลูกค้าและส่งใบเสนอราคาอาจใช้เวลาต่างกันมากในแต่ละคน ทำให้เสียโอกาสให้เจ้าที่ตอบเร็วกว่า`
+    ),
+    hypothesis(
+      `ข้อกังวลที่อาจเจอก่อนตัดสินใจซื้อ: ${commonObjections} ควรเตรียมหลักฐานหรือเคสอ้างอิงไว้ตอบ`
+    )
+  );
+  talkingPoints.push(
+    hypothesis(
+      `เล่าจุดต่างของ ${brand} (${uvp}) ด้วยตัวอย่างก่อน-หลังที่จับต้องได้ แล้วถามว่าตัวอย่างนั้นใกล้กับสถานการณ์ของ ${company} หรือไม่`
+    ),
+    hypothesis(
+      `อธิบาย ${offer} เฉพาะส่วนที่ตอบปัญหาที่ลูกค้ายืนยันแล้ว ไม่ไล่ฟีเจอร์ทั้งหมด`
+    ),
+    hypothesis(
+      `เสนอเริ่มจากขอบเขตเล็กที่วัดผลได้ พร้อมตัวชี้วัดและระยะเวลาทดลองที่ตกลงร่วมกัน เพื่อลดความเสี่ยงในสายตาผู้อนุมัติ`
+    ),
+    hypothesis(
+      `ปิดการนัดด้วยการสรุปสิ่งที่ได้ยิน ขั้นถัดไป ผู้รับผิดชอบทั้งสองฝั่ง และวันนัดที่ชัดเจน`
+    )
+  );
+  questionsToAsk.push(
+    hypothesis(
+      `ช่วยเล่าขั้นตอนตั้งแต่มีลูกค้าทักเข้ามาจนปิดการขายของ ${company} ได้ไหม ขั้นไหนที่ลูกค้าหายบ่อยที่สุด`
+    ),
+    hypothesis(
+      `ถ้าปัญหานี้ยังอยู่ต่ออีก 6 เดือน จะกระทบยอดขาย ต้นทุน หรือเวลาของทีมประมาณเท่าไร`
+    ),
+    hypothesis(
+      `นอกจากคุณแล้ว ใครต้องร่วมตัดสินใจบ้าง และปกติการอนุมัติงบใช้ขั้นตอนและเวลานานแค่ไหน`
+    ),
+    hypothesis(
+      `เคยลองแก้เรื่องนี้ด้วยวิธีหรือผู้ให้บริการอื่นมาก่อนไหม อะไรที่ยังไม่ตอบโจทย์`
+    )
+  );
+
   const suggestedProductNames = matchResult.products
     .slice(0, 3)
     .map((p) => p.name);
@@ -308,10 +380,10 @@ export function buildPreMeetingResearch(
     ...(cleanUrl ? { url: cleanUrl } : {}),
     generatedAt: new Date().toISOString(),
     ...(deal?.id ? { dealId: deal.id } : {}),
-    snapshot: dedupeItems(snapshot, 4),
-    likelyPains: dedupeItems(likelyPains, 4),
-    talkingPoints: dedupeItems(talkingPoints, 4),
-    questionsToAsk: dedupeItems(questionsToAsk, 4),
+    snapshot: dedupeItems(snapshot, 8),
+    likelyPains: dedupeItems(likelyPains, 8),
+    talkingPoints: dedupeItems(talkingPoints, 6),
+    questionsToAsk: dedupeItems(questionsToAsk, 6),
     suggestedProductNames,
     suggestedCaseStudyIds,
   };

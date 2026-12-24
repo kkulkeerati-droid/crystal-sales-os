@@ -79,6 +79,12 @@ import {
   selectStuckQuestions,
 } from '../src/lib/selectors';
 import { buildPreMeetingResearch } from '../src/lib/agents/researcher';
+import {
+  buildManagerOneOnOneBriefs,
+  buildManagerPipelineAudit,
+  computeA6FollowUpNotifications,
+  FB_PAGE_BOOKMARKLET_JS,
+} from '../src/lib/managerPipelineAudit';
 import { matchProductsAndCaseStudies } from '../src/lib/agents/matcher';
 import { analyzeWinLoss } from '../src/lib/agents/winloss';
 import { generateBusinessInsights } from '../src/lib/agents/business';
@@ -101,7 +107,7 @@ import {
   NO_DISCOUNT_TRADEOFFS,
   buildFlowAccountHandoffPacket,
 } from '../src/lib/salesIntelligence';
-import { SCHEMA_VERSION, type Deal, type KnowledgeBase } from '../src/lib/types';
+import { SCHEMA_VERSION, type Deal, type KnowledgeBase, type MeetingRecord } from '../src/lib/types';
 
 function makeMockStorage() {
   const map = new Map<string, string>();
@@ -1663,6 +1669,104 @@ testAsync('sheets-live-url-gviz-automap', async () => {
   } finally {
     globalThis.fetch = prevFetch;
   }
+});
+
+test('v6-manager-pipeline-audit-and-a6-noti', () => {
+  const now = new Date(2026, 11, 24, 12, 0, 0);
+  const at = (day: number) => new Date(2026, 11, day, 10, 0, 0).toISOString();
+  const deal = (id: string, patch: Partial<Deal>): Deal => ({
+    ...INITIAL_DEALS[0],
+    id,
+    company: `Company ${id}`,
+    owner: 'A',
+    stage: 'proposal',
+    value: 100000,
+    lastContactDate: '2026-12-19',
+    updatedAt: at(19),
+    activities: [],
+    nextFollowUpDate: '2026-12-28',
+    isOverdue: false,
+    notes: '',
+    objection: '',
+    painPoints: [],
+    ...patch,
+  });
+  const meeting = (dealId: string, day: number): MeetingRecord => ({
+    id: `m-${dealId}`,
+    dealId,
+    repId: 'rep-a',
+    stage: 'proposal',
+    recordedAt: at(day),
+    mom: { summary: '', painPoints: [], decisionMakers: [], nextSteps: [] },
+    objections: [{ text: 'ราคาแพงไป', category: 'price' }],
+    stuckQuestions: [{ question: 'เชื่อมระบบบัญชีได้ไหม', answered: false }],
+    skills: { discovery: 80, objection: 50, closing: 70, rapport: 90 },
+  });
+
+  const deals = [
+    deal('d5', {}), // met exactly 5 days ago, nothing since
+    deal('d4', { lastContactDate: '2026-12-20', updatedAt: at(20) }), // met 4 days ago
+    deal('upd', { activities: [{ id: 'x', at: at(21), kind: 'note', text: 'called' }] }),
+    deal('late', { owner: 'B', nextFollowUpDate: '2026-12-20', notes: 'ขอส่วนลด' }),
+    deal('won', { owner: 'B', stage: 'won', value: 900000 }),
+  ];
+  const records = [meeting('d5', 19), meeting('d4', 20), meeting('upd', 19)];
+  const repTargets = { A: 500000, B: 1000000, C: 200000 };
+
+  const audit = buildManagerPipelineAudit(deals, records, {
+    repTargets,
+    teamMap: { A: 'North', B: 'South', C: 'North' },
+    now,
+  });
+  assert.deepEqual(audit.repRows.map((r) => [r.rep, r.gap]), [
+    ['A', -500000],
+    ['C', -200000],
+    ['B', -100000],
+  ]);
+  assert.deepEqual(audit.teamRows.map((r) => r.team), ['North', 'South']);
+  assert.equal(audit.totals.totalOverdue, 1);
+  assert.deepEqual(audit.totals.zeroSalesReps, ['A', 'C']);
+  assert.equal(audit.repFollowUpDrafts.length, 3);
+  const draftA = audit.repFollowUpDrafts.find((d) => d.rep === 'A')!;
+  assert.ok(draftA.message.includes('500,000') && draftA.message.includes('2) Company'));
+  assert.deepEqual(
+    audit.discountReplyStyles.map((s) => s.id),
+    ['value_add', 'payment_terms', 'scope_fit']
+  );
+  assert.ok(audit.discountRequests.some((r) => r.id === 'late'));
+  assert.ok(audit.executiveSummary.length >= 3 && audit.executiveSummary.length <= 4);
+
+  const noti = computeA6FollowUpNotifications(deals, records, 5, now);
+  const reasonOf = (id: string) => noti.find((n) => n.dealId === id)?.reason;
+  assert.equal(reasonOf('d5'), 'post_meeting_no_update');
+  assert.equal(reasonOf('d4'), undefined);
+  assert.equal(reasonOf('upd'), undefined);
+  assert.equal(reasonOf('late'), 'overdue_followup');
+  assert.equal(reasonOf('won'), undefined);
+
+  const briefs = buildManagerOneOnOneBriefs(deals, records, repTargets, { now });
+  const a = briefs.find((b) => b.rep === 'A')!;
+  assert.equal(a.meetingCount, 3);
+  assert.equal(a.avgCallScore, 73);
+  assert.equal(a.topMissedObjection, 'เชื่อมระบบบัญชีได้ไหม');
+  assert.ok(a.strengths.length && a.improvements.length && a.coachingQuestions.length === 3);
+  assert.equal(briefs.find((b) => b.rep === 'C')!.avgCallScore, null);
+
+  assert.ok(!FB_PAGE_BOOKMARKLET_JS.includes('%'));
+  new Function(FB_PAGE_BOOKMARKLET_JS.slice('javascript:'.length)); // syntax check only
+
+  const preset = INDUSTRY_PRESETS[0];
+  const brief = buildPreMeetingResearch({
+    company: 'Acme',
+    persona: preset.persona,
+    preset,
+    knowledge: EMPTY_KNOWLEDGE_BASE,
+  });
+  for (const section of [brief.snapshot, brief.likelyPains, brief.talkingPoints, brief.questionsToAsk]) {
+    assert.ok(section.length >= 5, `thin A2 section: ${section.length}`);
+    assert.ok(section.every((i) => i.source !== 'hypothesis' || i.needsVerification));
+  }
+  return 'gap sort, drafts, 3 reply styles, +5-day rule, 1:1 briefs, bookmarklet syntax, A2 depth PASS';
 });
 
 for (const runAsync of asyncTests) {

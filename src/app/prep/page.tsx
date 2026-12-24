@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Copy,
   Database,
+  ExternalLink,
   FileText,
   Globe,
   Link2,
@@ -28,6 +29,7 @@ import {
   formatPrepBriefMarkdown,
 } from '@/lib/agents/researcher';
 import { formatThaiDate, formatThb } from '@/lib/formatters';
+import { FB_PAGE_BOOKMARKLET_JS } from '@/lib/managerPipelineAudit';
 import { normalizeHttpsUrl } from '@/lib/migrations';
 import { useSalesOS } from '@/lib/store';
 import { AutoMatchPanel } from '@/components/v3/AutoMatchPanel';
@@ -127,7 +129,10 @@ export default function PrepPage() {
   const [selectedDealId, setSelectedDealId] = useState<string>('');
   const [company, setCompany] = useState<string>('');
   const [websiteUrl, setWebsiteUrl] = useState<string>('');
-  const [urlError, setUrlError] = useState<string | null>(null);
+  const [urlHint, setUrlHint] = useState<string | null>(null);
+  const [briefRun, setBriefRun] = useState(0);
+  const [copiedBookmarklet, setCopiedBookmarklet] = useState(false);
+  const briefRef = useRef<HTMLDivElement | null>(null);
   const [pastedNotes, setPastedNotes] = useState<string>('');
   const [brief, setBrief] = useState<PrepBrief | null>(null);
   const [copiedMd, setCopiedMd] = useState(false);
@@ -186,27 +191,34 @@ export default function PrepPage() {
     [deals, selectedDealId]
   );
 
+  // Scroll after the brief has rendered so the ref is attached
+  useEffect(() => {
+    if (briefRun > 0) {
+      briefRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [briefRun]);
+
   const handleSelectDeal = (nextId: string) => {
     setSelectedDealId(nextId);
     setBoundDealId(null);
     setFormError(null);
+    setBriefRun(0);
     const found = deals.find((d) => d.id === nextId);
     if (found) {
       setCompany(found.company);
-      if (found.prepBrief) {
-        setBrief(found.prepBrief);
-        setWebsiteUrl(found.prepBrief.url ?? '');
-      }
+      // Never carry another customer's brief over (it would drive the A3 recommendation)
+      setBrief(found.prepBrief ?? null);
+      setWebsiteUrl(found.prepBrief?.url ?? '');
     }
   };
 
   const handleUrlBlur = () => {
     const res = normalizeHttpsUrl(websiteUrl);
     if (!res.valid) {
-      setUrlError('รูปแบบ URL ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
+      setUrlHint('ไม่ใช่ URL ระบบจะใช้ข้อความนี้เป็นโน้ตประกอบ Brief');
       return;
     }
-    setUrlError(null);
+    setUrlHint(null);
     setWebsiteUrl(res.value);
   };
 
@@ -334,32 +346,61 @@ export default function PrepPage() {
   const handleGenerateResearch = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCompany = company.trim() || linkedDeal?.company || '';
-    if (!cleanCompany) {
-      setFormError('กรุณาระบุชื่อบริษัทลูกค้าก่อนสร้าง Pre-Meeting Brief');
+    const cleanNotes = pastedNotes.trim();
+    if (!cleanCompany && !linkedDeal && !cleanNotes) {
+      setFormError('กรุณาระบุชื่อบริษัท เลือกดีล หรือวางข้อความเกี่ยวกับลูกค้าอย่างน้อย 1 อย่าง');
       return;
     }
 
+    // An invalid URL never blocks the brief: its raw text is kept as a note instead
     const urlCheck = normalizeHttpsUrl(websiteUrl);
-    if (!urlCheck.valid) {
-      setUrlError('รูปแบบ URL ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
-      return;
-    }
+    const notes = [
+      cleanNotes,
+      urlCheck.valid ? '' : `เว็บไซต์/เพจที่ระบุ: ${websiteUrl.trim()}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     setFormError(null);
-    setUrlError(null);
-    setWebsiteUrl(urlCheck.value);
+    if (urlCheck.valid) {
+      setUrlHint(null);
+      setWebsiteUrl(urlCheck.value);
+    }
     setBoundDealId(null);
 
     const generated = buildPreMeetingResearch({
       company: cleanCompany,
-      url: urlCheck.value || undefined,
-      pastedNotes: pastedNotes.trim() || undefined,
+      url: urlCheck.valid ? urlCheck.value || undefined : undefined,
+      pastedNotes: notes || undefined,
       deal: linkedDeal,
       persona,
       preset: activePreset,
       knowledge,
     });
     setBrief(generated);
+    setBriefRun((n) => n + 1);
+  };
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'true');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+  };
+
+  const handleCopyBookmarklet = async () => {
+    await copyText(FB_PAGE_BOOKMARKLET_JS);
+    setCopiedBookmarklet(true);
+    window.setTimeout(() => setCopiedBookmarklet(false), 1800);
   };
 
   const handleBindBriefToCrm = () => {
@@ -395,20 +436,7 @@ export default function PrepPage() {
 
   const handleCopyMarkdown = async () => {
     if (!brief) return;
-    const md = formatPrepBriefMarkdown(brief);
-    try {
-      await navigator.clipboard.writeText(md);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = md;
-      ta.setAttribute('readonly', 'true');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
+    await copyText(formatPrepBriefMarkdown(brief));
     setCopiedMd(true);
     window.setTimeout(() => setCopiedMd(false), 1800);
   };
@@ -440,6 +468,20 @@ export default function PrepPage() {
       }),
     [matchInputPains, linkedDeal, pastedNotes, persona, activePreset, knowledge]
   );
+
+  const googleQuery = company.trim() || linkedDeal?.company || fanpageUrl.trim();
+
+  const topProduct = matchResult.products[0];
+  const matchCustomer = linkedDeal?.company || brief?.company || company.trim();
+  const heroReasons = topProduct
+    ? [
+        topProduct.reason,
+        matchResult.recommendedTierReason,
+        matchResult.topCaseStudy
+          ? `เคสอ้างอิง ${matchResult.topCaseStudy.customer}: ${matchResult.topCaseStudy.reason}`
+          : `ปัญหาหลักที่ใช้จับคู่: ${matchInputPains[0]}`,
+      ]
+    : [];
 
   return (
     <div className="min-w-0 space-y-5">
@@ -535,10 +577,11 @@ export default function PrepPage() {
       {activeTab === 'research' ? (
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
           {/* Left Form */}
+          <div data-no-print="true" className="min-w-0 space-y-5 lg:col-span-5">
           <form
-            data-no-print="true"
+            noValidate
             onSubmit={handleGenerateResearch}
-            className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-5"
+            className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
           >
             <AgentHeader
               agent="A2"
@@ -566,11 +609,10 @@ export default function PrepPage() {
                 htmlFor="prep-company-input"
                 className="mb-1 block text-xs font-medium text-slate-700"
               >
-                ชื่อบริษัทลูกค้า *
+                ชื่อบริษัทลูกค้า
               </label>
               <input
                 id="prep-company-input"
-                required
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="เช่น บริษัท สยามโลจิสติกส์ กรุ๊ป จำกัด"
@@ -595,9 +637,9 @@ export default function PrepPage() {
                 placeholder="เช่น siamlogistics.co.th (เติม https:// ให้อัตโนมัติ)"
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
-              {urlError ? (
-                <p className="mt-1 text-xs font-medium text-rose-600">
-                  {urlError}
+              {urlHint ? (
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  {urlHint}
                 </p>
               ) : null}
             </div>
@@ -652,6 +694,54 @@ export default function PrepPage() {
             </button>
           </form>
 
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-[#09090B]">
+                แก้ปัญหา Facebook ติด Login (A2)
+              </h3>
+              <HelpTip
+                title="แก้ปัญหา Facebook ติด Login"
+                what="Bookmarklet คัดลอกข้อความจากหน้าเพจที่คุณเปิดอยู่ ส่วนปุ่ม Google ใช้ค้นหาเพจของลูกค้า"
+                when="ใช้เมื่อระบบดึงข้อมูลเพจ Facebook ไม่ได้เพราะติดหน้า Login"
+                result="ได้ข้อความจากเพจมาวางในช่องข้อความเกี่ยวกับลูกค้า โดย Bookmarklet ทำงานเมื่อกดเท่านั้นและไม่ส่งข้อมูลออกจากเครื่อง"
+              />
+            </div>
+            <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-slate-600">
+              <li>คัดลอกโค้ด แล้วสร้าง Bookmark ใหม่ในเบราว์เซอร์ โดยวางโค้ดในช่อง URL</li>
+              <li>เปิดเพจลูกค้าที่ล็อกอินอยู่ กด Bookmark นั้น แล้วกลับมาวางในช่องข้อความด้านบน</li>
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyBookmarklet()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+              >
+                {copiedBookmarklet ? (
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                {copiedBookmarklet ? 'คัดลอกแล้ว' : 'คัดลอก Facebook Page Bookmarklet'}
+              </button>
+              {googleQuery ? (
+                <a
+                  href={`https://www.google.com/search?q=${encodeURIComponent(`site:facebook.com ${googleQuery}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-[#09090B] hover:border-[#1D4ED8]/40 hover:text-[#1D4ED8]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  ค้นหาเพจผ่าน Google (site:facebook.com)
+                </a>
+              ) : (
+                <span className="self-center text-[11px] text-slate-400">
+                  กรอกชื่อบริษัทเพื่อค้นหาเพจผ่าน Google
+                </span>
+              )}
+            </div>
+          </section>
+          </div>
+
           {/* Right: 1-Page Structured Brief */}
           <div className="min-w-0 space-y-5 lg:col-span-7">
             <ClientIntelCard
@@ -664,6 +754,17 @@ export default function PrepPage() {
               onGenerate={() => void handleGenerateIntel()}
             />
             {brief ? (
+              <div ref={briefRef} className="scroll-mt-20 space-y-3">
+              {briefRun > 0 ? (
+                <div
+                  role="status"
+                  data-no-print="true"
+                  className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" strokeWidth={1.75} />
+                  สร้าง Pre-Meeting Brief ของ {brief.company} เรียบร้อยแล้ว ดูผลด้านล่าง
+                </div>
+              ) : null}
               <article className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6">
                 {/* Brief Header */}
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
@@ -833,6 +934,7 @@ export default function PrepPage() {
                   ) : null}
                 </section>
               </article>
+              </div>
             ) : (
               <div className="rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
                 <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-blue-600">
@@ -850,8 +952,62 @@ export default function PrepPage() {
         </div>
       ) : (
         /* TAB 2: Match (A3) */
-        <div className="space-y-5">
-          <AutoMatchPanel dealId={selectedDealId || undefined} />
+        <div className="space-y-6">
+          <section className="rounded-2xl border border-[#1D4ED8]/25 bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-[#1D4ED8]" strokeWidth={1.75} />
+                <p className="text-xs font-semibold text-[#1D4ED8]">
+                  แนะนำอันดับ 1 สำหรับลูกค้าเจ้านี้
+                </p>
+                <HelpTip
+                  title="คำแนะนำอันดับ 1"
+                  what="สินค้าหรือบริการที่ได้คะแนนจับคู่สูงสุดจาก Pain Point ดีล และคลังข้อมูล KB (คะแนนใช้เรียงลำดับ ไม่ใช่เปอร์เซ็นต์)"
+                  when="เลือกดีลที่ผูกด้านบนก่อน เพื่อให้คำแนะนำตรงกับลูกค้า"
+                  result="กดสร้างใบเสนอราคาเพื่อทำต่อในหน้า Proposal ได้ทันที"
+                />
+              </div>
+              <span className="text-xs text-slate-500">
+                {matchCustomer || 'ยังไม่ได้เลือกลูกค้า'}
+              </span>
+            </div>
+
+            {topProduct ? (
+              <>
+                <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+                  <h2 className="min-w-0 break-words text-2xl font-semibold tracking-tight text-[#09090B]">
+                    {topProduct.name}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    คะแนนจับคู่{' '}
+                    <span className="text-2xl font-semibold text-[#1D4ED8] tabular-nums">
+                      {topProduct.score}
+                    </span>
+                  </p>
+                </div>
+                <ul className="mt-5 space-y-2.5">
+                  {heroReasons.map((reason, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm leading-relaxed text-slate-700">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" strokeWidth={1.75} />
+                      <span className="min-w-0 break-words">{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="mt-4 text-sm text-slate-500">ยังไม่มีสินค้าให้จับคู่ กรุณาตั้งค่าคลังข้อมูล KB</p>
+            )}
+
+            <Link
+              href={linkedDeal ? `/proposals?dealId=${encodeURIComponent(linkedDeal.id)}` : '/proposals'}
+              className="mt-6 inline-flex h-11 items-center gap-2 rounded-xl bg-[#1D4ED8] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
+            >
+              <FileText className="h-4 w-4" strokeWidth={1.75} />
+              สร้างใบเสนอราคา
+              <ArrowRight className="h-4 w-4" strokeWidth={2} />
+            </Link>
+          </section>
+
           {/* Honest Empty KB Banner */}
           {matchResult.kbEmpty ? (
             <div
@@ -883,6 +1039,12 @@ export default function PrepPage() {
             </div>
           ) : null}
 
+          <details className="rounded-2xl border border-slate-200 bg-white">
+            <summary className="cursor-pointer px-5 py-4 text-xs font-semibold text-[#09090B]">
+              ดูตารางเปรียบเทียบและรายละเอียดเพิ่มเติม
+            </summary>
+            <div className="space-y-5 border-t border-slate-100 p-4 sm:p-5">
+          <AutoMatchPanel dealId={selectedDealId || undefined} />
           <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
             {/* Left: Pain Points Signal Input */}
             <section className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-4">
@@ -1059,6 +1221,8 @@ export default function PrepPage() {
               </section>
             </div>
           </div>
+            </div>
+          </details>
         </div>
       )}
     </div>

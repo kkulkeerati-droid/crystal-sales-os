@@ -51,6 +51,7 @@ import {
   generateThaiFollowUpScripts,
 } from '@/lib/salesIntelligence';
 import { safeGet, safeSet } from '@/lib/storage';
+import { buildManagerPipelineAudit } from '@/lib/managerPipelineAudit';
 import { useSalesOS } from '@/lib/store';
 import { CrmModePanel } from '@/components/crm/CrmModePanel';
 import type {
@@ -303,6 +304,360 @@ function buildColdEmailSequence(
   ];
 }
 
+const REP_TARGETS_STORAGE_KEY = 'cso.a5.rep_targets';
+const DEFAULT_REP_TARGET = 1_500_000;
+
+function readRepTargets(): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(
+      safeGet('local', REP_TARGETS_STORAGE_KEY) ?? '{}'
+    );
+    if (!parsed || typeof parsed !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (e): e is [string, number] => Number.isFinite(e[1]) && e[1] >= 0
+      )
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** Team label taken from the owner suffix, e.g. "นัท (AE)" -> "AE". */
+function teamFromOwner(owner: string): string | null {
+  return owner.match(/\(([^()]+)\)\s*$/)?.[1]?.trim() || null;
+}
+
+function gapLabel(gap: number, target: number): string {
+  if (target <= 0) return 'ยังไม่ตั้งเป้า';
+  return gap < 0 ? `ขาด ${formatThb(-gap)}` : `เกิน ${formatThb(gap)}`;
+}
+
+function qualityPillClasses(score: number): string {
+  if (score >= 80) return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  if (score >= 60) return 'border-amber-200 bg-amber-50 text-amber-800';
+  return 'border-rose-200 bg-rose-50 text-rose-700';
+}
+
+const AUDIT_CARD =
+  'min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5';
+
+function ManagerAuditView() {
+  const { deals, meetingRecords, hydrated } = useSalesOS();
+  const [targets, setTargets] = useState<Record<string, number>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [discountDealId, setDiscountDealId] = useState<string | null>(null);
+
+  const owners = useMemo(
+    () => Array.from(new Set(deals.map((d) => d.owner?.trim() || '-'))),
+    [deals]
+  );
+
+  // Set after mount: overdue counts depend on today, which static HTML cannot know.
+  const [auditNow, setAuditNow] = useState<Date | null>(null);
+  useEffect(() => setAuditNow(new Date()), []);
+
+  // Seed a sample target for any rep that has none yet (saved values are kept).
+  useEffect(() => {
+    if (!hydrated) return;
+    let next = readRepTargets();
+    let changed = false;
+    for (const owner of owners) {
+      if (!Object.prototype.hasOwnProperty.call(next, owner)) {
+        next = { ...next, [owner]: DEFAULT_REP_TARGET };
+        changed = true;
+      }
+    }
+    if (changed) {
+      safeSet('local', REP_TARGETS_STORAGE_KEY, JSON.stringify(next));
+    }
+    setTargets(next);
+  }, [hydrated, owners]);
+
+  const audit = useMemo(() => {
+    const repTargets = Object.fromEntries(
+      owners.map((owner) => [
+        owner,
+        Object.prototype.hasOwnProperty.call(targets, owner)
+          ? targets[owner]
+          : DEFAULT_REP_TARGET,
+      ])
+    );
+    const teamMap = Object.fromEntries(
+      owners.flatMap((owner) => {
+        const team = teamFromOwner(owner);
+        return team ? [[owner, team]] : [];
+      })
+    );
+    return buildManagerPipelineAudit(deals, meetingRecords, {
+      repTargets,
+      teamMap,
+      now: auditNow ?? new Date(0),
+    });
+  }, [deals, meetingRecords, owners, targets, auditNow]);
+
+  const commitTarget = (owner: string, raw: string) => {
+    const value = Math.max(0, Math.round(Number(raw) || 0));
+    const next = { ...readRepTargets(), ...targets, [owner]: value };
+    safeSet('local', REP_TARGETS_STORAGE_KEY, JSON.stringify(next));
+    setTargets(next);
+  };
+
+  const copy = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      window.prompt('คัดลอกข้อความนี้ (Ctrl/Cmd+C)', text);
+    }
+  };
+
+  const copyButton = (key: string, text: string) => (
+    <button
+      type="button"
+      onClick={() => void copy(key, text)}
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-blue-300 hover:text-[#1D4ED8]"
+    >
+      {copiedKey === key ? (
+        <Check className="h-3.5 w-3.5 text-emerald-600" strokeWidth={2} />
+      ) : (
+        <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+      )}
+      {copiedKey === key ? 'คัดลอกแล้ว' : 'คัดลอก'}
+    </button>
+  );
+
+  const { totals } = audit;
+  const activeDiscount =
+    audit.discountRequests.find((r) => r.id === discountDealId) ??
+    audit.discountRequests[0] ??
+    null;
+
+  const kpis = [
+    { label: 'ยอดปิดจริง', value: formatThb(totals.actual) },
+    { label: 'เป้ารวม', value: formatThb(totals.target) },
+    { label: 'Attainment', value: `${totals.attainmentPct}%` },
+    { label: 'ส่วนต่างจากเป้า', value: gapLabel(totals.gap, totals.target) },
+    { label: 'ดีลเลยกำหนด', value: `${totals.totalOverdue} รายการ` },
+    { label: 'ยังไม่มียอดปิด', value: `${totals.zeroSalesReps.length} คน` },
+  ];
+
+  if (!auditNow) {
+    return (
+      <div className={AUDIT_CARD}>
+        <p className="text-xs text-slate-500">กำลังคำนวณสรุป Pipeline…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0 space-y-5">
+      <section className="rounded-2xl border border-[#09090B] bg-[#09090B] p-5 text-white sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">สรุปผู้บริหาร (Executive Summary)</h2>
+          <HelpTip
+            title="สรุปผู้บริหารจาก Pipeline"
+            what="รวมยอดปิด (ดีลสถานะ Won) เทียบเป้ารายคน พร้อมดีลเลยกำหนดและประเด็นส่วนลด"
+            when="เปิดดูก่อนประชุมทีมขายหรือรายงานผู้บริหาร"
+            result="ตัวเลขคำนวณใหม่ทันทีเมื่อดีลหรือเป้ารายคนเปลี่ยน (ยอดปิดนับรวมทุกช่วงเวลา)"
+          />
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {kpis.map((k) => (
+            <div key={k.label} className="min-w-0 rounded-xl border border-white/10 bg-white/5 p-3">
+              <dt className="text-[11px] text-blue-200">{k.label}</dt>
+              <dd className="mt-1 text-lg font-semibold break-words tabular-nums">{k.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <ul className="mt-4 space-y-1.5 border-t border-white/10 pt-4 text-xs leading-relaxed text-slate-200 tabular-nums">
+          {audit.executiveSummary.map((line) => (
+            <li key={line} className="flex gap-2">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500" />
+              <span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={AUDIT_CARD}>
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-sm font-semibold text-[#09090B]">
+            ยอดจริงเทียบเป้า (ขาดมากสุดอยู่บน)
+          </h2>
+          <HelpTip
+            title="ตารางเป้าและคุณภาพ Pipeline รายคน"
+            what="แก้เป้าของแต่ละคนได้ในช่องเป้า คะแนนคุณภาพ 0-100 วัดความครบของดีลที่เปิดอยู่: ไม่เลยกำหนด มีวันนัด มีผู้ติดต่อ มีมูลค่า และมี Pain Point"
+            when="ใช้หาว่าใครขาดเป้ามากสุดและใครกรอกข้อมูลดีลไม่ครบ"
+            result="กด Enter หรือคลิกออกจากช่องเพื่อบันทึกเป้าไว้ในเบราว์เซอร์นี้ แล้วตารางจะเรียงใหม่"
+          />
+        </div>
+        <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+          คนที่ยังไม่เคยตั้งเป้าจะได้เป้าตัวอย่าง {formatThb(DEFAULT_REP_TARGET)} กรุณาแก้เป็นเป้าจริง
+          · ทีมอ่านจากวงเล็บท้ายชื่อเจ้าของดีล
+        </p>
+
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {audit.teamRows.map((t) => (
+            <div key={t.team} className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-3 tabular-nums">
+              <p className="text-xs font-semibold text-slate-900">ทีม {t.team}</p>
+              <p className="mt-1 text-xs text-slate-600">
+                {formatThb(t.actual)} / {formatThb(t.target)} ({t.attainmentPct}%)
+              </p>
+              <p className={`text-xs font-medium ${t.gap < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                {gapLabel(t.gap, t.target)}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200/80">
+          <table className="w-full min-w-[760px] text-left text-xs tabular-nums">
+            <thead className="bg-slate-50 text-[11px] text-slate-500">
+              <tr>
+                {['เซลส์', 'ทีม', 'เป้า (บาท)', 'ยอดจริง', 'Attainment', 'ส่วนต่าง', 'เลยกำหนด', 'คุณภาพ'].map((h) => (
+                  <th key={h} className="px-3 py-2 font-medium">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {audit.repRows.map((r) => (
+                <tr key={r.rep}>
+                  <td className="px-3 py-2 font-semibold text-slate-900">{r.rep}</td>
+                  <td className="px-3 py-2 text-slate-600">{r.team}</td>
+                  <td className="px-3 py-2">
+                    <input
+                      key={`${r.rep}-${r.target}`}
+                      type="number"
+                      min={0}
+                      step={50000}
+                      defaultValue={r.target}
+                      aria-label={`เป้าของ ${r.rep}`}
+                      onBlur={(e) => {
+                        if (Number(e.target.value) !== r.target) commitTarget(r.rep, e.target.value);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      className="h-8 w-32 rounded-lg border border-slate-200 bg-white px-2 text-xs tabular-nums focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    />
+                  </td>
+                  <td className="px-3 py-2 text-slate-800">{formatThb(r.actual)}</td>
+                  <td className="px-3 py-2 text-slate-800">{r.target > 0 ? `${r.attainmentPct}%` : '-'}</td>
+                  <td className={`px-3 py-2 font-medium ${r.gap < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                    {gapLabel(r.gap, r.target)}
+                  </td>
+                  <td className="px-3 py-2 text-slate-800">{r.overdueCount}</td>
+                  <td className="px-3 py-2">
+                    {r.openDealsCount > 0 ? (
+                      <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${qualityPillClasses(r.qualityScore)}`}>
+                        {r.qualityScore}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">ไม่มีดีลเปิด</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className={AUDIT_CARD}>
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-sm font-semibold text-[#09090B]">
+            ร่างข้อความตามงานแยกรายคน (1:1 Manager Follow-Up)
+          </h2>
+          <HelpTip
+            title="ร่างข้อความตามงาน"
+            what="สร้างข้อความสำหรับคนที่ยังไม่ถึงเป้า ระบุยอดขาด ดีลเลยกำหนด และดีลที่ควรเร่ง"
+            when="ใช้ส่งตามงานรายคนก่อนหรือหลังคุย 1:1"
+            result="คัดลอกข้อความไปวางใน LINE หรืออีเมลเอง ระบบไม่ส่งให้อัตโนมัติ"
+          />
+        </div>
+        {audit.repFollowUpDrafts.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500">ไม่มีเซลส์ที่ต่ำกว่าเป้า จึงไม่มีร่างข้อความ</p>
+        ) : (
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {audit.repFollowUpDrafts.map((d) => (
+              <div key={d.rep} className="min-w-0 rounded-xl border border-slate-200/90 bg-slate-50/60 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-xs font-semibold text-slate-900">{d.rep}</p>
+                  {copyButton(`draft-${d.rep}`, d.message)}
+                </div>
+                <p className="mt-2 text-xs leading-relaxed whitespace-pre-line text-slate-700 tabular-nums">
+                  {d.message}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className={AUDIT_CARD}>
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-sm font-semibold text-[#09090B]">
+            ร่างคำตอบลูกค้าขอส่วนลด (3 สไตล์: แถมของ / ปรับเงื่อนไข / ปรับขอบเขต)
+          </h2>
+          <HelpTip
+            title="คำตอบเรื่องส่วนลด"
+            what="ค้นดีลเปิดที่บันทึกหรือข้อโต้แย้งมีคำเกี่ยวกับราคาและส่วนลด แล้วเตรียมสคริปต์ 3 แบบ (Smart Template)"
+            when="ใช้เมื่อเซลส์ถามว่าจะตอบลูกค้าที่ต่อราคาอย่างไร"
+            result="เลือกดีลเพื่อใส่ชื่อบริษัทในสคริปต์ ตรวจคำที่จับได้และเติมช่องในวงเล็บก้ามปูก่อนส่ง"
+          />
+        </div>
+        {audit.discountRequests.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500">
+            ยังไม่พบดีลเปิดที่มีประเด็นราคา/ส่วนลด ใช้สคริปต์ด้านล่างเป็นแม่แบบได้
+          </p>
+        ) : (
+          <div className="mt-3 space-y-1.5">
+            {audit.discountRequests.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                aria-pressed={activeDiscount?.id === r.id}
+                onClick={() => setDiscountDealId(r.id)}
+                className={`block w-full rounded-xl border px-3 py-2 text-left text-xs tabular-nums ${
+                  activeDiscount?.id === r.id
+                    ? 'border-[#1D4ED8] bg-blue-50/60'
+                    : 'border-slate-200 bg-white hover:border-blue-300'
+                }`}
+              >
+                <span className="font-semibold text-slate-900">{r.company}</span>
+                <span className="text-slate-500">
+                  {' '}· {formatThb(r.value)} · นัดถัดไป {r.closeDate || '-'}
+                </span>
+                <span className="mt-0.5 block text-slate-600">{r.note}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
+          {audit.discountReplyStyles.map((style) => {
+            const text = style.template.replaceAll(
+              '{company}',
+              activeDiscount?.company ?? '[ชื่อบริษัท]'
+            );
+            return (
+              <div key={style.id} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200/90 bg-slate-50/60 p-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-900">{style.title}</p>
+                  <p className="text-[11px] text-slate-500">{style.subtitle}</p>
+                </div>
+                <p className="flex-1 text-xs leading-relaxed text-slate-700">{text}</p>
+                <div>{copyButton(`discount-${style.id}`, text)}</div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export default function PipelineCrmPage() {
   const router = useRouter();
   const {
@@ -321,6 +676,7 @@ export default function PipelineCrmPage() {
     setRematchContext,
   } = useSalesOS();
 
+  const [pageMode, setPageMode] = useState<'audit' | 'crm'>('audit');
   const [viewMode, setViewMode] = useState<CrmViewMode>('table');
   const [viewModeReady, setViewModeReady] = useState(false);
   const [tempFilter, setTempFilter] = useState<LeadTemp | 'all'>('all');
@@ -397,6 +753,7 @@ export default function PipelineCrmPage() {
     const dealParam = params.get('dealId');
     if (dealParam && deals.some((d) => d.id === dealParam)) {
       setSelectedDealId(dealParam);
+      setPageMode('crm');
     }
   }, [deals]);
 
@@ -772,8 +1129,51 @@ export default function PipelineCrmPage() {
 
   return (
     <div className="w-full max-w-full min-w-0 space-y-5 pb-24">
-      {/* A5: Companion vs Native Google Sheet CRM */}
-      <CrmModePanel />
+      {/* Top mode switcher: Manager Audit (default) | CRM */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="group"
+          aria-label="เลือกมุมมองหน้า Pipeline"
+          className="inline-flex max-w-full flex-wrap rounded-xl border border-slate-200/80 bg-slate-50/70 p-1"
+        >
+          {(
+            [
+              { id: 'audit', label: 'ประเมินคุณภาพเซลส์จาก Pipeline (Manager Audit)' },
+              { id: 'crm', label: 'ตารางดีล & Google Sheet Sync (CRM)' },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={pageMode === m.id}
+              onClick={() => setPageMode(m.id)}
+              className={`rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                pageMode === m.id
+                  ? 'bg-[#1D4ED8] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-white hover:text-[#09090B]'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <HelpTip
+          title="สลับมุมมองผู้จัดการและ CRM"
+          what="Manager Audit ประเมินยอดและคุณภาพ Pipeline รายคน ส่วน CRM คือตารางดีล Kanban MEDDIC และ Google Sheet Sync"
+          when="ใช้ Manager Audit ตอนติดตามทีม ใช้ CRM ตอนแก้ข้อมูลดีล"
+          result="สลับหน้าจอโดยไม่เปลี่ยนข้อมูลดีล และการซิงก์สดที่เปิดไว้ยังทำงานต่อ"
+        />
+      </div>
+
+      {pageMode === 'audit' ? <ManagerAuditView /> : null}
+
+      {/* A5: Companion vs Native Google Sheet CRM (stays mounted so live sync keeps running) */}
+      <div className={pageMode === 'crm' ? '' : 'hidden'}>
+        <CrmModePanel />
+      </div>
+
+      {pageMode === 'crm' ? (
+        <>
 
       {/* Studio Filter & Action Toolbar */}
       <div className="w-full max-w-full min-w-0 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
@@ -2669,6 +3069,8 @@ export default function PipelineCrmPage() {
               </div>
             </form>
           </div>
+        </>
+      ) : null}
         </>
       ) : null}
     </div>

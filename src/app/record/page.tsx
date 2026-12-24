@@ -6,8 +6,10 @@ import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Database,
   FileAudio,
   FileText,
@@ -74,6 +76,9 @@ const MODE_LABELS: Record<TranscriptionMode, string> = {
   'text-only': 'โหมดข้อความเท่านั้น (ไม่มีเซิร์ฟเวอร์ถอดเสียง)',
 };
 
+const BOT_EMAIL_KEY = 'cso.a4.bot_email';
+const DEFAULT_BOT_EMAIL = 'meetings-bot@sale-aiteammate.app';
+
 export default function RecordMomPage() {
   const router = useRouter();
   const {
@@ -130,6 +135,44 @@ export default function RecordMomPage() {
   );
   const [selectedDealId, setSelectedDealId] = useState<string>('');
   const [showHubRecords, setShowHubRecords] = useState(false);
+  const [repFilter, setRepFilter] = useState<string>('all');
+  const [botEmail, setBotEmail] = useState(DEFAULT_BOT_EMAIL);
+  const [botCopied, setBotCopied] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(BOT_EMAIL_KEY);
+      if (saved) setBotEmail(saved);
+    } catch {
+      // Storage blocked: keep the default.
+    }
+  }, []);
+
+  const handleBotEmailChange = (value: string) => {
+    setBotEmail(value);
+    try {
+      window.localStorage.setItem(BOT_EMAIL_KEY, value.trim());
+    } catch {
+      // Storage blocked: the value still applies to this session.
+    }
+  };
+
+  const handleCopyBotEmail = async () => {
+    const email = botEmail.trim();
+    if (!email) return;
+    try {
+      await navigator.clipboard.writeText(email);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = email;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setBotCopied(true);
+    window.setTimeout(() => setBotCopied(false), 1800);
+  };
 
   // Text tab state
   const [pastedText, setPastedText] = useState('');
@@ -912,6 +955,26 @@ export default function RecordMomPage() {
     []
   );
 
+  const repOptions = useMemo(() => {
+    const ids = new Set<string>([
+      ...TEAM_REPS.map((r) => r.id),
+      ...meetingRecords.map((r) => r.repId),
+    ]);
+    return [...ids].map((id) => ({
+      id,
+      label: repMap.get(id)?.name ?? id,
+      count: meetingRecords.filter((r) => r.repId === id).length,
+    }));
+  }, [meetingRecords, repMap]);
+
+  const filteredRecords = useMemo(
+    () =>
+      repFilter === 'all'
+        ? meetingRecords
+        : meetingRecords.filter((r) => r.repId === repFilter),
+    [meetingRecords, repFilter]
+  );
+
   const liveCallScorecard = useMemo(
     () =>
       result
@@ -940,6 +1003,62 @@ export default function RecordMomPage() {
 
   return (
     <div className="min-w-0 space-y-5">
+      {/* Meeting Bot Email & Calendar Invite */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5">
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-sm font-semibold text-[#09090B]">
+            ศูนย์รวมบันทึกการประชุม · Meeting Record Hub
+          </h2>
+          <HelpTip
+            title="เชิญ Meeting Bot เข้าประชุม"
+            what="เก็บอีเมลของ Meeting Bot ไว้ให้คัดลอกไปเชิญในปฏิทินประชุม"
+            when="ใช้ตอนสร้างนัดกับลูกค้าใน Google Meet, Zoom หรือ MS Teams"
+            result="อีเมลบอทอยู่ในรายชื่อผู้เข้าร่วม โดยหน้านี้ยังไม่ได้ดึงไฟล์บันทึกจากบอทให้อัตโนมัติ"
+          />
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            type="email"
+            aria-label="อีเมล Meeting Bot"
+            value={botEmail}
+            onChange={(e) => handleBotEmailChange(e.target.value)}
+            className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#09090B] focus:border-[#1D4ED8] focus:outline-none sm:max-w-sm"
+          />
+          <button
+            type="button"
+            onClick={() => void handleCopyBotEmail()}
+            disabled={!botEmail.trim()}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+          >
+            {botCopied ? (
+              <Check className="h-3.5 w-3.5" strokeWidth={2} />
+            ) : (
+              <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+            )}
+            {botCopied ? 'คัดลอกแล้ว' : 'Copy Email'}
+          </button>
+        </div>
+
+        <ul className="mt-3 space-y-1 text-xs leading-relaxed text-slate-600">
+          <li>
+            <strong className="font-semibold text-[#09090B]">Google Meet:</strong>{' '}
+            เปิดนัดใน Google Calendar แล้ววางอีเมลในช่อง &quot;เพิ่มผู้เข้าร่วม&quot; จากนั้นกดบันทึกและส่งคำเชิญ
+          </li>
+          <li>
+            <strong className="font-semibold text-[#09090B]">Zoom:</strong>{' '}
+            แก้ไขนัดในปฏิทินที่ใช้ส่งคำเชิญ แล้วเพิ่มอีเมลเป็นผู้เข้าร่วม (Invitees)
+          </li>
+          <li>
+            <strong className="font-semibold text-[#09090B]">MS Teams:</strong>{' '}
+            เปิดนัดในปฏิทิน Teams แล้วเพิ่มอีเมลในช่อง Required attendees จากนั้นกด Send
+          </li>
+        </ul>
+        <p className="mt-2 text-[11px] text-slate-500">
+          ก่อนใช้จริง ตรวจสอบว่ากล่องอีเมลนี้เป็นของทีมคุณและมีบอทรับอยู่ และแจ้งผู้เข้าร่วมประชุมเรื่องการบันทึกเสียงตาม PDPA
+        </p>
+      </section>
+
       {/* 1. Mandatory 4-Toggle Thai PDPA Consent Gate */}
       <section
         aria-label="ด่านขอความยินยอม PDPA พ.ศ. 2562 (4 ข้อ)"
@@ -1687,14 +1806,48 @@ export default function RecordMomPage() {
           )}
         </button>
 
+        {/* Rep filter for the archive list */}
+        <div
+          role="group"
+          aria-label="กรองบันทึกตามพนักงานขาย"
+          className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 px-5 py-3"
+        >
+          {[{ id: 'all', label: 'ทั้งทีม', count: meetingRecords.length }, ...repOptions].map(
+            (opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={repFilter === opt.id}
+                onClick={() => {
+                  setRepFilter(opt.id);
+                  setShowHubRecords(true);
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  repFilter === opt.id
+                    ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-[#1D4ED8]/40 hover:text-[#1D4ED8]'
+                }`}
+              >
+                {opt.label} <span className="tabular-nums">{opt.count}</span>
+              </button>
+            )
+          )}
+          <HelpTip
+            title="กรองตามพนักงานขาย"
+            what="แสดงเฉพาะบันทึกประชุมของพนักงานขายที่เลือกในรายการประวัติด้านล่าง"
+            when="ใช้ตอนหัวหน้าทีมรีวิวการประชุมรายคนก่อนคุย 1-on-1"
+            result="เห็นบันทึกล่าสุดของคนนั้นสูงสุด 12 รายการ"
+          />
+        </div>
+
         {showHubRecords ? (
           <div className="divide-y divide-slate-100 border-t border-slate-100">
-            {meetingRecords.length === 0 ? (
+            {filteredRecords.length === 0 ? (
               <p className="px-5 py-6 text-center text-xs text-slate-500">
                 ยังไม่มีบันทึกประชุมใน Data Hub
               </p>
             ) : (
-              meetingRecords.slice(0, 12).map((rec) => {
+              filteredRecords.slice(0, 12).map((rec) => {
                 const deal = dealMap.get(rec.dealId);
                 const rep = repMap.get(rec.repId);
                 const avgSkill = Math.round(

@@ -47,6 +47,10 @@ import {
 } from '@/lib/formatters';
 import { INDUSTRY_PRESETS } from '@/lib/industryPresets';
 import { getAiModeDisplayLabel } from '@/lib/kieClient';
+import {
+  computeA6FollowUpNotifications,
+  type A6Notification,
+} from '@/lib/managerPipelineAudit';
 import { useSalesOS } from '@/lib/store';
 import { navKeyFromHref } from '@/lib/v3/i18n';
 import type { AgentId, AgentStageGroup, Deal } from '@/lib/types';
@@ -58,6 +62,8 @@ interface NavItem {
   title: string;
   stageGroup: AgentStageGroup;
   isOnTop?: boolean;
+  /** Route keeps its title/guide but is not listed in sidebar or mobile quick-links. */
+  hidden?: boolean;
   agent?: AgentId;
   secondaryAgent?: AgentId;
   monoTag?: string;
@@ -203,6 +209,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/insights?tab=winloss',
+    hidden: true,
     label: 'แจ้งเตือนติดตามลูกค้า',
     mobileLabel: 'A6 ติดตาม',
     title: 'Follow-Up & Win/Loss (A6)',
@@ -222,6 +229,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/insights?tab=brief',
+    hidden: true,
     label: 'สรุปข้อมูลลูกค้า 1 หน้า',
     mobileLabel: 'A7 Brief',
     title: 'One-Page Account Brief (A7)',
@@ -281,6 +289,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: '/insights?tab=business',
+    hidden: true,
     label: 'ที่ปรึกษาธุรกิจ 4 มิติ',
     mobileLabel: 'A9 ธุรกิจ',
     title: 'ที่ปรึกษาธุรกิจ 4 มิติ (A9)',
@@ -322,6 +331,15 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+const FOLLOWUP_DAYS_KEY = 'cso.a6.followup_days';
+const FOLLOWUP_DAY_OPTIONS = [3, 5, 7];
+
+const A6_REASON_LABELS: Record<A6Notification['reason'], string> = {
+  post_meeting_no_update: 'ประชุมแล้วยังไม่อัปเดต',
+  overdue_followup: 'เลยกำหนดติดตาม',
+  stale_deal: 'ดีลนิ่งนาน',
+};
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
@@ -336,6 +354,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     onboarding,
     knowledge,
     deals,
+    meetingRecords,
     crmDrafts,
     markDealContacted,
     openDrawer,
@@ -489,6 +508,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
   const guideDialogRef = useDialogFocus(openDrawer === 'guide', closeDrawer);
 
+  const [followUpDays, setFollowUpDays] = useState(5);
+
+  React.useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(FOLLOWUP_DAYS_KEY));
+      if (FOLLOWUP_DAY_OPTIONS.includes(saved)) setFollowUpDays(saved);
+    } catch {
+      // Storage blocked: keep the default for this session.
+    }
+  }, []);
+
+  const handleFollowUpDaysChange = (days: number) => {
+    setFollowUpDays(days);
+    try {
+      window.localStorage.setItem(FOLLOWUP_DAYS_KEY, String(days));
+    } catch {
+      // Storage blocked: the choice still applies to this session.
+    }
+  };
+
+  const a6Notices = useMemo(
+    () => computeA6FollowUpNotifications(deals, meetingRecords, followUpDays),
+    [deals, meetingRecords, followUpDays]
+  );
+
   // Compute notification buckets cleanly using dynamic today date
   const { overdueDeals, todayDeals, coldDeals, badgeCount } = useMemo(() => {
     const todayIso = localTodayIsoDate(0);
@@ -496,8 +540,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const today: Deal[] = [];
     const cold: Deal[] = [];
 
+    // A deal already listed under A6 is not repeated in the date buckets.
+    const a6DealIds = new Set(a6Notices.map((n) => n.dealId));
+
     deals.forEach((deal) => {
       if (deal.stage === 'won' || deal.stage === 'lost') return;
+      if (a6DealIds.has(deal.id)) return;
       if (deal.isOverdue || deal.nextFollowUpDate < todayIso) {
         overdue.push(deal);
       } else if (deal.nextFollowUpDate === todayIso) {
@@ -511,9 +559,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       overdueDeals: overdue,
       todayDeals: today,
       coldDeals: cold,
-      badgeCount: overdue.length + today.length,
+      badgeCount: a6Notices.length + overdue.length + today.length,
     };
-  }, [deals]);
+  }, [deals, a6Notices]);
 
   const pendingDraftCount = useMemo(
     () => crmDrafts.filter((d) => d.status === 'draft').length,
@@ -593,7 +641,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label={t('nav.main')}
         >
           {NAV_GROUPS.map((group, groupIdx) => {
-            const items = NAV_ITEMS.filter((i) => i.stageGroup === group.id);
+            const items = NAV_ITEMS.filter(
+              (i) => i.stageGroup === group.id && !i.hidden
+            );
             return (
               <div
                 key={group.id}
@@ -1020,7 +1070,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             [
               '/prep?tab=research',
               '/proposals',
-              '/insights?tab=winloss',
               '/xray',
             ] as const
           ).map((href) => {
@@ -1235,6 +1284,127 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex-1 divide-y divide-slate-100 overflow-y-auto px-6 py-2">
+            <section className="py-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-xs font-semibold text-[#09090B]">
+                    ต้องติดตาม (A6)
+                  </h3>
+                  <span className="text-xs text-slate-400 tabular-nums">
+                    {a6Notices.length}
+                  </span>
+                  <HelpTip
+                    title="แจ้งเตือนติดตามลูกค้า (A6)"
+                    what="รวมดีลที่ประชุมแล้วยังไม่อัปเดต ดีลเลยกำหนดติดตาม และดีลที่ไม่มีความเคลื่อนไหว"
+                    when="เลือกจำนวนวันหลังประชุม A4 ที่ต้องมีการติดตามต่อ (3, 5 หรือ 7 วัน)"
+                    result="ระบบจำค่าที่เลือกไว้ในเครื่องนี้ และนับรวมในตัวเลขบนกระดิ่ง"
+                  />
+                </div>
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                  หลังประชุม A4
+                  <select
+                    value={followUpDays}
+                    onChange={(e) => handleFollowUpDaysChange(Number(e.target.value))}
+                    className="h-7 rounded-lg border border-slate-200 bg-white px-1.5 text-[11px] font-semibold text-[#09090B] tabular-nums focus:border-[#1D4ED8] focus:outline-none"
+                  >
+                    {FOLLOWUP_DAY_OPTIONS.map((d) => (
+                      <option key={d} value={d}>
+                        +{d} วัน
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {a6Notices.length === 0 ? (
+                <p className="text-xs text-slate-400">ไม่มีดีลที่ต้องติดตามตอนนี้</p>
+              ) : (
+                <div className="space-y-3">
+                  {a6Notices.map((notice) => {
+                    const deal = deals.find((d) => d.id === notice.dealId);
+                    return (
+                      <div
+                        key={notice.id}
+                        className="rounded-xl border border-slate-200/80 bg-white p-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-[#09090B]">
+                              {notice.company}
+                            </p>
+                            <p className="truncate text-xs text-slate-500">
+                              {notice.owner}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-xs font-semibold text-[#09090B] tabular-nums">
+                            {formatCompactThb(notice.value)}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${
+                              notice.severity === 'high'
+                                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                : 'border-blue-200 bg-[#EFF4FF] text-[#1D4ED8]'
+                            }`}
+                          >
+                            {A6_REASON_LABELS[notice.reason]}
+                          </span>
+                          <span className="text-[11px] text-slate-500 tabular-nums">
+                            ผ่านมา {notice.daysSince} วัน
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 tabular-nums">
+                          {notice.summary} · {notice.dueDateLabel}
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                          {deal ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyNotice(deal)}
+                                className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                {copiedId === deal.id ? (
+                                  <Check className="h-3 w-3 text-emerald-600" strokeWidth={2} />
+                                ) : (
+                                  <Copy className="h-3 w-3" strokeWidth={1.75} />
+                                )}
+                                {copiedId === deal.id ? 'คัดลอกแล้ว' : `Copy ${noticeChannel.toUpperCase()}`}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => downloadDealIcs(deal)}
+                                className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                <CalendarPlus className="h-3 w-3" strokeWidth={1.75} />
+                                .ics
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => markDealContacted(deal.id)}
+                                className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} />
+                                ติดต่อแล้ว
+                              </button>
+                            </>
+                          ) : null}
+                          <Link
+                            href={`/crm?dealId=${encodeURIComponent(notice.dealId)}`}
+                            onClick={closeDrawer}
+                            className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg bg-[#1D4ED8] px-2.5 text-[11px] font-medium text-white hover:bg-[#1E40AF]"
+                          >
+                            เปิดใน CRM
+                            <ArrowUpRight className="h-3 w-3" strokeWidth={2} />
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
             {[
               {
                 key: 'overdue',

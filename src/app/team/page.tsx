@@ -43,6 +43,11 @@ import {
 import { anonymizeTextForPdpa } from '@/lib/agents/roleplay';
 import { formatBangkokDate } from '@/lib/agents/winloss';
 import {
+  buildManagerOneOnOneBriefs,
+  sanitizeForUrl,
+} from '@/lib/managerPipelineAudit';
+import { safeGet } from '@/lib/storage';
+import {
   TEMP_META,
   formatCompactThb,
   formatDuration,
@@ -58,6 +63,132 @@ const SOURCE_BADGE_STYLES: Record<QuizSourceType, string> = {
   kb: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   preset: 'border-slate-200 bg-slate-100 text-slate-600',
 };
+
+const REP_TARGETS_STORAGE_KEY = 'cso.a5.rep_targets';
+const DEFAULT_REP_TARGET = 1_500_000;
+
+function ManagerOneOnOneSection() {
+  const { deals, meetingRecords, hydrated } = useSalesOS();
+  const [savedTargets, setSavedTargets] = useState<Record<string, unknown>>({});
+
+  // Targets are edited on the A5 Manager Audit page; this view only reads them.
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      const parsed: unknown = JSON.parse(
+        safeGet('local', REP_TARGETS_STORAGE_KEY) ?? '{}'
+      );
+      if (parsed && typeof parsed === 'object') {
+        setSavedTargets(parsed as Record<string, unknown>);
+      }
+    } catch {
+      setSavedTargets({});
+    }
+  }, [hydrated]);
+
+  const briefs = useMemo(() => {
+    const targets: Record<string, number> = {};
+    const teamMap: Record<string, string> = {};
+    for (const deal of deals) {
+      const owner = deal.owner?.trim() || '-';
+      const saved = savedTargets[owner];
+      targets[owner] =
+        typeof saved === 'number' && Number.isFinite(saved) && saved >= 0
+          ? saved
+          : DEFAULT_REP_TARGET;
+      const team = owner.match(/\(([^()]+)\)\s*$/)?.[1]?.trim();
+      if (team) teamMap[owner] = team;
+    }
+    return buildManagerOneOnOneBriefs(deals, meetingRecords, targets, {
+      teamMap,
+    });
+  }, [deals, meetingRecords, savedTargets]);
+
+  const list = (title: string, items: string[], empty: string, tone: string) => (
+    <div>
+      <p className={`text-xs font-semibold ${tone}`}>{title}</p>
+      {items.length === 0 ? (
+        <p className="mt-1 text-xs text-slate-400">{empty}</p>
+      ) : (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-slate-700 tabular-nums">
+          {items.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
+  return (
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6">
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-sm font-semibold text-[#09090B]">
+          สรุปคุย 1:1 สำหรับ Sales Manager (เสียงอัด A4 + Pipeline A5)
+        </h2>
+        <HelpTip
+          title="สรุปเตรียมคุย 1:1"
+          what="รวมคะแนนจากบันทึกประชุม A4 กับยอดและดีลค้างใน Pipeline A5 ของแต่ละคน"
+          when="เปิดก่อนคุย 1:1 รายสัปดาห์"
+          result="กดส่งไปซ้อมเพื่อเปิด A10 พร้อมโจทย์ของคนนั้น"
+        />
+      </div>
+      <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+        เป้ารายคนแก้ได้ที่หน้า A5 หากยังไม่ตั้งจะใช้เป้าตัวอย่าง{' '}
+        {formatNumber(DEFAULT_REP_TARGET)} บาท
+      </p>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {briefs.map((b) => (
+          <article
+            key={b.rep}
+            className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200/90 bg-slate-50/40 p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#09090B]">{b.rep}</p>
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  ทีม {b.team} · บันทึกประชุม {b.meetingCount} รายการ
+                </p>
+              </div>
+              <div className="flex gap-4 text-right tabular-nums">
+                <div>
+                  <p className="text-[11px] text-slate-500">Attainment</p>
+                  <p className="text-lg font-semibold text-[#1D4ED8]">
+                    {b.target > 0 ? `${b.attainmentPct}%` : '-'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-slate-500">Avg Call Score</p>
+                  <p className="text-lg font-semibold text-[#09090B]">
+                    {b.avgCallScore ?? '-'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {list('ทำเรื่องไหนได้ดี (Strengths)', b.strengths, 'ยังไม่มีข้อมูลเพียงพอ', 'text-emerald-700')}
+            {list('ต้องปรับปรุงเรื่องไหน (Improvements)', b.improvements, 'ไม่มีประเด็นเร่งด่วน', 'text-amber-800')}
+            {list('คำถามชวนคุย 1:1', b.coachingQuestions, '-', 'text-[#1D4ED8]')}
+
+            <Link
+              href={`/roleplay?rep=${encodeURIComponent(b.rep)}&objection=${encodeURIComponent(
+                sanitizeForUrl(
+                  b.topMissedObjection || b.recommendedRoleplayTopic,
+                  deals,
+                  meetingRecords
+                )
+              )}`}
+              className="mt-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3 text-xs font-semibold text-white hover:bg-blue-800"
+            >
+              <Headphones className="h-3.5 w-3.5" strokeWidth={1.75} />
+              ส่งไปซ้อมใน A10 Role-Play
+            </Link>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function TeamCommandPage() {
   const router = useRouter();
@@ -350,6 +481,8 @@ export default function TeamCommandPage() {
 
       {activeTab === 'command' ? (
         <>
+          <ManagerOneOnOneSection />
+
           {/* Real Team Members & Invite Management (Cloud Workspace / Guest Sandbox) */}
           <TeamMembersPanel />
 
