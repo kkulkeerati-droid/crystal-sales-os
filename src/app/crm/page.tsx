@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   Check,
@@ -17,6 +17,7 @@ import {
   Minus,
   Plus,
   Receipt,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -51,7 +52,12 @@ import {
   generateThaiFollowUpScripts,
 } from '@/lib/salesIntelligence';
 import { safeGet, safeSet } from '@/lib/storage';
-import { buildManagerPipelineAudit } from '@/lib/managerPipelineAudit';
+import {
+  UNASSIGNED_OWNER,
+  buildManagerPipelineAudit,
+  normalizeOwner,
+  parsePipelineCsvToAuditInput,
+} from '@/lib/managerPipelineAudit';
 import { useSalesOS } from '@/lib/store';
 import { CrmModePanel } from '@/components/crm/CrmModePanel';
 import type {
@@ -342,14 +348,39 @@ function qualityPillClasses(score: number): string {
 const AUDIT_CARD =
   'min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5';
 
-function ManagerAuditView() {
-  const { deals, meetingRecords, hydrated } = useSalesOS();
+type AuditCsv = ReturnType<typeof parsePipelineCsvToAuditInput> & {
+  fileName: string;
+};
+
+/** Stable reference so CSV mode never mixes in live meeting records. */
+const NO_RECORDS: ReturnType<typeof useSalesOS>['meetingRecords'] = [];
+
+/** Reacts to client-side URL changes. Needs Suspense for the static export. */
+function DealParamWatcher({ onParam }: { onParam: (dealId: string | null) => void }) {
+  const dealId = useSearchParams().get('dealId');
+  useEffect(() => onParam(dealId), [dealId, onParam]);
+  return null;
+}
+
+function ManagerAuditView({
+  csv,
+  setCsv,
+}: {
+  csv: AuditCsv | null;
+  setCsv: React.Dispatch<React.SetStateAction<AuditCsv | null>>;
+}) {
+  const store = useSalesOS();
+  const { hydrated } = store;
+  const deals = csv ? csv.deals : store.deals;
+  const meetingRecords = csv ? NO_RECORDS : store.meetingRecords;
+  const [csvError, setCsvError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const [targets, setTargets] = useState<Record<string, number>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [discountDealId, setDiscountDealId] = useState<string | null>(null);
 
   const owners = useMemo(
-    () => Array.from(new Set(deals.map((d) => d.owner?.trim() || '-'))),
+    () => Array.from(new Set(deals.map((d) => normalizeOwner(d.owner)))),
     [deals]
   );
 
@@ -357,35 +388,44 @@ function ManagerAuditView() {
   const [auditNow, setAuditNow] = useState<Date | null>(null);
   useEffect(() => setAuditNow(new Date()), []);
 
-  // Seed a sample target for any rep that has none yet (saved values are kept).
+  // Read only: nothing is written until the user edits a target.
   useEffect(() => {
-    if (!hydrated) return;
-    let next = readRepTargets();
-    let changed = false;
-    for (const owner of owners) {
-      if (!Object.prototype.hasOwnProperty.call(next, owner)) {
-        next = { ...next, [owner]: DEFAULT_REP_TARGET };
-        changed = true;
+    if (hydrated) setTargets(readRepTargets());
+  }, [hydrated]);
+
+  /** A target from the CSV or one the user saved; undefined means not set yet. */
+  const realTarget = useCallback(
+    (owner: string): number | undefined => {
+      for (const source of [csv?.repTargets, targets]) {
+        if (source && Object.prototype.hasOwnProperty.call(source, owner)) {
+          return source[owner];
+        }
       }
-    }
-    if (changed) {
-      safeSet('local', REP_TARGETS_STORAGE_KEY, JSON.stringify(next));
-    }
-    setTargets(next);
-  }, [hydrated, owners]);
+      return undefined;
+    },
+    [csv, targets]
+  );
+
+  const unsetOwners = useMemo(
+    () =>
+      new Set(
+        owners.filter((o) => o !== UNASSIGNED_OWNER && realTarget(o) === undefined)
+      ),
+    [owners, realTarget]
+  );
 
   const audit = useMemo(() => {
     const repTargets = Object.fromEntries(
-      owners.map((owner) => [
-        owner,
-        Object.prototype.hasOwnProperty.call(targets, owner)
-          ? targets[owner]
-          : DEFAULT_REP_TARGET,
-      ])
+      owners
+        .filter((owner) => owner !== UNASSIGNED_OWNER)
+        .map((owner) => [owner, realTarget(owner) ?? DEFAULT_REP_TARGET])
     );
     const teamMap = Object.fromEntries(
       owners.flatMap((owner) => {
-        const team = teamFromOwner(owner);
+        const team =
+          csv && Object.prototype.hasOwnProperty.call(csv.teamMap, owner)
+            ? csv.teamMap[owner]
+            : teamFromOwner(owner);
         return team ? [[owner, team]] : [];
       })
     );
@@ -394,13 +434,38 @@ function ManagerAuditView() {
       teamMap,
       now: auditNow ?? new Date(0),
     });
-  }, [deals, meetingRecords, owners, targets, auditNow]);
+  }, [deals, meetingRecords, owners, csv, realTarget, auditNow]);
 
   const commitTarget = (owner: string, raw: string) => {
+    if (raw.trim() === '') return;
     const value = Math.max(0, Math.round(Number(raw) || 0));
-    const next = { ...readRepTargets(), ...targets, [owner]: value };
+    const next = { ...readRepTargets(), [owner]: value };
     safeSet('local', REP_TARGETS_STORAGE_KEY, JSON.stringify(next));
     setTargets(next);
+    setCsv((prev) =>
+      prev ? { ...prev, repTargets: { ...prev.repTargets, [owner]: value } } : prev
+    );
+  };
+
+  const importCsvFile = async (file: File) => {
+    try {
+      const buffer = await file.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buffer);
+      // Thai Excel often saves CSV as TIS-620 instead of UTF-8.
+      if (text.includes('\uFFFD')) text = new TextDecoder('windows-874').decode(buffer);
+      const parsed = parsePipelineCsvToAuditInput(text);
+      if (parsed.importedCount === 0) {
+        setCsvError(
+          'ไม่พบข้อมูลดีลในไฟล์ ตรวจหัวคอลัมน์ เช่น บริษัท, ผู้ดูแล, ทีม, เป้า, มูลค่า, สถานะ'
+        );
+        return;
+      }
+      setCsvError(null);
+      setDiscountDealId(null);
+      setCsv({ ...parsed, fileName: file.name });
+    } catch {
+      setCsvError('อ่านไฟล์ไม่สำเร็จ กรุณาลองเลือกไฟล์ .csv อีกครั้ง');
+    }
   };
 
   const copy = async (key: string, text: string) => {
@@ -453,6 +518,58 @@ function ManagerAuditView() {
 
   return (
     <div className="min-w-0 space-y-5">
+      <div className={`${AUDIT_CARD} flex flex-wrap items-center justify-between gap-3`}>
+        <p className="min-w-0 text-xs break-words text-slate-600 tabular-nums">
+          {csv
+            ? `ข้อมูลจากไฟล์ ${csv.fileName} (${csv.importedCount} ดีล) ไม่ได้บันทึกเข้า CRM`
+            : 'ข้อมูลจากดีลในระบบ'}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void importCsvFile(file);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 text-xs font-semibold text-white hover:bg-blue-800"
+          >
+            <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
+            นำเข้าไฟล์ Pipeline CSV
+          </button>
+          {csv ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCsv(null);
+                setCsvError(null);
+                setDiscountDealId(null);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:border-blue-300 hover:text-[#1D4ED8]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+              กลับไปใช้ดีลในระบบ
+            </button>
+          ) : null}
+          <HelpTip
+            title="นำเข้า Pipeline CSV"
+            what="อ่านไฟล์ CSV หัวคอลัมน์ไทยหรืออังกฤษ เช่น บริษัท, ผู้ดูแล, ทีม, เป้า, มูลค่า, สถานะ, วันติดตาม, หมายเหตุ"
+            when="ใช้ประเมินทีมจากไฟล์ฐานข้อมูลขายโดยยังไม่ต้องนำเข้า CRM"
+            result="รายงานคำนวณจากไฟล์ในเบราว์เซอร์นี้เท่านั้น รีเฟรชหน้าแล้วข้อมูลไฟล์จะหายไป"
+          />
+        </div>
+        {csvError ? (
+          <p role="alert" className="w-full text-xs text-rose-700">{csvError}</p>
+        ) : null}
+      </div>
+
       <section className="rounded-2xl border border-[#09090B] bg-[#09090B] p-5 text-white sm:p-6">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">สรุปผู้บริหาร (Executive Summary)</h2>
@@ -471,6 +588,11 @@ function ManagerAuditView() {
             </div>
           ))}
         </dl>
+        {unsetOwners.size > 0 ? (
+          <p className="mt-3 text-[11px] text-amber-300 tabular-nums">
+            เป้ารวมและส่วนต่างยังรวมเป้าตัวอย่างของ {unsetOwners.size} คนที่ยังไม่ตั้งเป้าจริง
+          </p>
+        ) : null}
         <ul className="mt-4 space-y-1.5 border-t border-white/10 pt-4 text-xs leading-relaxed text-slate-200 tabular-nums">
           {audit.executiveSummary.map((line) => (
             <li key={line} className="flex gap-2">
@@ -495,7 +617,7 @@ function ManagerAuditView() {
         </div>
         <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
           คนที่ยังไม่เคยตั้งเป้าจะได้เป้าตัวอย่าง {formatThb(DEFAULT_REP_TARGET)} กรุณาแก้เป็นเป้าจริง
-          · ทีมอ่านจากวงเล็บท้ายชื่อเจ้าของดีล
+          · ทีมอ่านจากคอลัมน์ทีมในไฟล์ หรือวงเล็บท้ายชื่อเจ้าของดีล
         </p>
 
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -524,24 +646,45 @@ function ManagerAuditView() {
             <tbody className="divide-y divide-slate-100">
               {audit.repRows.map((r) => (
                 <tr key={r.rep}>
-                  <td className="px-3 py-2 font-semibold text-slate-900">{r.rep}</td>
+                  <td className="px-3 py-2 font-semibold text-slate-900">
+                    {r.rep}
+                    {r.actual === 0 && r.rep !== UNASSIGNED_OWNER ? (
+                      <span className="ml-1.5 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-rose-700">
+                        ยอด 0
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-2 text-slate-600">{r.team}</td>
                   <td className="px-3 py-2">
-                    <input
-                      key={`${r.rep}-${r.target}`}
-                      type="number"
-                      min={0}
-                      step={50000}
-                      defaultValue={r.target}
-                      aria-label={`เป้าของ ${r.rep}`}
-                      onBlur={(e) => {
-                        if (Number(e.target.value) !== r.target) commitTarget(r.rep, e.target.value);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.currentTarget.blur();
-                      }}
-                      className="h-8 w-32 rounded-lg border border-slate-200 bg-white px-2 text-xs tabular-nums focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-600/15"
-                    />
+                    {r.rep === UNASSIGNED_OWNER ? (
+                      <span className="text-slate-400">-</span>
+                    ) : (
+                      <>
+                        <input
+                          key={`${r.rep}-${r.target}`}
+                          type="number"
+                          min={0}
+                          step={50000}
+                          defaultValue={r.target}
+                          aria-label={`เป้าของ ${r.rep}`}
+                          onBlur={(e) => {
+                            if (Number(e.target.value) !== r.target) commitTarget(r.rep, e.target.value);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter') return;
+                            // Enter also confirms the sample value as a real target.
+                            if (unsetOwners.has(r.rep)) commitTarget(r.rep, e.currentTarget.value);
+                            e.currentTarget.blur();
+                          }}
+                          className="h-8 w-32 rounded-lg border border-slate-200 bg-white px-2 text-xs tabular-nums focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                        />
+                        {unsetOwners.has(r.rep) ? (
+                          <span className="mt-1 block w-32 text-[10px] leading-snug text-amber-700">
+                            เป้าตัวอย่าง ฿1.5M (ยังไม่ตั้งเป้าจริง)
+                          </span>
+                        ) : null}
+                      </>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-slate-800">{formatThb(r.actual)}</td>
                   <td className="px-3 py-2 text-slate-800">{r.target > 0 ? `${r.attainmentPct}%` : '-'}</td>
@@ -584,7 +727,14 @@ function ManagerAuditView() {
             {audit.repFollowUpDrafts.map((d) => (
               <div key={d.rep} className="min-w-0 rounded-xl border border-slate-200/90 bg-slate-50/60 p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-xs font-semibold text-slate-900">{d.rep}</p>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-900">{d.rep}</p>
+                    {unsetOwners.has(d.rep) ? (
+                      <p className="text-[10px] text-amber-700">
+                        เป้าตัวอย่าง ฿1.5M (ยังไม่ตั้งเป้าจริง) ตรวจก่อนส่ง
+                      </p>
+                    ) : null}
+                  </div>
                   {copyButton(`draft-${d.rep}`, d.message)}
                 </div>
                 <p className="mt-2 text-xs leading-relaxed whitespace-pre-line text-slate-700 tabular-nums">
@@ -677,6 +827,8 @@ export default function PipelineCrmPage() {
   } = useSalesOS();
 
   const [pageMode, setPageMode] = useState<'audit' | 'crm'>('audit');
+  // Held here so an imported file survives switching between the two views.
+  const [auditCsv, setAuditCsv] = useState<AuditCsv | null>(null);
   const [viewMode, setViewMode] = useState<CrmViewMode>('table');
   const [viewModeReady, setViewModeReady] = useState(false);
   const [tempFilter, setTempFilter] = useState<LeadTemp | 'all'>('all');
@@ -747,15 +899,43 @@ export default function PipelineCrmPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [showColdEmailModal, showAddModal, intelDealId]);
 
+  // ?dealId= is applied once per URL value, so later edits or syncs keep the user's selection.
+  const [dealParam, setDealParam] = useState<string | null>(null);
+  const appliedDealParamRef = useRef<string | null>(null);
+  const dealsRef = useRef(deals);
+  dealsRef.current = deals;
+
+  const openDeal = useCallback((dealId: string) => {
+    if (!dealsRef.current.some((d) => d.id === dealId)) return false;
+    setSelectedDealId(dealId);
+    setPageMode('crm');
+    return true;
+  }, []);
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const dealParam = params.get('dealId');
-    if (dealParam && deals.some((d) => d.id === dealParam)) {
-      setSelectedDealId(dealParam);
-      setPageMode('crm');
+    if (!dealParam) {
+      appliedDealParamRef.current = null;
+      return;
     }
-  }, [deals]);
+    if (appliedDealParamRef.current === dealParam) return;
+    if (openDeal(dealParam)) appliedDealParamRef.current = dealParam;
+  }, [dealParam, deals, openDeal]);
+
+  // Explicit requests always open, even when the URL already holds that dealId.
+  useEffect(() => {
+    const onOpenDeal = (e: Event) => {
+      const detail: unknown = (e as CustomEvent<unknown>).detail;
+      const id =
+        typeof detail === 'string'
+          ? detail
+          : (detail as { dealId?: unknown } | null)?.dealId;
+      if (typeof id === 'string') openDeal(id);
+    };
+    window.addEventListener('cso:open-deal', onOpenDeal);
+    return () => {
+      window.removeEventListener('cso:open-deal', onOpenDeal);
+    };
+  }, [openDeal]);
 
   useEffect(() => {
     return () => {
@@ -1165,7 +1345,13 @@ export default function PipelineCrmPage() {
         />
       </div>
 
-      {pageMode === 'audit' ? <ManagerAuditView /> : null}
+      <Suspense fallback={null}>
+        <DealParamWatcher onParam={setDealParam} />
+      </Suspense>
+
+      {pageMode === 'audit' ? (
+        <ManagerAuditView csv={auditCsv} setCsv={setAuditCsv} />
+      ) : null}
 
       {/* A5: Companion vs Native Google Sheet CRM (stays mounted so live sync keeps running) */}
       <div className={pageMode === 'crm' ? '' : 'hidden'}>

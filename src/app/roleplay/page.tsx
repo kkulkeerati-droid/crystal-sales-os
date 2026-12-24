@@ -518,7 +518,7 @@ export default function RolePlayStudioPage() {
   const [demoLeaderLoaded, setDemoLeaderLoaded] = useState(false);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
-  // A10: Real A4 + A7 PDPA-anonymized scenario drills
+  // A10: Real A4 PDPA-anonymized scenario drills
   const hubScenarios = useMemo(
     () =>
       buildRoleplayScenariosFromHub({
@@ -526,7 +526,15 @@ export default function RolePlayStudioPage() {
         coachingPlans,
         deals,
         activePreset,
-      }),
+      }).map((sc) => ({
+        ...sc,
+        objectionToPractice: scrubPii(sc.objectionToPractice, deals, meetingRecords),
+        scenarioContext: scrubPii(sc.scenarioContext, deals, meetingRecords),
+        targetSkillLabel: sc.targetSkillLabel.replace(
+          'จุดอ่อน A7',
+          'จุดอ่อนจากบันทึกประชุม A4'
+        ),
+      })),
     [meetingRecords, coachingPlans, deals, activePreset]
   );
 
@@ -544,16 +552,12 @@ export default function RolePlayStudioPage() {
       company: isAlreadyAnonymized
         ? rematchContext.company
         : `${anonymizeTextForPdpa(rematchContext.company, deals, meetingRecords)} [ปกปิดชื่อตาม PDPA]`,
-      objectionToPractice: anonymizeTextForPdpa(
+      objectionToPractice: scrubPii(
         rematchContext.objectionToPractice,
         deals,
         meetingRecords
       ),
-      scenario: anonymizeTextForPdpa(
-        rematchContext.scenario,
-        deals,
-        meetingRecords
-      ),
+      scenario: scrubPii(rematchContext.scenario, deals, meetingRecords),
     };
   }, [rematchContext, deals, meetingRecords]);
 
@@ -622,6 +626,15 @@ export default function RolePlayStudioPage() {
 
   const recognitionRef = useRef<SpeechRecInstance | null>(null);
   const chatContainerRef = useRef<HTMLDivElement | null>(null);
+  const chatAreaRef = useRef<HTMLElement | null>(null);
+
+  // Delayed so the new case has rendered before the page scrolls to it.
+  const scrollToChat = () => {
+    window.setTimeout(
+      () => chatAreaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      80
+    );
+  };
 
   useEffect(() => {
     return () => {
@@ -704,7 +717,9 @@ export default function RolePlayStudioPage() {
     const record = meetingRecords.find((r) => r.id === c.recordId);
     const buyerLevel: BuyerSeniorityId =
       c.category === 'price' ? 'procurement' : 'manager';
-    setRealCase(c);
+    // Raw A4 text may hold IDs or phones: only the scrubbed form enters chat state.
+    const issue = scrubPii(c.issue, deals, meetingRecords);
+    setRealCase({ ...c, issue });
     setSelectedScenarioId(null);
     setMode('discovery');
     setBuyerId(buyerLevel);
@@ -714,13 +729,40 @@ export default function RolePlayStudioPage() {
       dealId: c.dealId || undefined,
       company: 'เคสจากเสียงประชุมจริง A4 [ปกปิดชื่อตาม PDPA]',
       buyerLevel,
-      scenario: record?.mom.painPoints[0] || record?.mom.summary || 'โจทย์จากการคุย 1:1',
-      objectionToPractice: c.issue,
+      scenario: scrubPii(
+        record?.mom.painPoints[0] || record?.mom.summary || 'โจทย์จากการคุย 1:1',
+        deals,
+        meetingRecords
+      ),
+      objectionToPractice: issue,
       source: 'record',
     });
     setCoaching([
-      `โจทย์จากประชุมจริง: ${scrubPii(c.issue, deals, meetingRecords)}`,
+      `โจทย์จากประชุมจริง: ${issue}`,
       'รับฟังก่อน ถามหาสาเหตุ ตอบด้วยหลักฐาน แล้วขอนัดขั้นถัดไป',
+    ]);
+  };
+
+  /** For a 1:1 skill focus when the rep has no recorded objection to replay. */
+  const startFocusScenario = (topic: string) => {
+    const buyerLevel: BuyerSeniorityId = /ผู้มีอำนาจ|ผู้อนุมัติ/.test(topic)
+      ? 'c_level'
+      : 'manager';
+    setRealCase(null);
+    setSelectedScenarioId(null);
+    setMode('discovery');
+    setBuyerId(buyerLevel);
+    setCaseNonce((n) => n + 1);
+    setRematchContext({
+      company: 'เคสฝึกจากการคุย 1:1 [ปกปิดชื่อตาม PDPA]',
+      buyerLevel,
+      scenario: topic,
+      objectionToPractice: activePreset.roleplay.sampleObjection,
+      source: 'record',
+    });
+    setCoaching([
+      `โจทย์โฟกัสจากการคุย 1:1: ${topic}`,
+      'ใช้ข้อโต้แย้งมาตรฐานของอุตสาหกรรม เพราะยังไม่มีข้อโต้แย้งจริงที่บันทึกไว้',
     ]);
   };
 
@@ -746,6 +788,9 @@ export default function RolePlayStudioPage() {
     if (!objection || objection.startsWith('ฝึก')) {
       if (objection) setFocusTopic(objection);
       if (rep && ofRep[0]) handleLoadRealCase(ofRep[0]);
+      else if (objection) startFocusScenario(objection);
+      else return;
+      scrollToChat();
       return;
     }
     const record = meetingRecords.find(
@@ -980,7 +1025,7 @@ export default function RolePlayStudioPage() {
         { role: 'system' as const, content: systemPrompt },
         ...nextHistory.map((m) => ({
           role: m.role === 'rep' ? ('user' as const) : ('assistant' as const),
-          content: m.text,
+          content: scrubPii(m.text, deals, meetingRecords),
         })),
       ];
 
@@ -1153,7 +1198,10 @@ export default function RolePlayStudioPage() {
                     key={c.recordId}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => handleLoadRealCase(c)}
+                    onClick={() => {
+                      handleLoadRealCase(c);
+                      scrollToChat();
+                    }}
                     className={`min-w-0 rounded-xl border p-3 text-left transition-colors ${
                       selected
                         ? 'border-[#1D4ED8] bg-blue-50/60'
@@ -1167,7 +1215,7 @@ export default function RolePlayStudioPage() {
                       {c.date}
                     </span>
                     <span className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-700">
-                      {c.issue}
+                      {scrubPii(c.issue, deals, meetingRecords)}
                     </span>
                   </button>
                 );
@@ -1198,12 +1246,12 @@ export default function RolePlayStudioPage() {
         hasActiveTurns={repTurns.length > 0}
       />
 
-      {/* Agent A10 Scenario Picker Strip: Real A4 Objections + A7 Weak Skills (100% PDPA Anonymized) */}
+      {/* Agent A10 Scenario Picker Strip: Real A4 Objections + Weak Skills (100% PDPA Anonymized) */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-6">
         <AgentHeader
           agent="A10"
-          title="โจทย์จากบันทึกประชุมจริง A4 + จุดอ่อน A7 (PDPA Anonymized)"
-          subtitle="สกัดข้อโต้แย้งและคำถามที่ทีมขายติดจริงจาก A4 Hub ผสานจุดอ่อนทักษะรายบุคคลใน A7 โดยตัดชื่อบริษัทและชื่อผู้ติดต่อออกทั้งหมดตามหลัก PDPA"
+          title="โจทย์จากบันทึกประชุมจริง A4 + จุดอ่อนจากบันทึกประชุม A4 (PDPA Anonymized)"
+          subtitle="สกัดข้อโต้แย้งและคำถามที่ทีมขายติดจริงจาก A4 Hub ผสานจุดอ่อนจากบันทึกประชุม A4 รายบุคคล โดยตัดชื่อบริษัทและชื่อผู้ติดต่อออกทั้งหมดตามหลัก PDPA"
           rightSlot={
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
@@ -1211,8 +1259,8 @@ export default function RolePlayStudioPage() {
                 ปกปิดชื่อตาม PDPA
               </span>
               <HelpTip
-                title="โจทย์ซ้อมจำลองจาก A4 + A7 แบบปกปิดชื่อ"
-                what="แปลงข้อโต้แย้งจริงในห้องประชุม (A4) และทักษะที่ได้คะแนนต่ำสุดในแผนโค้ช (A7) ให้เป็นเคสซ้อมขายใน 1 คลิก"
+                title="โจทย์ซ้อมจำลองจาก A4 แบบปกปิดชื่อ"
+                what="แปลงข้อโต้แย้งจริงในห้องประชุม (A4) และจุดอ่อนจากบันทึกประชุม A4 ให้เป็นเคสซ้อมขายใน 1 คลิก"
                 when="เลือกการ์ดโจทย์ด้านล่างเพื่อเริ่มซ้อมรับมือข้อโต้แย้งที่เพิ่งเกิดขึ้นจริงในทีมโดยไม่เปิดเผยชื่อลูกค้า"
                 result="ระบบตั้งค่าบทบาทผู้ซื้อ โหมดการซ้อม และคำแนะนำโค้ชให้ตรงกับเคสนั้นทันที"
               />
@@ -1375,7 +1423,10 @@ export default function RolePlayStudioPage() {
       {/* Split Screen: Left Console (8 cols) + Right Scorecard (4 cols) */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: Simulation Console */}
-        <section className="flex min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-8">
+        <section
+          ref={chatAreaRef}
+          className="flex min-w-0 scroll-mt-20 flex-col rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] lg:col-span-8"
+        >
           {/* Controls Header */}
           <div className="space-y-3 border-b border-slate-100 px-4 py-4 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">

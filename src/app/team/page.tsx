@@ -71,6 +71,10 @@ function ManagerOneOnOneSection() {
   const { deals, meetingRecords, hydrated } = useSalesOS();
   const [savedTargets, setSavedTargets] = useState<Record<string, unknown>>({});
 
+  // Set after mount: overdue counts depend on today, which static HTML cannot know.
+  const [auditNow, setAuditNow] = useState<Date | null>(null);
+  useEffect(() => setAuditNow(new Date()), []);
+
   // Targets are edited on the A5 Manager Audit page; this view only reads them.
   useEffect(() => {
     if (!hydrated) return;
@@ -87,6 +91,7 @@ function ManagerOneOnOneSection() {
   }, [hydrated]);
 
   const briefs = useMemo(() => {
+    if (!auditNow) return [];
     const targets: Record<string, number> = {};
     const teamMap: Record<string, string> = {};
     for (const deal of deals) {
@@ -101,8 +106,9 @@ function ManagerOneOnOneSection() {
     }
     return buildManagerOneOnOneBriefs(deals, meetingRecords, targets, {
       teamMap,
+      now: auditNow,
     });
-  }, [deals, meetingRecords, savedTargets]);
+  }, [deals, meetingRecords, savedTargets, auditNow]);
 
   const list = (title: string, items: string[], empty: string, tone: string) => (
     <div>
@@ -136,6 +142,14 @@ function ManagerOneOnOneSection() {
         เป้ารายคนแก้ได้ที่หน้า A5 หากยังไม่ตั้งจะใช้เป้าตัวอย่าง{' '}
         {formatNumber(DEFAULT_REP_TARGET)} บาท
       </p>
+
+      {!auditNow ? (
+        <div role="status" className="mt-4 grid animate-pulse grid-cols-1 gap-4 lg:grid-cols-2">
+          <span className="sr-only">กำลังคำนวณสรุปคุย 1:1</span>
+          <div className="h-48 rounded-xl bg-slate-100" />
+          <div className="h-48 rounded-xl bg-slate-100" />
+        </div>
+      ) : null}
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {briefs.map((b) => (
@@ -213,7 +227,7 @@ export default function TeamCommandPage() {
     null
   );
 
-  // Dynamic Product Training Quiz state (A9)
+  // Dynamic Product Training Quiz state
   const [extraSpec, setExtraSpec] = useState('');
   const [appliedSpec, setAppliedSpec] = useState('');
   const [generatedNotice, setGeneratedNotice] = useState<string | null>(null);
@@ -342,7 +356,7 @@ export default function TeamCommandPage() {
     );
   }, [heatmapData]);
 
-  // A9: Dynamic Product Training Quiz from real A4 stuckQuestions + KnowledgeBase + activePreset
+  // Dynamic Product Training Quiz from real A4 stuckQuestions + KnowledgeBase + activePreset
   const trainingContent = useMemo(
     () =>
       buildProductTrainingQuiz({
@@ -1061,13 +1075,14 @@ export default function TeamCommandPage() {
         </>
       ) : (
         /* =====================================================================
-           TAB 2: AGENT A9 — DYNAMIC PRODUCT TRAINING QUIZ (A4 GAPS + KB)
+           TAB 2: DYNAMIC PRODUCT TRAINING QUIZ (A4 GAPS + KB)
            ===================================================================== */
         <div className="min-w-0 space-y-6">
           <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6">
-            <AgentHeader
-              agent="A9"
-              rightSlot={
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <h2 className="text-sm font-semibold tracking-tight text-slate-900 sm:text-[15px]">
+                แบบทดสอบความรู้สินค้าจากคำถามจริง (ส่วนเสริม)
+              </h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1092,8 +1107,7 @@ export default function TeamCommandPage() {
                     แก้ไข Persona
                   </button>
                 </div>
-              }
-            />
+            </div>
 
             {/* Live A4 Gaps + KB Source Metrics */}
             <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -1114,7 +1128,7 @@ export default function TeamCommandPage() {
 
             {trainingContent.stats.isKbEmpty ? (
               <div className="mt-3.5 rounded-xl border border-amber-200/80 bg-amber-50/60 px-4 py-2.5 text-xs text-amber-900">
-                คลังข้อมูลสินค้า (KB) ยังไม่มีไฟล์สเปกหรือ Case Study — ขณะนี้ A9 สร้างข้อสอบจากคำถามจริงใน A4 คู่กับค่ามาตรฐานอุตสาหกรรม คุณสามารถกด จัดการคลัง KB เพื่อเพิ่มข้อมูลเฉพาะแบรนด์ได้ทันที
+                คลังข้อมูลสินค้า (KB) ยังไม่มีไฟล์สเปกหรือ Case Study — ขณะนี้ระบบสร้างข้อสอบจากคำถามจริงใน A4 คู่กับค่ามาตรฐานอุตสาหกรรม คุณสามารถกด จัดการคลัง KB เพื่อเพิ่มข้อมูลเฉพาะแบรนด์ได้ทันที
               </div>
             ) : null}
 
@@ -1219,10 +1233,10 @@ export default function TeamCommandPage() {
               <div>
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-semibold text-slate-900">
-                    แบบทดสอบรับรองความรู้สินค้า (A9 Product Certification Quiz)
+                    แบบทดสอบรับรองความรู้สินค้า (Product Certification Quiz)
                   </h2>
                   <HelpTip
-                    title="แบบทดสอบจากช่องว่างความรู้จริง (A9)"
+                    title="แบบทดสอบจากช่องว่างความรู้จริง"
                     what="ดึงคำถามที่เซลส์ตอบไม่ได้ในห้องประชุมจริง (A4 stuckQuestions) ผสานกับเอกสารในคลัง KB และมาตรฐานอุตสาหกรรม"
                     when="ทำครบทุกข้อเพื่อตรวจระดับความแม่นยำและคัดลอกคำตอบมาตรฐานไปใช้ตอบลูกค้าจริง"
                     result="แสดงป้ายแหล่งที่มาชัดเจนในทุกข้อสอบ (จากคำถามที่ติดจริงใน A4 / จากคลังข้อมูลสินค้า KB / มาตรฐานอุตสาหกรรม)"

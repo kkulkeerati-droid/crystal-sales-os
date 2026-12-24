@@ -84,6 +84,8 @@ import {
   buildManagerPipelineAudit,
   computeA6FollowUpNotifications,
   FB_PAGE_BOOKMARKLET_JS,
+  parsePipelineCsvToAuditInput,
+  scrubPii,
 } from '../src/lib/managerPipelineAudit';
 import { matchProductsAndCaseStudies } from '../src/lib/agents/matcher';
 import { analyzeWinLoss } from '../src/lib/agents/winloss';
@@ -1766,7 +1768,53 @@ test('v6-manager-pipeline-audit-and-a6-noti', () => {
     assert.ok(section.length >= 5, `thin A2 section: ${section.length}`);
     assert.ok(section.every((i) => i.source !== 'hypothesis' || i.needsVerification));
   }
-  return 'gap sort, drafts, 3 reply styles, +5-day rule, 1:1 briefs, bookmarklet syntax, A2 depth PASS';
+  // (a) PII: bracketed phone and 13-digit Thai ID, grouped or not
+  for (const pii of ['(081) 234-5678', '1-2345-67890-12-3', '1234567890123']) {
+    const out = scrubPii(`ลูกค้าแจ้ง ${pii} ครับ`);
+    assert.equal(/\d{3,}/.test(out), false, `PII survived scrubPii: ${pii} -> ${out}`);
+  }
+
+  // (b) A meeting without coaching consent stays out of the 1:1 brief
+  const optedOut: MeetingRecord = {
+    ...meeting('d5', 19),
+    id: 'm-no-coaching',
+    skills: { discovery: 0, objection: 0, closing: 0, rapport: 0 },
+    stuckQuestions: [{ question: 'คำถามที่ไม่ยินยอมให้ใช้โค้ช', answered: false }],
+    pdpaConsent: {
+      recordingConsent: true,
+      aiProcessingConsent: true,
+      coachingConsent: false,
+      noExternalShareConsent: true,
+      consentedAt: at(19),
+    },
+  };
+  const consented = buildManagerOneOnOneBriefs(deals, [...records, optedOut], repTargets, { now })
+    .find((b) => b.rep === 'A')!;
+  assert.equal(consented.meetingCount, 3, 'coachingConsent=false meeting was counted');
+  assert.equal(consented.avgCallScore, 73);
+  assert.notEqual(consented.topMissedObjection, 'คำถามที่ไม่ยินยอมให้ใช้โค้ช');
+
+  // (c) Thai CSV headers
+  const parsed = parsePipelineCsvToAuditInput(
+    [
+      'ทีม,เซล,เป้า,ยอดจริง,สถานะ,บริษัท,หมายเหตุ',
+      'เหนือ,สมชาย,500000,120000,ปิดการขาย,บริษัท เอ จำกัด,ชำระแล้ว',
+      'ใต้,วิภา,300000,0,เสนอราคา,บริษัท บี จำกัด,ขอส่วนลด',
+    ].join('\n')
+  );
+  assert.deepEqual(parsed.deals.map((d) => d.company), ['บริษัท เอ จำกัด', 'บริษัท บี จำกัด']);
+  assert.deepEqual(parsed.deals.map((d) => d.owner), ['สมชาย', 'วิภา']);
+  assert.deepEqual(parsed.deals.map((d) => d.stage), ['won', 'proposal']);
+  assert.deepEqual(parsed.repTargets, { สมชาย: 500000, วิภา: 300000 });
+  assert.deepEqual(parsed.teamMap, { สมชาย: 'เหนือ', วิภา: 'ใต้' });
+  const csvAudit = buildManagerPipelineAudit(parsed.deals, [], {
+    repTargets: parsed.repTargets,
+    teamMap: parsed.teamMap,
+    now,
+  });
+  assert.equal(csvAudit.repRows.find((r) => r.rep === 'สมชาย')?.actual, 120000);
+
+  return 'gap sort, drafts, 3 reply styles, +5-day rule, 1:1 briefs, bookmarklet syntax, A2 depth, PII, coaching consent, Thai CSV PASS';
 });
 
 for (const runAsync of asyncTests) {

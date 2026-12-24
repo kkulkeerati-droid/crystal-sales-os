@@ -110,10 +110,20 @@ export default function RecordMomPage() {
   const pdpaConsented =
     pdpaFlags.recordingConsent && pdpaFlags.aiProcessingConsent;
 
+  // Which action was held back because consent 2 (AI processing) is not ticked.
+  const [aiConsentWarning, setAiConsentWarning] = useState<
+    'text' | 'reanalyze' | null
+  >(null);
+  const aiConsentWarningRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    aiConsentWarningRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [aiConsentWarning]);
+
   const updatePdpaFlag = (
     key: keyof typeof pdpaFlags,
     checked: boolean
   ) => {
+    if (key === 'aiProcessingConsent' && checked) setAiConsentWarning(null);
     setPdpaFlags((prev) => {
       const next = { ...prev, [key]: checked };
       const requiredOk = next.recordingConsent && next.aiProcessingConsent;
@@ -307,6 +317,33 @@ export default function RecordMomPage() {
   }, []);
 
   const activeMeetingCfg = getMeetingConfig(activePreset)[meetingType];
+
+  const renderAiConsentWarning = (onUseLocal: () => void) => (
+    <div
+      ref={aiConsentWarningRef}
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-amber-900"
+    >
+      <span className="flex min-w-0 flex-1 items-start gap-2">
+        <AlertTriangle
+          className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+          strokeWidth={1.75}
+        />
+        <span>
+          กรุณาติ๊กยินยอมข้อ 2 (ให้ AI ประมวลผล) ก่อนส่งข้อความเข้า AI ภายนอก
+          หรือใช้งานต่อด้วย Smart Template ในเครื่อง
+        </span>
+      </span>
+      <button
+        type="button"
+        disabled={processing}
+        onClick={onUseLocal}
+        className="inline-flex h-8 shrink-0 items-center rounded-lg bg-amber-800 px-3 text-xs font-semibold text-white hover:bg-amber-900 disabled:opacity-50"
+      >
+        ใช้ Smart Template ในเครื่อง
+      </button>
+    </div>
+  );
 
   const switchTab = (nextTab: RecordTab) => {
     userSelectedTabRef.current = true;
@@ -502,14 +539,28 @@ export default function RecordMomPage() {
     }
   };
 
+  // Same condition under which generateHonestMom sends the transcript to an external model.
+  const needsAiConsent =
+    Boolean(kieSettings.apiKey.trim()) &&
+    kieSettings.tier !== 'demo' &&
+    !pdpaFlags.aiProcessingConsent;
+  // Without a key, generateHonestMom stays on the on-device Smart Template.
+  const localOnlySettings = { ...kieSettings, apiKey: '' };
+
   // 1. Text Tab Flow ("วิเคราะห์ข้อความเป็น MoM")
-  const handleAnalyzePastedText = async () => {
+  const handleAnalyzePastedText = async (localOnly = false) => {
     const trimmed = pastedText.trim();
     if (!trimmed) {
       setErrorMsg('กรุณาวางข้อความแชท LINE หรือสรุปการคุยก่อนกดวิเคราะห์');
       return;
     }
 
+    if (!localOnly && needsAiConsent) {
+      setAiConsentWarning('text');
+      return;
+    }
+
+    setAiConsentWarning(null);
     setProcessing(true);
     setErrorMsg(null);
     setBlockedUploadFilename(null);
@@ -522,7 +573,7 @@ export default function RecordMomPage() {
       persona,
       preset: activePreset,
       isSampleDemo: false,
-      kieSettings,
+      kieSettings: localOnly ? localOnlySettings : kieSettings,
     });
 
     setProcessing(false);
@@ -827,8 +878,13 @@ export default function RecordMomPage() {
     }
   };
 
-  const handleReanalyzeEditableTranscript = async () => {
+  const handleReanalyzeEditableTranscript = async (localOnly = false) => {
     if (!result || !editableTranscript.trim()) return;
+    if (!localOnly && needsAiConsent) {
+      setAiConsentWarning('reanalyze');
+      return;
+    }
+    setAiConsentWarning(null);
     setProcessing(true);
     setErrorMsg(null);
 
@@ -840,7 +896,7 @@ export default function RecordMomPage() {
       persona,
       preset: activePreset,
       isSampleDemo: result.isSampleDemo,
-      kieSettings,
+      kieSettings: localOnly ? localOnlySettings : kieSettings,
     });
 
     setProcessing(false);
@@ -1495,6 +1551,10 @@ export default function RecordMomPage() {
                   />
                 </div>
               </div>
+
+              {aiConsentWarning === 'text'
+                ? renderAiConsentWarning(() => void handleAnalyzePastedText(true))
+                : null}
             </div>
           ) : null}
 
@@ -1734,6 +1794,10 @@ export default function RecordMomPage() {
       ) : null}
 
       {/* 3. Generated MoM Output OR Clean Empty State */}
+      {result && aiConsentWarning === 'reanalyze'
+        ? renderAiConsentWarning(() => void handleReanalyzeEditableTranscript(true))
+        : null}
+
       {result ? (
         <MomResultPanel
           result={result}

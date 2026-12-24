@@ -176,15 +176,15 @@ const NAV_ITEMS: NavItem[] = [
     agent: 'A4',
     icon: Mic,
     help: {
-      what: 'ศูนย์กลางเก็บข้อมูลการประชุม (A4 Hub) แยก First Meeting และ Proposal Meeting เพื่อส่งต่อให้ A5-A10 อัตโนมัติ',
+      what: 'ศูนย์กลางเก็บข้อมูลการประชุม (A4 Hub) แยก First Meeting และ Proposal Meeting เพื่อส่งต่อให้ A5, A6, A8 และ A10 อัตโนมัติ',
       when: 'ใช้ทันทีหลังจบสายหรือประชุมกับลูกค้า เพื่อสรุป MoM, ข้อโต้แย้ง, คำถามที่ติด และคะแนนทักษะ',
-      result: 'บันทึก 1 ครั้งสร้างร่าง CRM Draft (A5), อัปเดตแผนโค้ช (A8) และป้อนข้อมูลให้ A6/A7/A9/A10 ทันที',
+      result: 'บันทึก 1 ครั้งสร้างร่าง CRM Draft (A5), อัปเดตแผนโค้ช (A8) และป้อนข้อมูลให้ A6 และ A10 ทันที',
     },
     guideSteps: [
       'เลือกประเภทการประชุม: First Meeting (สำรวจปัญหา) หรือ Proposal Meeting (เสนอราคา & ปิดดีล)',
       'เลือกดีลและเซลส์ที่เกี่ยวข้อง กดอัดเสียง อัปโหลดไฟล์ หรือวางโน้ตการประชุม',
       'ตรวจสอบสรุป MoM ข้อโต้แย้ง คำถามที่เซลส์ตอบไม่ได้ และคะแนนทักษะ 4 แกน',
-      'กด Save to Data Hub เพื่อส่งร่างอัปเดตไปที่ A5 Auto-CRM และป้อนข้อมูลให้ A6-A10 อัตโนมัติ',
+      'กด Save to Data Hub เพื่อส่งร่างอัปเดตไปที่ A5 Auto-CRM และป้อนข้อมูลให้ A6, A8 และ A10 อัตโนมัติ',
     ],
   },
   {
@@ -528,17 +528,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // The clock is read after mount only, so SSR and the first client render agree (0 / empty).
+  const [now, setNow] = useState<Date | null>(null);
+  React.useEffect(() => {
+    setNow(new Date());
+  }, [deals, meetingRecords, openDrawer]);
+
   const a6Notices = useMemo(
-    () => computeA6FollowUpNotifications(deals, meetingRecords, followUpDays),
-    [deals, meetingRecords, followUpDays]
+    () =>
+      now
+        ? computeA6FollowUpNotifications(deals, meetingRecords, followUpDays, now)
+        : [],
+    [deals, meetingRecords, followUpDays, now]
   );
 
   // Compute notification buckets cleanly using dynamic today date
   const { overdueDeals, todayDeals, coldDeals, badgeCount } = useMemo(() => {
-    const todayIso = localTodayIsoDate(0);
     const overdue: Deal[] = [];
     const today: Deal[] = [];
     const cold: Deal[] = [];
+
+    if (!now) {
+      return { overdueDeals: overdue, todayDeals: today, coldDeals: cold, badgeCount: 0 };
+    }
+    const todayIso = localTodayIsoDate(0, now);
 
     // A deal already listed under A6 is not repeated in the date buckets.
     const a6DealIds = new Set(a6Notices.map((n) => n.dealId));
@@ -561,7 +574,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       coldDeals: cold,
       badgeCount: a6Notices.length + overdue.length + today.length,
     };
-  }, [deals, a6Notices]);
+  }, [deals, a6Notices, now]);
 
   const pendingDraftCount = useMemo(
     () => crmDrafts.filter((d) => d.status === 'draft').length,
@@ -1125,7 +1138,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     อัปเกรด Pro 9,900/ด. (+3,900 บาท/ด.) — พรีวิวแพ็กเกจ Beginner 6,000/ด.
                   </p>
                   <p className="mt-0.5 text-xs text-[#475569]">
-                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager), A9 ที่ปรึกษาธุรกิจ 4 มิติ และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด.
+                    ฟีเจอร์ A8 โค้ชทีมขาย (Manager) และ A10 AI Role-Play Coach อยู่ในแพ็กเกจ Pro 9,900/ด.
                   </p>
                 </div>
               </div>
@@ -1392,7 +1405,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           ) : null}
                           <Link
                             href={`/crm?dealId=${encodeURIComponent(notice.dealId)}`}
-                            onClick={closeDrawer}
+                            onClick={() => {
+                              window.dispatchEvent(
+                                new CustomEvent('cso:open-deal', {
+                                  detail: { dealId: notice.dealId },
+                                })
+                              );
+                              closeDrawer();
+                            }}
                             className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg bg-[#1D4ED8] px-2.5 text-[11px] font-medium text-white hover:bg-[#1E40AF]"
                           >
                             เปิดใน CRM

@@ -13,7 +13,7 @@ import { recordScore } from './v4/teamPerformance';
  */
 
 const NO_TEAM = 'ไม่ระบุทีม';
-const NO_OWNER = '-';
+export const UNASSIGNED_OWNER = 'ยังไม่ระบุผู้ดูแล';
 const CLOSING_SOON_DAYS = 14;
 const STALE_DAYS = 14;
 
@@ -139,10 +139,16 @@ export function scrubPii(
   meetingRecords: MeetingRecord[] = []
 ): string {
   const prepared = input
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '')
     .replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50))
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[ปกปิดอีเมล]')
     // Thai national ID: 13 digits, optionally grouped. Must run before phone matching.
-    .replace(/(?<!\d)\d(?:[\s.-]?\d){12}(?!\d)/g, '[ปกปิดเลขบัตร]')
+    .replace(/(?<!\d)\d(?:[\s.\-–—]{0,3}\d){12}(?!\d)/g, '[ปกปิดเลขบัตร]')
+    // Thai phones, including "(081) 234-5678", "+66 (0)81 234 5678" and "081 - 234 - 5678".
+    .replace(
+      /(?<!\d)(?:\(\s*(?:\+\s*66|0)\d{0,2}\s*\)|\+\s*66[\s.-]*(?:\(\s*0\s*\))?|0)(?:[\s.\-–—()]{0,3}\d){7,9}(?!\d)/g,
+      '[ปกปิดเบอร์โทร]'
+    )
     .replace(
       /(?:[A-Z][A-Za-z0-9&.-]*\s+){1,5}(?:Co\.,?\s*Ltd\.?|Company Limited|Ltd\.?|Inc\.|PCL)/g,
       '[ปกปิดองค์กร]'
@@ -150,6 +156,14 @@ export function scrubPii(
   return anonymizeTextForPdpa(prepared, deals, meetingRecords)
     .replace(/(?:นาย(?!หน้า|จ้าง|ทุน)|นาง(?!แบบ))\s*[ก-๙]{2,}/g, 'ผู้ตัดสินใจฝั่งลูกค้า')
     .replace(/(?<!\d)\+?\d(?:[\s.-]?\d){8,}(?!\d)/g, '[ปกปิดตัวเลข]');
+}
+
+/** Drops a half-cut placeholder and dangling punctuation left at the end of a string. */
+function trimFragments(text: string): string {
+  return text
+    .replace(/\[[^\]]*$/, '')
+    .replace(/[\s,;:|/\\(\[{+\-–—]+$/, '')
+    .trim();
 }
 
 const OVERRIDE_PATTERNS: RegExp[] = [
@@ -183,7 +197,7 @@ export function sanitizeForUrl(
     for (const pattern of OVERRIDE_PATTERNS) out = out.replace(pattern, '');
     out = out.replace(/\s{2,}/g, ' ').trim();
   } while (out !== previous);
-  return Array.from(out).slice(0, SAFE_TEXT_MAX).join('').trim();
+  return trimFragments(Array.from(out).slice(0, SAFE_TEXT_MAX).join(''));
 }
 
 function num(v: number | undefined): number {
@@ -198,8 +212,14 @@ function pct(actual: number, target: number): number {
   return target > 0 ? Math.round((actual / target) * 1000) / 10 : 0;
 }
 
+/** Blank and dash-only owners are one "unassigned" bucket, not a person. */
+export function normalizeOwner(owner: string | undefined): string {
+  const name = owner?.trim() ?? '';
+  return /^[-–—]*$/.test(name) ? UNASSIGNED_OWNER : name;
+}
+
 function ownerOf(deal: Deal): string {
-  return deal.owner?.trim() || NO_OWNER;
+  return normalizeOwner(deal.owner);
 }
 
 function isOpen(deal: Deal): boolean {
@@ -361,7 +381,10 @@ export function buildManagerPipelineAudit(
   const teamMap = options.teamMap ?? {};
   const today = dayNumber(options.now ?? new Date()) as number;
 
-  const reps = new Set<string>([...deals.map(ownerOf), ...Object.keys(targets)]);
+  const reps = new Set<string>([
+    ...deals.map(ownerOf),
+    ...Object.keys(targets).map(normalizeOwner),
+  ]);
 
   const repRows: RepRow[] = [...reps].map((rep) => {
     const own = deals.filter((d) => ownerOf(d) === rep);
@@ -369,7 +392,7 @@ export function buildManagerPipelineAudit(
     const actual = own
       .filter((d) => d.stage === 'won')
       .reduce((s, d) => s + num(d.value), 0);
-    const target = num(ownValue(targets, rep));
+    const target = rep === UNASSIGNED_OWNER ? 0 : num(ownValue(targets, rep));
     const closingSoon = open.filter((d) => {
       const due = dayNumber(d.nextFollowUpDate);
       return (
@@ -431,7 +454,9 @@ export function buildManagerPipelineAudit(
     gap: actual - target,
     attainmentPct: pct(actual, target),
     totalOverdue: repRows.reduce((s, r) => s + r.overdueCount, 0),
-    zeroSalesReps: repRows.filter((r) => r.actual === 0).map((r) => r.rep),
+    zeroSalesReps: repRows
+      .filter((r) => r.actual === 0 && r.rep !== UNASSIGNED_OWNER)
+      .map((r) => r.rep),
   };
 
   const discountRequests = findDiscountRequests(deals, meetingRecords);
@@ -606,14 +631,18 @@ export function buildManagerOneOnOneBriefs(
   repTargets?: Record<string, number>,
   options: Pick<ManagerAuditOptions, 'teamMap' | 'now'> = {}
 ): OneOnOneBrief[] {
-  const { repRows } = buildManagerPipelineAudit(deals, meetingRecords, {
+  // PDPA: a record without coaching consent must not reach any 1:1 brief.
+  const coachable = meetingRecords.filter(
+    (r) => r.pdpaConsent?.coachingConsent !== false
+  );
+  const { repRows } = buildManagerPipelineAudit(deals, coachable, {
     ...options,
     repTargets,
   });
   const dealOwner = new Map(deals.map((d) => [d.id, ownerOf(d)]));
 
-  return repRows.map((row) => {
-    const records = meetingRecords.filter((r) => dealOwner.get(r.dealId) === row.rep);
+  return repRows.filter((row) => row.rep !== UNASSIGNED_OWNER).map((row) => {
+    const records = coachable.filter((r) => dealOwner.get(r.dealId) === row.rep);
     // An overallScore of 0 means there was no transcript, so fall back to skill scores.
     const scores = records.map((r) => r.callScorecard?.overallScore || recordScore(r));
     const avgCallScore = scores.length
@@ -697,6 +726,236 @@ export function buildManagerOneOnOneBriefs(
         : SKILL_INFO.discovery.roleplay,
     };
   });
+}
+
+type CsvField =
+  | 'target'
+  | 'followUp'
+  | 'stage'
+  | 'team'
+  | 'value'
+  | 'owner'
+  | 'notes'
+  | 'contact'
+  | 'company';
+
+/** Order matters for partial matches: "เป้ายอดขาย" is a target, "ผู้ดูแลลูกค้า" an owner. */
+const CSV_HEADERS: ReadonlyArray<[CsvField, string[]]> = [
+  ['target', ['เป้า', 'target', 'quota']],
+  ['followUp', ['วันติดตาม', 'วันนัด', 'นัดติดตาม', 'nextfollowupdate', 'followup']],
+  ['stage', ['สถานะ', 'ขั้นตอน', 'stage', 'status']],
+  ['team', ['ทีม', 'team']],
+  ['value', ['ยอด', 'มูลค่า', 'value', 'valuethb', 'amount']],
+  ['owner', ['เซล', 'ผู้ดูแล', 'พนักงานขาย', 'ผู้รับผิดชอบ', 'owner', 'salesperson', 'salesrep', 'sales', 'sale', 'rep']],
+  ['notes', ['หมายเหตุ', 'notes', 'note', 'remark']],
+  ['contact', ['ผู้ติดต่อ', 'contactname', 'contact']],
+  ['company', ['บริษัท', 'ลูกค้า', 'company', 'customer', 'account']],
+];
+
+/** RFC 4180 style reader: quoted cells may hold delimiters, quotes and line breaks. */
+function readCsvRows(text: string, delimiter: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  const endCell = () => {
+    row.push(cell.trim());
+    cell = '';
+  };
+  const endRow = () => {
+    endCell();
+    if (row.some(Boolean)) rows.push(row);
+    row = [];
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else quoted = false;
+    } else if (ch === '"' && cell.trim() === '') quoted = true;
+    else if (ch === delimiter) endCell();
+    else if (ch === '\n' || ch === '\r') endRow();
+    else cell += ch;
+  }
+  endRow();
+  return rows;
+}
+
+function mapCsvColumns(header: string[]): Partial<Record<CsvField, number>> {
+  const names = header.map((h) => h.toLowerCase().replace(/\([^)]*\)|[\s_.\-:]/g, ''));
+  const columns: Partial<Record<CsvField, number>> = {};
+  const used = new Set<number>();
+  for (const exact of [true, false]) {
+    for (const [field, aliases] of CSV_HEADERS) {
+      if (columns[field] !== undefined) continue;
+      const index = names.findIndex(
+        (name, i) =>
+          !used.has(i) &&
+          (exact
+            ? aliases.includes(name)
+            : !/เบอร์|โทร|อีเมล|email|phone|รหัส|id$/.test(name) &&
+              aliases.some((a) => a !== 'rep' && a !== 'sale' && name.includes(a)))
+      );
+      if (index >= 0) {
+        columns[field] = index;
+        used.add(index);
+      }
+    }
+  }
+  return columns;
+}
+
+/** "฿1,200,000", "1.2M", "1.2 ล้าน" and "250K" all become plain numbers. */
+function parseMoney(raw: string): number {
+  const text = raw
+    .replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50))
+    .replace(/[,\s฿]/g, '');
+  const match = text.match(/^(?:THB)?(\d+(?:\.\d+)?)(ล้าน|แสน|หมื่น|พัน|[mk](?![a-z]))?/i);
+  if (!match) return 0;
+  const unit: Record<string, number> = {
+    ล้าน: 1e6,
+    แสน: 1e5,
+    หมื่น: 1e4,
+    พัน: 1e3,
+    m: 1e6,
+    k: 1e3,
+  };
+  return Math.round(Number(match[1]) * (unit[(match[2] ?? '').toLowerCase()] ?? 1));
+}
+
+const THAI_MONTHS = [
+  'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+  'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+];
+
+/** ISO, d/m/y (Buddhist or Gregorian year) and "24 ธ.ค. 69". Returns '' when unreadable. */
+function parseCsvDate(raw: string): string {
+  const text = raw.trim();
+  let y: number;
+  let m: number;
+  let d: number;
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const dmy = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})(?!\d)/);
+  const thai = text.match(/^(\d{1,2})\s*([ก-๙.]+)\s*(\d{2}|\d{4})$/);
+  if (iso) [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  else if (dmy) [d, m, y] = [Number(dmy[1]), Number(dmy[2]), Number(dmy[3])];
+  else if (thai) {
+    [d, y] = [Number(thai[1]), Number(thai[3])];
+    m = THAI_MONTHS.indexOf(thai[2]) + 1;
+  } else return '';
+  if (y < 100) y += y >= 50 ? 2500 : 2000;
+  if (y > 2400) y -= 543;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return '';
+  return date.toISOString().slice(0, 10);
+}
+
+function parseCsvStage(raw: string): Deal['stage'] {
+  const t = raw.trim().toLowerCase();
+  const pending = /^(?:ยัง|รอ|กำลัง)/.test(t);
+  if (!pending && /lost|ไม่สำเร็จ|ไม่ได้|ไม่สนใจ|ไม่ซื้อ|เสียดีล|แพ้|ยกเลิก|ปฏิเสธ/.test(t)) {
+    return 'lost';
+  }
+  if (
+    !pending &&
+    /won|^closed$|^ปิด(?:การขาย|ดีล|งาน)?$|ปิด(?:การขาย|ดีล|งาน)?(?:ได้|แล้ว|สำเร็จ)|^สำเร็จ|ชนะ|ซื้อแล้ว|ชำระ(?:เงิน)?แล้ว/.test(t)
+  ) {
+    return 'won';
+  }
+  if (/negoti|ต่อรอง|เจรจา|รอปิด|ใกล้ปิด|รอเซ็น|รออนุมัติ|รอ\s*po/.test(t)) return 'negotiation';
+  if (/proposal|quot|เสนอ/.test(t)) return 'proposal';
+  if (/discover|qualif|demo|สำรวจ|นัด|ติดตาม|คุย|สนใจ/.test(t)) return 'discovery';
+  return 'new';
+}
+
+/**
+ * Reads a Thai or English pipeline CSV into the inputs of the manager audit.
+ * Nothing is stored. A rep's target is the largest target value found on their rows.
+ * importedCount is 0 when no header row is recognised.
+ */
+export function parsePipelineCsvToAuditInput(csvText: string): {
+  deals: Deal[];
+  repTargets: Record<string, number>;
+  teamMap: Record<string, string>;
+  importedCount: number;
+} {
+  const text = csvText.replace(/^\uFEFF/, '');
+  const deals: Deal[] = [];
+  const targets = new Map<string, number>();
+  const teams = new Map<string, string>();
+
+  // Title rows may sit above the header, so pick the best header among the first rows.
+  let rows: string[][] = [];
+  let headerIndex = -1;
+  let columns: Partial<Record<CsvField, number>> = {};
+  let best = 1;
+  for (const delimiter of [',', ';', '\t']) {
+    const candidate = readCsvRows(text, delimiter);
+    candidate.slice(0, 10).forEach((row, i) => {
+      const mapped = mapCsvColumns(row);
+      const score = Object.keys(mapped).length;
+      const usable = mapped.company !== undefined || mapped.owner !== undefined;
+      if (usable && score > best) {
+        [best, rows, headerIndex, columns] = [score, candidate, i, mapped];
+      }
+    });
+  }
+
+  if (headerIndex >= 0) {
+    rows.slice(headerIndex + 1).forEach((row, i) => {
+      const get = (field: CsvField): string => {
+        const index = columns[field];
+        return index === undefined ? '' : row[index] ?? '';
+      };
+      const company = get('company');
+      const rawOwner = get('owner');
+      if (/^(?:รวม|ยอดรวม|total)/i.test(company || rawOwner || row[0])) return;
+
+      const owner = normalizeOwner(rawOwner);
+      const value = parseMoney(get('value'));
+      const target = parseMoney(get('target'));
+      if (owner !== UNASSIGNED_OWNER) {
+        if (target > 0) targets.set(owner, Math.max(target, targets.get(owner) ?? 0));
+        const team = get('team');
+        if (team && !/^[-–—]+$/.test(team)) teams.set(owner, team);
+      }
+      // A row with neither a customer nor an amount only carries target or team data.
+      if (!company && value <= 0) return;
+
+      deals.push({
+        id: `csv-${i + 1}`,
+        company: company || 'ไม่ระบุชื่อลูกค้า',
+        contactName: get('contact'),
+        contactRole: '',
+        phone: '',
+        email: '',
+        temp: 'warm',
+        stage: parseCsvStage(get('stage')),
+        value,
+        owner,
+        lastContactDate: '',
+        nextFollowUpDate: parseCsvDate(get('followUp')),
+        isOverdue: false,
+        source: 'CSV',
+        painPoints: [],
+        objection: '',
+        preMeetingBrief: '',
+        nextBestActions: { formal: '', friendly: '', direct: '' },
+        rebuttal: '',
+        notes: get('notes'),
+      });
+    });
+  }
+
+  return {
+    deals,
+    repTargets: Object.fromEntries(targets),
+    teamMap: Object.fromEntries(teams),
+    importedCount: deals.length,
+  };
 }
 
 /**

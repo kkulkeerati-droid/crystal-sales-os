@@ -81,6 +81,16 @@ const CONFIDENCE_BADGE_META: Record<
   },
 };
 
+function dedupeReasons(reasons: string[]): string[] {
+  const seen = new Set<string>();
+  return reasons.filter((reason) => {
+    const key = reason.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function BriefItemRow({ item }: { item: PrepBriefItem }) {
   const isHypothesis = item.source === 'hypothesis' || item.needsVerification;
   const sourceMeta = SOURCE_BADGE_META[item.source];
@@ -229,7 +239,8 @@ export default function PrepPage() {
       return;
     }
 
-    const cleanPasted = pastedPageText.trim();
+    // Bookmarklet text pasted into the left box feeds Client Intel too.
+    const cleanPasted = pastedPageText.trim() || pastedNotes.trim();
     const rawUrl = fanpageUrl.trim() || websiteUrl.trim();
     const check = rawUrl ? normalizeHttpsUrl(rawUrl) : { valid: true, value: '' };
     if (cleanPasted.length < 20 && (!rawUrl || !check.valid)) {
@@ -308,6 +319,8 @@ export default function PrepPage() {
           ? `Live Web Scrape + AI (${json.provider || 'Gemini'})`
           : mode === 'pasted-ai'
           ? `วิเคราะห์จากข้อความเพจด้วย AI (${json.provider || 'Gemini'})`
+          : cleanPasted.length >= 20
+          ? 'สกัดจากข้อความที่วาง (ไม่ได้ใช้ AI)'
           : 'Live Web Scrape (HTML)';
 
       const next: ClientIntel = {
@@ -473,14 +486,20 @@ export default function PrepPage() {
 
   const topProduct = matchResult.products[0];
   const matchCustomer = linkedDeal?.company || brief?.company || company.trim();
+  // Up to 3 distinct reasons. A preset case fallback is not a real case, so it never gets a check mark.
+  const targetCustomer =
+    persona.targetCustomer.trim() || activePreset.persona.targetCustomer;
   const heroReasons = topProduct
-    ? [
+    ? dedupeReasons([
         topProduct.reason,
         matchResult.recommendedTierReason,
-        matchResult.topCaseStudy
+        matchResult.topCaseStudy?.source === 'kb'
           ? `เคสอ้างอิง ${matchResult.topCaseStudy.customer}: ${matchResult.topCaseStudy.reason}`
-          : `ปัญหาหลักที่ใช้จับคู่: ${matchInputPains[0]}`,
-      ]
+          : '',
+        targetCustomer ? `กลุ่มลูกค้าเป้าหมายของข้อเสนอ: ${targetCustomer}` : '',
+        `ผลลัพธ์ที่คาดหวังตามตัวอย่างกลุ่มธุรกิจ (ยังไม่ใช่เคสจริง): ${activePreset.productSuggestion.caseStudyOutcome}`,
+        `ปัญหาหลักที่ใช้จับคู่: ${matchInputPains[0]}`,
+      ]).slice(0, 3)
     : [];
 
   return (
@@ -596,12 +615,19 @@ export default function PrepPage() {
             />
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
-              ระบบวิเคราะห์จากข้อมูลที่คุณวางและโครงสร้างโดเมน URL โดยตรง
-              ไม่ได้ดึงข้อมูลสดจากหน้าเว็บภายนอก ข้อมูลที่คาดการณ์จะติดป้าย{' '}
+              <strong className="font-semibold text-slate-800">
+                Quick Pre-Meeting Brief (ฟอร์มนี้)
+              </strong>{' '}
+              ใช้โน้ตที่คุณวางและโครงสร้าง URL โดยไม่ดึงหน้าเว็บ ข้อมูลที่คาดการณ์จะติดป้าย{' '}
               <strong className="font-semibold text-amber-800">
                 สมมติฐาน · ต้องยืนยัน
               </strong>{' '}
-              เสมอ
+              ส่วน{' '}
+              <strong className="font-semibold text-slate-800">
+                การ์ด Client Intel
+              </strong>{' '}
+              เป็นอีกส่วนหนึ่ง: บน Cloud จะดึงหน้าเว็บสด (Live Web Scrape) หรือวิเคราะห์ข้อความเพจ
+              Facebook ที่วาง หากช่องข้อความในการ์ดว่าง ระบบจะใช้โน้ตในฟอร์มนี้แทนการดึงหน้าเว็บ
             </div>
 
             <div>
